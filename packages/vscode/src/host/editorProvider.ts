@@ -126,8 +126,8 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
     };
     const pushSnapshot = (target: DocSession) => {
       const parsed = target.parseCurrent();
-      if (target === session) post({ type: 'externalUpdate', pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, ack: target.applied });
-      else post({ type: 'relatedExternalUpdate', id: target.docId, pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, ack: target.applied });
+      if (target === session) post({ type: 'externalUpdate', pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, ack: target.applied, ackForm: target.appliedForm });
+      else post({ type: 'relatedExternalUpdate', id: target.docId, pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, ack: target.applied, ackForm: target.appliedForm });
       post({ type: 'metadataChanged' });
       this.registry.touch();
     };
@@ -216,7 +216,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
             child.author = await named;
             await child.syncFromDisk();
             const parsed = child.parseCurrent();
-            post({ type: 'relatedInit', id: msg.id, pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, meta: child.meta() as never, ack: child.applied });
+            post({ type: 'relatedInit', id: msg.id, pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, meta: child.meta() as never, ack: child.applied, ackForm: child.appliedForm });
           }).catch(e => post({ type: 'relatedError', id: msg.id, error: String(e) }));
           break;
         case 'updateRelated':
@@ -237,7 +237,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
             await session.syncFromDisk();
             const r = session.openingParse();
             timing('init sent');
-            post({ type: 'init', docId: session.docId, base, pmDoc: r.pmDoc as never, headerLines: r.headerLines, fragment: r.fragment, dark: isDark(), ack: session.applied, author });
+            post({ type: 'init', docId: session.docId, base, pmDoc: r.pmDoc as never, headerLines: r.headerLines, fragment: r.fragment, dark: isDark(), ack: session.applied, ackForm: session.appliedForm, author });
             sendWeb();
             if (r.warnings.length) vscode.window.setStatusBarMessage(`OverLyX: ${r.warnings.length} parse warning(s) — details in the raw file`, 8000);
           }).catch(e => {
@@ -309,7 +309,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
         relatedTimers.set(id, setTimeout(() => {
           this.applyChain = this.applyChain.then(() => {
             const ext = child.externalChange();
-            if (ext) post({ type: 'relatedExternalUpdate', id, pmDoc: ext.pmDoc as never, headerLines: ext.headerLines, ack: child.applied });
+            if (ext) post({ type: 'relatedExternalUpdate', id, pmDoc: ext.pmDoc as never, headerLines: ext.headerLines, ack: child.applied, ackForm: child.appliedForm });
           }).catch(e => console.error('overlyx child refresh failed', e));
         }, 400));
       }
@@ -325,7 +325,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
       externalTimer = setTimeout(() => {
         this.applyChain = this.applyChain.then(() => {
           const ext = session.externalChange();
-          if (ext) post({ type: 'externalUpdate', pmDoc: ext.pmDoc as never, headerLines: ext.headerLines, ack: session.applied });
+          if (ext) post({ type: 'externalUpdate', pmDoc: ext.pmDoc as never, headerLines: ext.headerLines, ack: session.applied, ackForm: session.appliedForm });
           this.registry.touch();
         }).catch(e => console.error('overlyx external change failed', e));
       }, 400);

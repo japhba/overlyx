@@ -31,7 +31,7 @@ vi.mock('vscode', () => ({
     },
   },
 }));
-import { documentModel, mergeModels } from '../packages/vscode/src/shared/documentModel.ts';
+import { documentModel, mergeModels, SyncLedger, type DocumentModel } from '../packages/vscode/src/shared/documentModel.ts';
 import { parseDocumentText } from '../packages/vscode/src/host/texdoc.ts';
 import { DocSession } from '../packages/vscode/src/host/session.ts';
 import { LYX_LAYOUTS } from './lyxlib';
@@ -188,5 +188,44 @@ describe('the same paragraph changed in the editor and in the file, the author k
     expect(doc.text).toMatch(/\\lyxadded\{Ada Lovelace\}/);
     expect(doc.text).toContain('typed in VS Code');
     expect(doc.text).toContain('changed on the server');
+  });
+});
+
+describe('a snapshot arriving while one types at the end of a paragraph', () => {
+  const ada = { id: lyxAuthorId('Ada Lovelace', ''), name: 'Ada Lovelace' };
+  // the editor's model with `s` typed at the end of paragraph i
+  const typedAt = (m: DocumentModel, i: number, s: string): DocumentModel => {
+    const pmDoc = JSON.parse(JSON.stringify(m.pmDoc));
+    const content = pmDoc.content[i].content;
+    content[content.length - 1].text += s;
+    return documentModel(pmDoc, m.headerLines);
+  };
+  // the webview's side: a space typed after the paragraph's last word is sent and written; an agent
+  // then changes another paragraph and the host pushes the file's content, acknowledging that update
+  const afterSpace = async () => {
+    session.author = 'Ada Lovelace';
+    const opened = session.parseCurrent();
+    const ledger = new SyncLedger(documentModel(opened.pmDoc, opened.headerLines));
+    const sent = typedAt(ledger.base, 1, ' ');
+    const base = ledger.base, sync = ledger.send(sent);
+    await session.applyPmUpdate(sent.pmDoc, sent.headerLines, base, sync);
+    doc.text = doc.text.replace('Fourth paragraph.', 'Fourth paragraph, changed by an agent.'); doc.version++;
+    const pushed = session.externalChange()!;
+    return { ledger, sent, incoming: documentModel(pushed.pmDoc, pushed.headerLines) };
+  };
+
+  it('what was typed meanwhile stays the typist\'s text, not a tracked change (the file keeps no space at a paragraph\'s end)', async () => {
+    const { ledger, sent, incoming } = await afterSpace();
+    const merged = textOf(mergeModels(ledger.baseFor(session.applied, session.appliedForm), typedAt(sent, 1, 'More'), incoming, ada));
+    expect(merged).not.toContain('"change"');
+    expect(merged).toContain('Second paragraph. More');
+    expect(merged).toContain('changed by an agent');
+  });
+
+  it('the space just typed stays under the caret', async () => {
+    const { ledger, sent, incoming } = await afterSpace();
+    const merged = textOf(mergeModels(ledger.baseFor(session.applied, session.appliedForm), sent, incoming, ada));
+    expect(merged).toContain('Second paragraph. "');
+    expect(merged).toContain('changed by an agent');
   });
 });

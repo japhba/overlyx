@@ -53,9 +53,20 @@ export class SyncLedger {
   /** number an update about to be sent */
   send(model: DocumentModel): SyncTag { this.pending.push({ seq: ++this.seq, model }); return { epoch: this.epoch, seq: this.seq }; }
 
-  /** the base to merge a snapshot against, given the update it acknowledges; acknowledged updates are retired */
-  baseFor(ack: SyncTag | null | undefined): DocumentModel {
-    if (ack && ack.epoch === this.epoch) while (this.pending.length && this.pending[0].seq <= ack.seq) this.agreed = this.pending.shift()!.model;
+  /**
+   * The base to merge a snapshot against, given the update it acknowledges; acknowledged updates are
+   * retired. `form` is that update as the file holds it (the host's parse of what it wrote, sent when
+   * it differs): the snapshot is a parse of the file too, so against the update itself a space typed
+   * at the end of a paragraph — which LaTeX does not keep — counted as the file's change to the
+   * paragraph being typed in, and what was typed meanwhile became a tracked change over it.
+   */
+  baseFor(ack: SyncTag | null | undefined, form?: DocumentModel | null): DocumentModel {
+    if (ack && ack.epoch === this.epoch) {
+      let retired: number | null = null;
+      while (this.pending.length && this.pending[0].seq <= ack.seq) { const p = this.pending.shift()!; this.agreed = p.model; retired = p.seq; }
+      // (only when this very snapshot retired that update: after a later snapshot the agreed model is that one)
+      if (form && retired === ack.seq) this.agreed = form;
+    }
     return this.agreed;
   }
 

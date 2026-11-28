@@ -23,7 +23,7 @@ export interface LocalEditorHandle {
    * Apply content that arrived from the host (as a diff: unchanged paragraphs keep identity), merged
    * against the model of the update it acknowledges so that later local changes survive.
    */
-  applyExternal(pmDoc: unknown, headerLines: string[], ack?: SyncTag | null): string[];
+  applyExternal(pmDoc: unknown, headerLines: string[], ack?: SyncTag | null, ackForm?: DocumentModel | null): string[];
   /** Only user changes since the last received/sent model need to be written back; numbered for the host's acknowledgement. */
   takeUpdate(headerLines: string[]): (DocumentModel & { base: DocumentModel; sync: SyncTag }) | null;
   destroy(preserveSession?: boolean): void;
@@ -95,11 +95,11 @@ export function createLocalEditor(opts: LocalEditorOptions): LocalEditorHandle {
 
   return {
     view, ydoc,
-    applyExternal(pmDoc: unknown, headerLines: string[], ack?: SyncTag | null) {
+    applyExternal(pmDoc: unknown, headerLines: string[], ack?: SyncTag | null, ackForm?: DocumentModel | null) {
       const incoming = documentModel(pmDoc, headerLines);
       const local = documentModel(view.state.doc.toJSON(), session!.headerLines!);
       const id = editorContext.changeAuthorId, name = editorContext.user?.name;
-      const merged = mergeModels(session!.ledger.baseFor(ack), local, incoming, id !== undefined && name ? { id, name } : null);
+      const merged = mergeModels(session!.ledger.baseFor(ack, ackForm ? documentModel(ackForm.pmDoc, ackForm.headerLines) : null), local, incoming, id !== undefined && name ? { id, name } : null);
       session!.ledger.applied(incoming);
       session!.headerLines = merged.headerLines;
       ydoc.transact(() => { writeDocument(schema, ydoc, schema.nodeFromJSON(merged.pmDoc)); }, EXTERNAL_ORIGIN);

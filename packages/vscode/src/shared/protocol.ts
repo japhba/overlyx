@@ -23,19 +23,20 @@ export interface OutlineEntry { pos: number; level: number; text: string; layout
 
 /** host → editor webview */
 export type HostToEditor =
-  | { type: 'relatedInit'; id: string; pmDoc: PmDoc; headerLines: string[]; meta: import('@client/api').DocMeta; ack: SyncTag | null }
-  | { type: 'relatedExternalUpdate'; id: string; pmDoc: PmDoc; headerLines: string[]; ack: SyncTag | null }
+  | { type: 'relatedInit'; id: string; pmDoc: PmDoc; headerLines: string[]; meta: import('@client/api').DocMeta; ack: SyncTag | null; ackForm?: DocumentModel | null }
+  | { type: 'relatedExternalUpdate'; id: string; pmDoc: PmDoc; headerLines: string[]; ack: SyncTag | null; ackForm?: DocumentModel | null }
   | { type: 'metadataChanged' }
   | { type: 'relatedError'; id: string; error: string }
-  | { type: 'init'; docId: string; base: string; pmDoc: PmDoc; headerLines: string[]; fragment: boolean; dark: boolean; ack: SyncTag | null;
+  | { type: 'init'; docId: string; base: string; pmDoc: PmDoc; headerLines: string[]; fragment: boolean; dark: boolean; ack: SyncTag | null; ackForm?: DocumentModel | null;
       /** who edits here (host/newDocument.ts authorName): the name of their tracked changes and comments */
       author?: string }
   /**
    * The file's content as the host now has it — changed outside the editor (git, another editor,
    * VS Code undo), or re-read after one of the editor's own updates was written. `ack` names the
-   * last editor update it reflects, so the editor merges it against the right base (documentModel.ts).
+   * last editor update it reflects, so the editor merges it against the right base (documentModel.ts);
+   * `ackForm` is that update as the file holds it, when that differs (SyncLedger.baseFor).
    */
-  | { type: 'externalUpdate'; pmDoc: PmDoc; headerLines: string[]; ack: SyncTag | null }
+  | { type: 'externalUpdate'; pmDoc: PmDoc; headerLines: string[]; ack: SyncTag | null; ackForm?: DocumentModel | null }
   /** move the cursor to a document position (outline click) */
   | { type: 'goto'; pos: number }
   | { type: 'navigate'; label?: string; heading?: number }

@@ -4033,6 +4033,17 @@ message says so (`DocSession.onTracked`). Only without a known author does the f
 replace theirs: the draft goes to `recovery` and a warning offers "Open Your Version"
 (`DocSession.onDropped`). Test: `tests/vscode-sync-neighbours.test.ts`.
 
+**A snapshot is merged against the file's form of the update it acknowledges.** The host's snapshot
+is a parse of the file, and the file does not hold everything the editor's model does — a space at
+the end of a paragraph above all, which is there after every word typed at a paragraph's end. Merged
+against the update itself, that missing space was the file's "change" to the paragraph being typed
+in, a paragraph both changed: whatever was typed while the snapshot was on its way became the
+typist's tracked change, in Editing mode too (and with nothing typed meanwhile the space vanished
+from under the caret). The host keeps each update as the file holds it — its parse after writing,
+or the update round-tripped through the writer when the file's changes were merged in
+(`DocSession.appliedForm`) — and sends it with every snapshot as `ackForm` where it differs from the
+update; `SyncLedger.baseFor` merges against it when that snapshot retires the update.
+
 **Undo is the editor's, not the TextDocument's.** VS Code's webview hands every key to the workbench
 too, and in a custom text editor its Undo undoes the *TextDocument* — so Ctrl+Z ran both the editor's
 undo (a word at a time, `plugins/undogroups.ts`) and VS Code's, which took back one whole-file write

@@ -413,7 +413,7 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
         case 'init':
         case 'externalUpdate':
           postUpdate.cancel();
-          setHeader(handleRef.current!.applyExternal(m.pmDoc, m.headerLines, m.ack));
+          setHeader(handleRef.current!.applyExternal(m.pmDoc, m.headerLines, m.ack, m.ackForm));
           if (m.type === 'externalUpdate') setPageSaved(Date.now());
           postUpdate(v);
           postOutline(v);

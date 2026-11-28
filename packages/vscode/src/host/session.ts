@@ -28,6 +28,8 @@ export class DocSession {
   private lastWritten: string | null = null;
   /** the last webview update applied; every snapshot pushed to the webview names it (SyncLedger) */
   applied: SyncTag | null = null;
+  /** that update as the file holds it — its parse after writing — when that differs from the update (a space typed at a paragraph's end is not in the file); sent with `applied` */
+  appliedForm: DocumentModel | null = null;
   private disposed = false;
   private diskText: string;
   /** the TextDocument text the webview's model was last derived from (parseCurrent) */
@@ -158,22 +160,22 @@ export class DocSession {
    */
   applyPmUpdate(pmDoc: PMJSON, headerLines: string[], base: DocumentModel, sync?: SyncTag): Promise<boolean> {
     return this.enqueue(async () => {
-      const push = await this.writePmUpdate(pmDoc, headerLines, base);
-      if (sync) this.applied = sync;
+      const { push, form } = await this.writePmUpdate(pmDoc, headerLines, base);
+      if (sync) { this.applied = sync; this.appliedForm = form; }
       return push;
     });
   }
 
-  private async writePmUpdate(pmDoc: PMJSON, headerLines: string[], base: DocumentModel): Promise<boolean> {
-    if (this.disposed) return false;
+  private async writePmUpdate(pmDoc: PMJSON, headerLines: string[], base: DocumentModel): Promise<{ push: boolean; form: DocumentModel | null }> {
+    if (this.disposed) return { push: false, form: null };
     const diskChanged = await this.readDisk();
     const incoming = documentModel(pmDoc, headerLines);
-    if (sameModel(incoming, base)) return diskChanged;
+    if (sameModel(incoming, base)) return { push: diskChanged, form: null };
     const currentText = this.document.getText();
     const current = parseDocumentText(currentText, this.ctx, this.relPath);
     primePreserveCache(this.preserveCache, currentText, current);
     const currentModel = documentModel(lyxToPm(current.doc), current.doc.header.lines);
-    if (sameModel(incoming, currentModel)) { this.remember(incoming, current.doc); return diskChanged; }
+    if (sameModel(incoming, currentModel)) { this.remember(incoming, current.doc); return { push: diskChanged, form: null }; }
     const ours = modelDocument(incoming, current.doc);
     const { merged, dropped, tracked } = mergeWithFile(this.baseDocument(base, current), ours, current.doc, this.changeAuthor());
     // the webview's authors stay known to the writer when the file's header won (a .tex names an
@@ -195,7 +197,11 @@ export class DocSession {
     const after = this.parseCurrent();
     // the webview keeps `incoming` as its base unless it is sent the snapshot: its file-side form is this parse
     if (!rebased) this.remember(incoming, after.doc);
-    return diskChanged || rebased;
+    // the update as the file holds it (rebased: without the file's changes merged in), for the
+    // editor's merge of the next snapshot (SyncLedger.baseFor) — sent only where it differs
+    const form = rebased ? this.baseDocument(incoming, current) : after.doc;
+    const formModel = documentModel(lyxToPm(form), form.header.lines);
+    return { push: diskChanged || rebased, form: sameModel(formModel, incoming) ? null : formModel };
   }
 
   /** VS Code does not reload a dirty TextDocument when another process changes its file. */
