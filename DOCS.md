@@ -630,8 +630,14 @@ blend.
   status bar item says "not kept in step yet — click to start". Accepted clones are remembered on
   this computer and keep syncing after a workspace folder is removed or the window opens another
   workspace; Pause is remembered too. Only those saved paths are revisited, and a path whose remote
-  now names another project is not resumed. Their status bar tooltip names the local folder and
-  says when it is outside the workspace. Into a folder of a git repository
+  now names another project is not resumed. A window syncs the remembered clones outside its
+  workspace in the background, without a status bar item — one appears only when something needs
+  the user (sign-in, an error, conflicts, files held or refused), naming the project and saying it
+  is outside the workspace. A window whose workspace holds the clone (or `overlyx sync --watch`)
+  takes the sync over from a background one: the engine's lock records `background`, the other
+  engine asks in `.git/overlyx-sync/want`, and the background holder lets go at the start of its
+  next round (so the unsaved files the sync waits for are those of the window the user works in).
+  Into a folder of a git repository
   that is not a clone of a project itself, *Clone Project from OverLyX…* asks how: **as a submodule**
   (`addProjectSubmodule`: `git submodule add` with the project's address without an account in
   `.gitmodules`, staged for the user to commit) or **as a clone the repository ignores**

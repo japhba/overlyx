@@ -111,6 +111,40 @@ describe('several engines for one clone', () => {
     b.stop();
     expect(existsSync(join(p.clone, '.git', 'overlyx-sync', 'lock'))).toBe(false);
   });
+
+  it('a window that shows the clone takes it over from one that syncs it in the background, between rounds', async () => {
+    const p = await project('background', { 'notes.py': lines(4) });
+    const bg = p.engine('window A, another workspace'), fg = p.engine('window B, this workspace');
+    bg.o.background = true;
+    await bg.sync();
+    expect(bg.status.state).toBe('idle');
+    await fg.sync();                     // asks; the background one still holds the clone
+    expect(fg.status.state).toBe('paused');
+    expect(existsSync(join(p.clone, '.git', 'overlyx-sync', 'want'))).toBe(true);
+    await bg.sync();                     // its next round lets go
+    expect(bg.status.state).toBe('paused');
+    expect(bg.status.message).toMatch(/window B/);
+    await bg.sync();                     // and does not take the clone back while the asker has not taken it
+    expect(bg.status.state).toBe('paused');
+    writeFileSync(join(p.clone, 'notes.py'), lines(4, { 1: 'line 1, typed in window B' }));
+    await fg.sync();
+    expect(fg.status.state).toBe('idle');
+    expect(p.server('notes.py')).toBe(lines(4, { 1: 'line 1, typed in window B' }));
+    expect(existsSync(join(p.clone, '.git', 'overlyx-sync', 'want'))).toBe(false);
+    await bg.sync();                     // a background engine does not take it from a window that shows it
+    expect(bg.status.state).toBe('paused');
+    fg.stop();                           // window B closes: the background one goes on
+    await bg.sync();
+    expect(bg.status.state).toBe('idle');
+    // two background ones: the first keeps it
+    const bg2 = p.engine('window C, a third workspace');
+    bg2.o.background = true;
+    await bg2.sync();
+    expect(bg2.status.state).toBe('paused');
+    await bg.sync();
+    expect(bg.status.state).toBe('idle');
+    bg.stop(); bg2.stop();
+  });
 });
 
 describe('a checkout git moved to an older commit', () => {

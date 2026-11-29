@@ -16,7 +16,12 @@
  * until then it is paused, and its status bar item starts it. A submodule's detached HEAD is put on
  * the server's branch by the engine (attachDetachedHead) when that changes no file and loses no commit.
  * Accepted clones and their Pause setting are remembered on this computer: removing a workspace
- * folder or reopening the window with another workspace does not silently stop their sync.
+ * folder or reopening the window with another workspace does not silently stop their sync. Every
+ * window keeps the remembered clones outside its workspace in step in the background (one at a time:
+ * the engine's lock) without a status bar item — it shows one only when something needs the user
+ * (sign-in, an error, conflicts, files held or refused). A window whose workspace holds the clone
+ * takes its sync over from a background one (SyncEngine lock(): `background`, `want`), so that the
+ * files waiting to be saved are those of the window the user works in.
  *
  * The engine is the CLI's (packages/cli/bin/overlyx.js, bundled: `overlyx sync --watch` does the
  * same in a terminal, and the two never run on one clone at once). Here it adds: files with unsaved
@@ -146,6 +151,8 @@ export function setupSync(context: vscode.ExtensionContext, report: (e: unknown,
   const remembered = (dir: string) => context.globalState.get<RememberedClone>(CLONE(dir));
   const paused = (dir: string) => remembered(dir)?.paused ?? context.workspaceState.get<boolean>(PAUSED(dir)) ?? false;
   const remember = (f: FolderSync, on = paused(f.dir)) => context.globalState.update(CLONE(f.dir), { host: f.target.host, project: f.target.project, paused: on });
+  /** in this window's workspace (a folder, or inside one): else only remembered here, synced in the background */
+  const shown = (f: FolderSync) => !!vscode.workspace.getWorkspaceFolder(vscode.Uri.file(f.dir));
   let disposed = false;
   const log = (dir: string, line: string) => out.appendLine(`[${time(Date.now())}]${syncs.size > 1 ? ` ${path.basename(dir)}:` : ''} ${line}`);
 
@@ -154,7 +161,9 @@ export function setupSync(context: vscode.ExtensionContext, report: (e: unknown,
 
   function render(f: FolderSync): void {
     const s: SyncStatus | undefined = f.engine?.status;
-    const name = syncs.size > 1 ? ` ${f.target.project.split('/').pop()}` : '';
+    const background = !shown(f);
+    if (f.engine) f.engine.o.background = background;
+    const name = background || [...syncs.values()].filter(shown).length > 1 ? ` ${f.target.project.split('/').pop()}` : '';
     const where = `**${f.target.project}** on ${new URL(f.target.host).host}`;
     let text: string, detail: string;
     if (!enabled() || paused(f.dir)) { text = `$(debug-pause) OverLyX${name}`; detail = f.unasked ? 'Not kept in step with the server yet — click to start.' : 'Sync paused — click to resume.'; }
@@ -177,10 +186,12 @@ export function setupSync(context: vscode.ExtensionContext, report: (e: unknown,
       ];
       detail = lines.filter(Boolean).join('\n\n');
     }
-    if (!vscode.workspace.getWorkspaceFolder(vscode.Uri.file(f.dir))) detail += '\n\nThis clone is outside this workspace. Pause or resume it from this item.';
+    if (background) detail += '\n\nThis clone is outside this workspace: this window keeps it in step in the background and shows it only when something needs you.';
     f.item.text = text;
     f.item.tooltip = new vscode.MarkdownString(`${where}\n\n${f.dir}\n\n${detail}`);
-    f.item.show();
+    // (another window holding the clone: not this one's to show)
+    const needsYou = f.signin || !!f.problem || (!!s && s.state !== 'paused' && (s.state === 'error' || s.state === 'signin' || s.conflicts.length > 0 || !!s.held?.length || !!s.refused?.length));
+    if (background && !needsYou) f.item.hide(); else f.item.show();
   }
 
   /**
@@ -328,6 +339,7 @@ export function setupSync(context: vscode.ExtensionContext, report: (e: unknown,
     const r = await syncEngineFor(f.dir, {
       client: os.hostname(),
       app: 'vscode',
+      background: !shown(f),
       isBusy: busy(f.dir),
       log: line => log(f.dir, line),
     });
@@ -603,7 +615,7 @@ export function setupSync(context: vscode.ExtensionContext, report: (e: unknown,
   const pick = (dir?: string): FolderSync | undefined => {
     if (dir) return syncs.get(dir);
     const active = vscode.window.activeTextEditor?.document.uri;
-    return (active?.scheme === 'file' ? owner(active.fsPath) : undefined) ?? [...syncs.values()][0];
+    return (active?.scheme === 'file' ? owner(active.fsPath) : undefined) ?? [...syncs.values()].find(shown) ?? [...syncs.values()][0];
   };
   const none = () => void vscode.window.showInformationMessage('OverLyX: no folder here is a clone of an OverLyX project (git clone https://overlyx.app/git/<owner>/<project>.git).');
 
@@ -706,6 +718,8 @@ export function setupSync(context: vscode.ExtensionContext, report: (e: unknown,
       for (const r of e.removed) for (const f of [...syncs.values()]) if (f.dir === r.uri.fsPath || inside(f.dir, r.uri.fsPath)) {
         if (remembered(f.dir)) render(f); else removeFolder(f.dir);
       }
+      // a clone synced here in the background that the window now shows: its item, and the sync taken over
+      for (const a of e.added) for (const f of syncs.values()) if (f.dir === a.uri.fsPath || inside(f.dir, a.uri.fsPath)) { render(f); f.engine?.poke?.(); }
       for (const a of e.added) void addFolder(a).catch(err => report(err, 'sync.folder'));
     }),
     vscode.workspace.onDidChangeConfiguration(e => {

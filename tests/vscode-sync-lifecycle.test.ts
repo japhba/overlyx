@@ -19,7 +19,7 @@ vi.mock('vscode', () => ({
   window: {
     createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
     createStatusBarItem: () => {
-      const item = { text: '', tooltip: null, show() {}, dispose: vi.fn() };
+      const item = { text: '', tooltip: null, visible: false, show() { item.visible = true; }, hide() { item.visible = false; }, dispose: vi.fn() };
       mock.items.push(item); return item;
     },
     showInformationMessage: vi.fn(async () => undefined),
@@ -100,6 +100,45 @@ it('keeps a nested clone syncing when its workspace folder is removed, including
   mock.saved({ uri: { scheme: 'file', fsPath: path.join(dir, 'notes.md') } });
   expect(mock.engines[0].poke).toHaveBeenCalledOnce();
   expect(mock.items[0].tooltip.value).toContain('outside this workspace');
+  expect(mock.items[0].visible).toBe(false);
+  expect(mock.engines[0].o.background).toBe(true);
+});
+
+it('syncs a remembered clone of another workspace without showing it, until it needs the user or the window shows it', async () => {
+  const dir = clone('paper');
+  mock.folders = [folder(dir)];
+  const first = activate();
+  await started(1);
+  expect(mock.items[0].visible).toBe(true);
+  expect(mock.engines[0].o.background).toBe(false);
+  dispose(first);
+
+  // another window, another project: the paper syncs here in the background, without a status bar item
+  const other = folder(path.join(root, 'other-workspace'));
+  mock.folders = [other];
+  activate();
+  await started(2);
+  const item = mock.items[1], engine = mock.engines[1];
+  expect(engine.o.background).toBe(true);
+  expect(item.visible).toBe(false);
+
+  // a conflict there is said here (this window holds the clone)
+  engine.status = { ...engine.status, conflicts: [{ path: 'main.tex', kind: 'copy', copy: 'main (conflict).tex' }] };
+  engine.o.onStatus(engine.status);
+  expect(item.visible).toBe(true);
+  expect(item.text).toContain('OverLyX paper');
+  // another window holds it: not this one's to show
+  engine.status = { ...engine.status, state: 'paused', cause: 'lock', conflicts: [] };
+  engine.o.onStatus(engine.status);
+  expect(item.visible).toBe(false);
+
+  // the paper's folder added to this window: shown, and no longer in the background
+  const paper = folder(dir);
+  mock.folders = [other, paper];
+  mock.foldersChanged({ removed: [], added: [paper] });
+  expect(item.visible).toBe(true);
+  expect(engine.o.background).toBe(false);
+  expect(engine.poke).toHaveBeenCalled();
 });
 
 it('resumes remembered clones after the window restarts in another workspace, and preserves Pause', async () => {

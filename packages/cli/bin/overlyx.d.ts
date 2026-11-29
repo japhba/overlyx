@@ -45,6 +45,8 @@ export interface SyncEngineOptions {
   log?: (line: string) => void;
   /** send the files git put back without holding them (`overlyx sync --send-restored`) */
   sendRestored?: boolean;
+  /** synced where nobody looks at the clone (a VS Code window outside whose workspace it is): an engine that is not gives way to it */
+  background?: boolean;
 }
 
 export class SyncEngine {

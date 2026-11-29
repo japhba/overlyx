@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileP = promisify(execFile);
-const VERSION = '0.8.11';
+const VERSION = '0.8.12';
 const DEFAULT_HOST = 'https://overlyx.app';
 
 const HELP = `OverLyX CLI ${VERSION}
@@ -1542,10 +1542,19 @@ export class SyncEngine {
    * computer —, a terminal's `overlyx sync --watch`): resolves with the holder when another engine
    * holds it, else takes (or refreshes) it. Another process holds it while it lives and refreshed it
    * within two minutes; another engine of this process (by its token: a clone found twice) while it runs.
+   *
+   * A window that shows the clone (`background` false: in its workspace; a terminal) comes before one
+   * that syncs it in the background (only remembered there): it asks (`want`), and the background
+   * holder lets go at its next round — not in the middle of one — and takes the clone again only
+   * when the asker is gone (no lock refreshed, the request two minutes old). Its window's unsaved
+   * files are the ones the sync must wait for (isBusy sees only its own window's).
    */
   lock() {
-    const file = path.join(this.stateDir, 'lock');
-    const me = { pid: process.pid, at: Date.now(), by: this.o.client ?? '', token: this.token };
+    const file = path.join(this.stateDir, 'lock'), wantFile = path.join(this.stateDir, 'want');
+    const me = this.lockRecord();
+    let want = null;
+    try { want = JSON.parse(fs.readFileSync(wantFile, 'utf8')); } catch { /* nobody asks */ }
+    const asked = !!want && want.token !== this.token && Date.now() - want.at < 120000;
     try {
       const other = JSON.parse(fs.readFileSync(file, 'utf8'));
       let alive;
@@ -1555,11 +1564,26 @@ export class SyncEngine {
         alive = Date.now() - other.at < 120000;
         if (alive) { try { process.kill(other.pid, 0); } catch (e) { alive = e.code === 'EPERM'; } }
       }
-      if (alive) return other;
+      if (alive) {
+        if (other.background && !this.o.background && !(want && want.token === this.token && Date.now() - want.at < 60000)) {
+          try { fs.writeFileSync(wantFile, JSON.stringify({ pid: process.pid, at: Date.now(), by: this.o.client ?? '', token: this.token })); } catch { /* asked again next round */ }
+        }
+        return other;
+      }
     } catch { /* free */ }
+    if (this.o.background && asked) {
+      if (this.holds()) fs.rmSync(file, { force: true });
+      return { pid: want.pid, at: want.at, by: want.by, token: want.token };
+    }
     fs.writeFileSync(file, JSON.stringify(me));
+    if (want) fs.rmSync(wantFile, { force: true });   // (ours, or one nobody followed up)
     liveEngines.add(this.token);
     return null;
+  }
+
+  /** what the lock file says of this engine */
+  lockRecord() {
+    return { pid: process.pid, at: Date.now(), by: this.o.client ?? '', token: this.token, ...(this.o.background ? { background: true } : {}) };
   }
 
   /** Whether the lock still names this engine (another may have taken it over: this one slept, or a round took minutes). */
@@ -1570,7 +1594,7 @@ export class SyncEngine {
   /** Keep the lock fresh while a long round runs (another process takes a lock not refreshed for two minutes). */
   touchLock() {
     if (!this.stateDir || !liveEngines.has(this.token) || !this.holds()) return;
-    try { fs.writeFileSync(path.join(this.stateDir, 'lock'), JSON.stringify({ pid: process.pid, at: Date.now(), by: this.o.client ?? '', token: this.token })); } catch { /* the next round takes it again */ }
+    try { fs.writeFileSync(path.join(this.stateDir, 'lock'), JSON.stringify(this.lockRecord())); } catch { /* the next round takes it again */ }
   }
 
   unlock() {
