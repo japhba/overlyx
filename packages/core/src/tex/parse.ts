@@ -1376,6 +1376,18 @@ class BodyParser {
         }
       }
       s.pos = save;
+      // Ordinary framed text uses the same editable Box inset, without an inner minipage.
+      // Only \framebox accepts optional width/alignment; its picture-mode (w,h) form stays raw.
+      const width = name === 'framebox' ? s.readOptional() : null;
+      const align = width !== null ? s.readOptional() : null;
+      s.skipBlanks();
+      if (s.peekChar() === '{') {
+        const params = ['has_inner_box 0', 'use_makebox 0', 'width ' + quote(width === null ? '' : lyxLength(width)), 'hor_pos ' + quote(align ?? 'c')];
+        const pars = this.parseInsetGroup(s, 'Plain Layout', st);
+        this.pushInset(ctx, st, { type: 'Text', name: 'Box', arg: 'Boxed', params, status: 'open', paragraphs: pars });
+        return null;
+      }
+      s.pos = save;
     }
     if (name === 'phantom' || name === 'hphantom' || name === 'vphantom') {
       const pars = this.parseInsetGroup(s, 'Plain Layout', st);
