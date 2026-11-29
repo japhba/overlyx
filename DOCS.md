@@ -637,6 +637,25 @@ blend.
   takes the sync over from a background one: the engine's lock records `background`, the other
   engine asks in `.git/overlyx-sync/want`, and the background holder lets go at the start of its
   next round (so the unsaved files the sync waits for are those of the window the user works in).
+  **PDF builds of synced projects run in a sandbox** (29 Nov 2026, `host/buildSandbox.ts`): a
+  document in a clone of an OverLyX project (`overlyxCloneOf`: the nearest `.git` above it has a
+  project remote — synced or not) builds where latexmk reads only the clone, the TeX installation and
+  the user's TeX folders (kpsewhich: TEXMFHOME/TEXMFCONFIG read, TEXMFVAR/TEXMFCACHE written), fonts,
+  `~/.latexmkrc`, the TEXINPUTS/BIBINPUTS/BSTINPUTS folders, tools installed in the home folder and
+  `overlyx.build.sandboxAllowRead`; writes only the clone, those caches and a private temp folder;
+  and has no network. Before, a collaborator's `latexmkrc` (Perl) ran with the user's rights and TeX
+  (`openin_any = a`) could read any file into the PDF beside the document, which the sync uploads.
+  macOS: `sandbox-exec` (allow default; deny `network*`, `file-read-data` under /Users and /Volumes
+  outside the allowed folders, `file-write*` outside the written ones; paths as `-D` parameters).
+  Linux: bubblewrap (`--unshare-all`, the system folders read-only, `/tmp` a lasting private folder,
+  home absent but for the allowed folders). Without one (Windows, no bwrap) builds run as before and
+  a notification says so once. A build that failed on a file the sandbox hid (the log's "File `…' not
+  found", biber's "Cannot find", BibTeX's "couldn't open") puts it first in the log and warnings and
+  offers *Allow <folder>* / *Allow This File* (never the home folder itself), then builds again.
+  `overlyx.build.sandbox` (`syncedProjects` | `always` | `never`), `overlyx.build.sandboxAllowRead`
+  and `overlyx.latexmk` are machine-scoped: a project's `.vscode/settings.json`, synced like any
+  file, cannot widen them. Same build times (3.5 s for pdfLaTeX + biber here); biber unpacks itself
+  into the private temp folder on its first sandboxed run. `tests/build-sandbox.test.ts`.
   Into a folder of a git repository
   that is not a clone of a project itself, *Clone Project from OverLyX…* asks how: **as a submodule**
   (`addProjectSubmodule`: `git submodule add` with the project's address without an account in

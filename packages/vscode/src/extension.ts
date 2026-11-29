@@ -6,6 +6,7 @@
  */
 import * as vscode from 'vscode';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { texHeadings, lyxToPm, splitDocId, projectOfDoc, layoutCheck } from '@overlyx/core';
 import { Bridge, type BridgeDelegate } from './host/bridge.ts';
@@ -28,13 +29,14 @@ const frontMatterLines = (text: string) => { const end = frontMatterEnd(text); r
 import { buildMeta, bibEntriesFor } from './host/meta.ts';
 import { OverlyxTelemetry } from './host/telemetry.ts';
 import { setupAgents } from './host/agents.ts';
-import { setupSync } from './host/sync.ts';
+import { setupSync, overlyxCloneOf } from './host/sync.ts';
 import { registerNewDocumentCommands } from './host/newDocument.ts';
 import { DeliverableServer, DeliverableEditorProvider, rootFor } from './host/deliverables.ts';
 import { runTool, toolTarget, TOOL_NAMES, type ToolName, type TextStore } from './agents/localEdit.ts';
 import { inEditor } from './agents/handover.ts';
 import { placeSelection, SELECTION_MAX } from './shared/agentSelection.ts';
 import * as build from './host/build.ts';
+import { makeSandbox, sandboxKind, expandHome, tildify, within, type Sandbox, type SandboxMode } from './host/buildSandbox.ts';
 import { initAppearance } from './host/appearance.ts';
 import { fontService } from './host/fonts.ts';
 import { accountPrefsService } from './host/accountprefs.ts';
@@ -127,12 +129,64 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
     return warnings;
   };
 
+  /**
+   * The sandbox a build of `docFile` runs in (buildSandbox.ts): a document in a clone of an OverLyX
+   * project — synced or not, by this window or not — gets one (`overlyx.build.sandbox`: "always" also
+   * every other document, its workspace folder as the project; "never" none). Without one on this
+   * computer the build runs as before, said once.
+   */
+  const sandboxFor = (docFile: string, absPath: string, texInputs: string | undefined, latexmk: string) => async (): Promise<Sandbox | null> => {
+    const cfg = vscode.workspace.getConfiguration('overlyx');
+    const mode = cfg.get<SandboxMode>('build.sandbox') ?? 'syncedProjects';
+    if (mode === 'never') return null;
+    let root = await overlyxCloneOf(docFile);
+    if (!root && mode === 'always') root = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(docFile))?.uri.fsPath ?? path.dirname(docFile);
+    if (!root) return null;
+    if (!sandboxKind()) {
+      if (!context.globalState.get<boolean>('overlyx.build.sandboxMissingNoted')) {
+        void context.globalState.update('overlyx.build.sandboxMissingNoted', true);
+        void vscode.window.showWarningMessage(process.platform === 'linux'
+          ? 'OverLyX builds PDFs of synced projects without a sandbox here: bubblewrap is not installed (or may not make namespaces). With it (e.g. `sudo apt install bubblewrap`), a project\'s latexmkrc and TeX could read only the project — not the rest of your files.'
+          : 'OverLyX builds PDFs of synced projects without a sandbox on this system: a project\'s latexmkrc and TeX can read your files as you can.');
+      }
+      return null;
+    }
+    const allow = (cfg.get<string[]>('build.sandboxAllowRead') ?? []).filter(p => typeof p === 'string' && p.trim()).map(p => expandHome(p.trim()));
+    return makeSandbox({ writable: [root, path.dirname(absPath)], readable: [...allow, ...(texInputs ? [texInputs] : [])] }, latexmk);
+  };
+
+  /** files a sandboxed build could not read: offered to `overlyx.build.sandboxAllowRead` once per session (then rebuilt) */
+  const declinedReads = new Set<string>();
+  const offerReads = async (docId: string, blocked: string[]): Promise<void> => {
+    const fresh = blocked.filter(b => !declinedReads.has(b));
+    if (!fresh.length) return;
+    for (const b of fresh) declinedReads.add(b);
+    const home = os.homedir();
+    const folderOf = (f: string) => { const d = path.dirname(f); return within(home, d) ? null : d; };   // never the home folder or above
+    const folders = [...new Set(fresh.map(folderOf).filter((d): d is string => !!d))];
+    const shown = fresh.length === 1 ? tildify(fresh[0]) : `${tildify(fresh[0])} and ${fresh.length - 1} more`;
+    const folderLabel = folders.length === 1 ? `Allow ${tildify(folders[0])}` : folders.length ? 'Allow Their Folders' : null;
+    const fileLabel = fresh.length === 1 ? 'Allow This File' : 'Allow These Files';
+    const a = await vscode.window.showWarningMessage(
+      `OverLyX: the build could not read ${shown} — PDF builds of synced projects run in a sandbox that reads only the project and your TeX setup. Allow it?`,
+      ...(folderLabel ? [folderLabel] : []), fileLabel, 'Settings');
+    if (!a) return;
+    if (a === 'Settings') { void vscode.commands.executeCommand('workbench.action.openSettings', 'overlyx.build.sandbox'); return; }
+    const add = a === fileLabel ? fresh : fresh.map(f => folderOf(f) ?? f);
+    const cfg = vscode.workspace.getConfiguration('overlyx');
+    const now = cfg.get<string[]>('build.sandboxAllowRead') ?? [];
+    await cfg.update('build.sandboxAllowRead', [...new Set([...now, ...add.map(tildify)])], vscode.ConfigurationTarget.Global);
+    const e = registry.byDocId(docId);
+    if (e) startBuild(e, { open: false });
+  };
+
   const startBuild = (e: OpenEditor, opts?: { open?: boolean }): void => {
     const { session } = e;
     const target = session.buildTarget();
     const latexmk = vscode.workspace.getConfiguration('overlyx').get<string>('latexmk') || 'latexmk';
     build.requestBuild({
       docId: session.docId, absPath: target.absPath, header: target.header, latexmk, texInputs: target.texInputs,
+      sandbox: sandboxFor(path.join(session.ctx.root, session.relPath), target.absPath, target.texInputs, latexmk),
       prepare: async () => {
         // the .tex file on disk is what latexmk compiles: write the editor's state first
         await session.save();
@@ -163,7 +217,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
 
   const bridge = new Bridge(makeDelegate());
   // a finished build: the document's editor fetches the check of its layout text boxes
-  context.subscriptions.push({ dispose: build.onBuilt(docId => { telemetry.track('extension-build', build.lastBuild(docId)?.status === 'ok' ? 'success' : 'failed'); const e = registry.byDocId(docId); if (e) void e.panel.webview.postMessage({ type: 'built' } satisfies HostToEditor); }) });
+  context.subscriptions.push({ dispose: build.onBuilt(docId => {
+    const b = build.lastBuild(docId);
+    telemetry.track('extension-build', b?.status === 'ok' ? 'success' : 'failed');
+    const e = registry.byDocId(docId);
+    if (e) void e.panel.webview.postMessage({ type: 'built' } satisfies HostToEditor);
+    if (b?.blocked?.length) void offerReads(docId, b.blocked);
+  }) });
   context.subscriptions.push({ dispose: () => bridge.dispose() });
   let webviewBase: string;
   // Resolve again when opening a webview, since the user can close a forwarding tunnel.
@@ -287,7 +347,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
         const e = registry.byDocId(docId);
         if (e) { startBuild(e); return { ok: true, job: build.publicJob(build.currentJob(docId)!) }; }
         const latexmk = vscode.workspace.getConfiguration('overlyx').get<string>('latexmk') || 'latexmk';
-        const job = build.requestBuild({ docId, absPath: path.join(l.root, l.relPath), header: cachedParseFile(l.ctx, l.relPath).doc.header, latexmk });
+        const absPath = path.join(l.root, l.relPath);
+        const job = build.requestBuild({ docId, absPath, header: cachedParseFile(l.ctx, l.relPath).doc.header, latexmk, sandbox: sandboxFor(absPath, absPath, undefined, latexmk) });
         return { ok: true, job: build.publicJob(job) };
       },
       buildStatus: (docId, withTex) => {

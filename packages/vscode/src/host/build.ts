@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { headerValue, type LyxDocument } from '@overlyx/core';
+import { tildify as tildifyPath, type Sandbox } from './buildSandbox.ts';
 
 export type JobStatus = 'queued' | 'exporting' | 'compiling' | 'ok' | 'error' | 'cancelled';
 export interface BuildJob {
@@ -16,7 +17,13 @@ export interface BuildJob {
   cancel?: () => void;
 }
 export interface PublicJob { id: number; status: JobStatus; engine: string; requestedBy: string; startedAt: number; phaseAt: number; finishedAt?: number; progress: string; rerun: boolean }
-export interface BuildRecord { status: 'ok' | 'error'; log: string; pdf_path: string | null; tex_path: string | null; updated_at: number; warnings: string[]; /** the main file as compiled (the layout check's "as built") */ source?: string }
+export interface BuildRecord {
+  status: 'ok' | 'error'; log: string; pdf_path: string | null; tex_path: string | null; updated_at: number; warnings: string[];
+  /** the main file as compiled (the layout check's "as built") */
+  source?: string;
+  /** files the build could not read because the sandbox hid them (extension.ts offers to allow them) */
+  blocked?: string[];
+}
 
 export interface BuildRequest {
   docId: string;
@@ -29,6 +36,8 @@ export interface BuildRequest {
   prepare?: () => Promise<string[] | void>;
   /** a directory TeX searches too (a markdown document's: its LaTeX is compiled elsewhere) */
   texInputs?: string;
+  /** the sandbox the build runs in (buildSandbox.ts), asked for after `prepare`; none: as the user */
+  sandbox?: () => Promise<Sandbox | null>;
 }
 
 const jobs = new Map<string, BuildJob>();
@@ -108,10 +117,12 @@ async function runJob(job: BuildJob, req: BuildRequest): Promise<void> {
     job.status = 'exporting'; job.phaseAt = Date.now();
     const prepared = (await req.prepare?.()) ?? [];
     if (isCancelled(job)) { job.finishedAt = Date.now(); return; }
+    const sandbox = await req.sandbox?.() ?? null;
+    if (isCancelled(job)) { job.finishedAt = Date.now(); return; }
     job.status = 'compiling'; job.phaseAt = Date.now();
     let source: string | undefined;
     try { source = fs.readFileSync(req.absPath, 'utf8'); } catch { /* read by latexmk or not at all */ }
-    const r = await runLatexmk(job, req);
+    const r = await runLatexmk(job, req, sandbox);
     if (isCancelled(job)) { job.finishedAt = Date.now(); return; }
     lastBuilds.set(job.docId, { ...r, warnings: [...prepared, ...r.warnings], source });
     job.status = r.status; job.finishedAt = Date.now();
@@ -122,7 +133,7 @@ async function runJob(job: BuildJob, req: BuildRequest): Promise<void> {
   }
 }
 
-function runLatexmk(job: BuildJob, req: BuildRequest): Promise<BuildRecord> {
+function runLatexmk(job: BuildJob, req: BuildRequest, sandbox: Sandbox | null): Promise<BuildRecord> {
   const cwd = path.dirname(req.absPath);
   const base = path.basename(req.absPath, '.tex');
   const outFmt = req.header ? headerValue(req.header, 'default_output_format') ?? 'default' : 'default';
@@ -133,7 +144,8 @@ function runLatexmk(job: BuildJob, req: BuildRequest): Promise<BuildRecord> {
   const args = [engineFlag, '-g', '-f', '-interaction=nonstopmode', '-file-line-error', '-synctex=1', base + '.tex'];
   return new Promise((resolve) => {
     const texInputs = req.texInputs ? { TEXINPUTS: req.texInputs + path.delimiter + (process.env.TEXINPUTS ?? '') } : {};
-    const child = spawn(req.latexmk, args, { cwd, detached: true, env: { ...process.env, ...texInputs, max_print_line: '1000' } });
+    const run = sandbox ? sandbox.wrap(req.latexmk, args, cwd) : { command: req.latexmk, args, env: {} };
+    const child = spawn(run.command, run.args, { cwd, detached: true, env: { ...process.env, ...texInputs, ...run.env, max_print_line: '1000' } });
     let out = '';
     let lineBuf = '';
     const onData = (d: Buffer) => {
@@ -149,7 +161,11 @@ function runLatexmk(job: BuildJob, req: BuildRequest): Promise<BuildRecord> {
     child.stderr?.on('data', onData);
     const timeout = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* ignore */ } }, 420000);
     job.cancel = () => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* ignore */ } };
-    child.on('error', (e) => { clearTimeout(timeout); resolve({ status: 'error', log: `could not run ${req.latexmk}: ${e.message}\nInstall TeX Live / latexmk, or set overlyx.latexmk.`, pdf_path: null, tex_path: req.absPath, updated_at: Date.now(), warnings: [] }); });
+    child.on('error', (e) => {
+      clearTimeout(timeout);
+      const what = sandbox ? `could not run ${run.command} (the build sandbox) for ${req.latexmk}: ${e.message}\nSet overlyx.build.sandbox to "never" to build without it.` : `could not run ${req.latexmk}: ${e.message}\nInstall TeX Live / latexmk, or set overlyx.latexmk.`;
+      resolve({ status: 'error', log: what, pdf_path: null, tex_path: req.absPath, updated_at: Date.now(), warnings: [] });
+    });
     child.on('exit', (code) => {
       clearTimeout(timeout);
       job.cancel = undefined;
@@ -158,8 +174,13 @@ function runLatexmk(job: BuildJob, req: BuildRequest): Promise<BuildRecord> {
       let log = out;
       const warnings: string[] = [];
       let realErrors = code !== 0;
+      let full = '';
+      // the sandbox itself did not start (bwrap: …, sandbox-exec: …): said as such, not as a TeX problem
+      if (sandbox && code !== 0 && /^(bwrap|sandbox-exec): /m.test(out) && !fs.existsSync(logFile)) {
+        log = `The build sandbox could not start (${sandbox.kind === 'bwrap' ? 'bubblewrap' : 'sandbox-exec'}):\n${out.trim()}\n\nSet overlyx.build.sandbox to "never" to build without it.`;
+      }
       if (fs.existsSync(logFile)) {
-        const full = fs.readFileSync(logFile, 'utf8');
+        full = fs.readFileSync(logFile, 'utf8');
         log = extractErrors(full) + '\n\n---- latexmk output ----\n' + out.slice(-20000);
         // errors raised inside the generated bibliography come from malformed .bib entries, not
         // from the document: the PDF is still produced, so report them as warnings (as LyX does)
@@ -169,7 +190,13 @@ function runLatexmk(job: BuildJob, req: BuildRequest): Promise<BuildRecord> {
         if (bbl.length) warnings.push(...bbl.map(e => `bibliography: ${path.basename(e.file)}:${e.line}: ${e.message}`));
       }
       const ok = !realErrors && fs.existsSync(pdf);
-      resolve({ status: ok ? 'ok' : 'error', log, pdf_path: fs.existsSync(pdf) ? pdf : null, tex_path: req.absPath, updated_at: Date.now(), warnings });
+      const blocked = sandbox ? sandbox.blocked(full + '\n' + out, cwd) : [];
+      if (blocked.length) {
+        const list = blocked.map(tildifyPath).join(', ');
+        warnings.unshift(`the build sandbox kept the build from reading ${list} (outside the project) — allow it with overlyx.build.sandboxAllowRead`);
+        log = `The build sandbox kept the build from reading: ${list}. Builds of synced projects read only the project, your TeX installation and the folders in overlyx.build.sandboxAllowRead.\n\n` + log;
+      }
+      resolve({ status: ok ? 'ok' : 'error', log, pdf_path: fs.existsSync(pdf) ? pdf : null, tex_path: req.absPath, updated_at: Date.now(), warnings, ...(blocked.length ? { blocked } : {}) });
     });
   });
 }

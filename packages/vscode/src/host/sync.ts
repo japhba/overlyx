@@ -102,6 +102,17 @@ export const webPlaceOf = (file: string): WebPlace | null => webOf(file);
 /** Called when clones start or stop being synced (their files' web places change). */
 export function onWebPlaces(cb: () => void): vscode.Disposable { webListeners.add(cb); return { dispose: () => { webListeners.delete(cb); } }; }
 
+/**
+ * The clone of an OverLyX project `file` lies in — synced or not, by this window or not: the nearest
+ * folder above it with a .git whose remote is a project (a build of it runs sandboxed: extension.ts) — or null.
+ */
+export async function overlyxCloneOf(file: string): Promise<string | null> {
+  for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, '.git'))) return (await syncTarget(dir).catch(() => null)) ? dir : null;
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
 /** a clone's git directory: .git, or where the .git file of a submodule or worktree points */
 function gitDirOf(dir: string): string {
   const dotgit = path.join(dir, '.git');

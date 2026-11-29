@@ -410,7 +410,27 @@
         "overlyx.latexmk": {
           "type": "string",
           "default": "latexmk",
-          "description": "latexmk executable used to build PDFs."
+          "scope": "machine",
+          "description": "latexmk executable used to build PDFs. Set in your user settings only: a project's own settings (synced with it) cannot choose what builds run."
+        },
+        "overlyx.build.sandbox": {
+          "type": "string",
+          "enum": ["syncedProjects", "always", "never"],
+          "enumDescriptions": [
+            "Documents in clones of OverLyX projects (what collaborators write arrives there by itself) build in the sandbox; others as you.",
+            "Every document builds in the sandbox; outside a project clone, its workspace folder is the project.",
+            "No sandbox: builds run with your rights."
+          ],
+          "default": "syncedProjects",
+          "scope": "machine",
+          "markdownDescription": "Build PDFs in a sandbox (macOS: sandbox-exec; Linux: bubblewrap) that reads only the project, your TeX installation and TeX folders, fonts and `#overlyx.build.sandboxAllowRead#`, writes only the project and TeX's caches, and has no network. It keeps a project's `latexmkrc` (a Perl script) and its `.tex` files from reading your other files — the PDF is written beside the document and synced. Not available on Windows."
+        },
+        "overlyx.build.sandboxAllowRead": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "machine",
+          "markdownDescription": "Files and folders outside the project that sandboxed PDF builds may read: a shared bibliography, macros, a Python environment for minted. `~` is your home folder. OverLyX offers to add one when a build could not read it."
         },
         "overlyx.defaultEditor": {
           "type": "boolean",
