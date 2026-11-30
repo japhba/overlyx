@@ -782,6 +782,15 @@ function readLayoutFile(file: string, dc: DocumentClass, seen: Set<string>): voi
 /* ------------------------------------------------------------ public API */
 
 function builtinLayouts(dc: DocumentClass): void {
+  // ICML's title is printed directly by the command, independently of \maketitle.
+  if (!dc.insetLayouts.has('Flex:ICML Title')) {
+    const il = newInsetLayout('Flex:ICML Title');
+    Object.assign(il, {
+      latexType: 'command', latexName: 'icmltitle', labelString: 'ICML Title',
+      multiPar: false, customPars: false, forcePlain: true, keepEmpty: true,
+    });
+    dc.insetLayouts.set(il.name, il);
+  }
   // ICML's author command takes the visible name, then affiliation/symbol keys.
   if (!dc.insetLayouts.has('Flex:ICML Author')) {
     const il = newInsetLayout('Flex:ICML Author');
