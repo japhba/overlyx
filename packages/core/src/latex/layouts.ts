@@ -794,6 +794,18 @@ function builtinLayouts(dc: DocumentClass): void {
     il.args.set(affiliations.id, affiliations);
     dc.insetLayouts.set(il.name, il);
   }
+  // ICML affiliations have a lookup key before the visible institution text.
+  if (!dc.insetLayouts.has('Flex:ICML Affiliation')) {
+    const il = newInsetLayout('Flex:ICML Affiliation');
+    Object.assign(il, {
+      latexType: 'command', latexName: 'icmlaffiliation', labelString: 'ICML Affiliation',
+      multiPar: false, customPars: false, forcePlain: true, keepEmpty: true,
+    });
+    const key = newArgument('1');
+    Object.assign(key, { mandatory: true, labelString: 'Affiliation key' });
+    il.args.set(key.id, key);
+    dc.insetLayouts.set(il.name, il);
+  }
   // url's non-linking, typewriter path command has no standard LyX inset.
   if (!dc.insetLayouts.has('Flex:Path')) {
     const il = newInsetLayout('Flex:Path');
