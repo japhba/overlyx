@@ -319,7 +319,7 @@ class BodyParser {
     }
     for (const [, il] of dc.insetLayouts) {
       if (il.obsoletedBy || !il.latexName) continue;
-      if ((il.name === 'Flex:ICML Author' || il.name === 'Flex:ICML Affiliation') && facts.defined.has(il.latexName)) continue;
+      if ((il.name === 'Flex:ICML Author' || il.name === 'Flex:ICML Affiliation' || il.name === 'Flex:ICML Corresponding Author') && facts.defined.has(il.latexName)) continue;
       const map = il.latexType === 'command' ? this.cmdInsets : il.latexType === 'environment' ? this.envInsets : null;
       if (map && !map.has(il.latexName)) map.set(il.latexName, il);
       // beamer's \mode<article> / \mode<presentation>: one command, told apart by the parameter that follows

@@ -806,6 +806,18 @@ function builtinLayouts(dc: DocumentClass): void {
     il.args.set(key.id, key);
     dc.insetLayouts.set(il.name, il);
   }
+  // ICML's corresponding author has a visible name followed by an email address.
+  if (!dc.insetLayouts.has('Flex:ICML Corresponding Author')) {
+    const il = newInsetLayout('Flex:ICML Corresponding Author');
+    Object.assign(il, {
+      latexType: 'command', latexName: 'icmlcorrespondingauthor', labelString: 'ICML Corresponding Author',
+      multiPar: false, customPars: false, forcePlain: true, keepEmpty: true,
+    });
+    const email = newArgument('post:1');
+    Object.assign(email, { mandatory: true, labelString: 'Email' });
+    il.args.set(email.id, email);
+    dc.insetLayouts.set(il.name, il);
+  }
   // url's non-linking, typewriter path command has no standard LyX inset.
   if (!dc.insetLayouts.has('Flex:Path')) {
     const il = newInsetLayout('Flex:Path');

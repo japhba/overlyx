@@ -118,6 +118,7 @@ const ARG_LABELS: Record<string, Record<string, string>> = (() => {
     'inset:Beamer_Note': { 1: 'Action', 2: 'Options' },
     'inset:ICML Author': { 'post:1': 'Affiliations' },
     'inset:ICML Affiliation': { 1: 'Affiliation key' },
+    'inset:ICML Corresponding Author': { 'post:1': 'Email' },
   };
 })();
 
