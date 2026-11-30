@@ -782,6 +782,18 @@ function readLayoutFile(file: string, dc: DocumentClass, seen: Set<string>): voi
 /* ------------------------------------------------------------ public API */
 
 function builtinLayouts(dc: DocumentClass): void {
+  // ICML's author command takes the visible name, then affiliation/symbol keys.
+  if (!dc.insetLayouts.has('Flex:ICML Author')) {
+    const il = newInsetLayout('Flex:ICML Author');
+    Object.assign(il, {
+      latexType: 'command', latexName: 'icmlauthor', labelString: 'ICML Author',
+      multiPar: false, customPars: false, forcePlain: true, keepEmpty: true,
+    });
+    const affiliations = newArgument('post:1');
+    Object.assign(affiliations, { mandatory: true, labelString: 'Affiliations' });
+    il.args.set(affiliations.id, affiliations);
+    dc.insetLayouts.set(il.name, il);
+  }
   // url's non-linking, typewriter path command has no standard LyX inset.
   if (!dc.insetLayouts.has('Flex:Path')) {
     const il = newInsetLayout('Flex:Path');

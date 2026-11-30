@@ -116,6 +116,7 @@ const ARG_LABELS: Record<string, Record<string, string>> = (() => {
     'inset:Only': onSlide, 'inset:Uncover': onSlide, 'inset:Visible': onSlide, 'inset:Invisible': onSlide, 'inset:Alert': onSlide,
     'inset:Structure': onSlide, 'inset:Bold': onSlide, 'inset:Emphasize': onSlide, 'inset:Alternative': { 1: 'On slide', 2: 'Alternative' },
     'inset:Beamer_Note': { 1: 'Action', 2: 'Options' },
+    'inset:ICML Author': { 'post:1': 'Affiliations' },
   };
 })();
 

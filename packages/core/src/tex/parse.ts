@@ -319,6 +319,7 @@ class BodyParser {
     }
     for (const [, il] of dc.insetLayouts) {
       if (il.obsoletedBy || !il.latexName) continue;
+      if (il.name === 'Flex:ICML Author' && facts.defined.has(il.latexName)) continue;
       const map = il.latexType === 'command' ? this.cmdInsets : il.latexType === 'environment' ? this.envInsets : null;
       if (map && !map.has(il.latexName)) map.set(il.latexName, il);
       // beamer's \mode<article> / \mode<presentation>: one command, told apart by the parameter that follows
@@ -1654,6 +1655,9 @@ class BodyParser {
     const literal = il.passThru ? readLiteralGroup(s) : null;
     const pars = literal !== null ? [{ layout: base, depth: 0, params: {}, items: this.literalItems(literal) }] : this.parseInsetGroup(s, base, st);
     for (const a of args.reverse()) pars[0].items.unshift({ kind: 'inset', font: {}, inset: a });
+    if ([...il.args.keys()].some(id => id.startsWith('post:'))) {
+      for (const a of this.readArguments(s, il.args, 'post:')) pars[pars.length - 1].items.push({ kind: 'inset', font: {}, inset: a });
+    }
     const inset: TextInset = { type: 'Text', name, arg, params: [], status: name === 'Foot' || name === 'Marginal' ? 'collapsed' : 'open', paragraphs: pars };
     if (name === 'Caption') inset.status = undefined;
     if (name === 'Index') inset.params = ['range none', 'pageformat default'];
