@@ -223,6 +223,19 @@ export function lyxLength(s: string): string {
   return t;
 }
 
+/** Literal, unbraced TeX glue. Register expressions and other expandable forms stay raw. */
+function readVSkip(s: Scanner): string | null {
+  const number = String.raw`[+-]?(?:\d+(?:\.\d*)?|\.\d+)[ \t]*`;
+  const dimension = number + String.raw`(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)(?![A-Za-z])`;
+  const stretch = `(?:${dimension}|${number}fil{1,3}(?![A-Za-z]))`;
+  const match = new RegExp(`^${dimension}(?:[ \\t]*plus[ \\t]*${stretch})?(?:[ \\t]*minus[ \\t]*${stretch})?`).exec(s.s.slice(s.pos));
+  if (!match) return null;
+  // Never take just the fixed part of glue whose stretch/shrink we cannot read.
+  if (/^(?:\s|%[^\n]*(?:\n|$))*(?:plus|minus)/.test(s.s.slice(s.pos + match[0].length))) return null;
+  s.pos += match[0].length;
+  return match[0];
+}
+
 /* ------------------------------------------------------------ parser */
 
 /** The header line of a note block (`%% @note`, `%% @comment collapsed`, …) as the scanner sees it (first `%` removed). */
@@ -1131,6 +1144,15 @@ class BodyParser {
       const named: Record<string, string> = { '\\smallskipamount': 'smallskip', '\\medskipamount': 'medskip', '\\bigskipamount': 'bigskip', '\\fill': 'vfill', '.5\\baselineskip': 'halfline', '0.5\\baselineskip': 'halfline', '\\baselineskip': 'fullline' };
       this.pushInset(ctx, st, { type: 'Leaf', name: 'VSpace', arg: (named[l] ?? lyxLength(l)) + (star ? '*' : ''), params: [] });
       return null;
+    }
+    if (name === 'vskip' && !this.facts.defined.has(name)) {
+      const glue = readVSkip(s);
+      if (glue !== null) {
+        // Unlike \vspace, the primitive ends the current paragraph before adding its glue.
+        this.endPar(ctx);
+        this.pushInset(ctx, st, { type: 'Leaf', name: 'VSpace', arg: glue, params: ['LatexCommand vskip'] });
+        return null;
+      }
     }
     if (name === 'noindent') { if (ctx.cur && ctx.cur.items.length) this.pushERT(ctx, st, '\\noindent' + (t.spaceAfter ? ' ' : '')); else ctx.noindent = true; return null; }
     if (name === 'appendix') { this.endPar(ctx); this.startsHere(ctx); ctx.appendix = true; return null; }

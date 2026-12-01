@@ -439,7 +439,7 @@ export class LeafView implements NodeView {
       this.dom.title = '\\today — current date';
       return;
     }
-    else if (name === 'VSpace') { this.renderVSpace(arg); return; }
+    else if (name === 'VSpace') { this.renderVSpace(arg, p.get('LatexCommand') === 'vskip'); return; }
     else if (name === 'Separator') { text = arg === 'plain' ? '' : '— separator —'; if (arg === 'plain') { this.dom.classList.remove('lyx-button'); this.dom.classList.add('lyx-separator-plain'); } }
     else if (name === 'Info') text = `Info: ${p.get('type') ?? ''} ${p.get('arg') ?? ''}`;
     else if (name === 'External') text = `External: ${unquote(p.get('filename'))}`;
@@ -449,7 +449,7 @@ export class LeafView implements NodeView {
   }
   /** Vertical space the way LyX draws it: the actual gap, outward arrows joined by a line
    *  (flat bars for a fill, inward for negative space) and a small brown label. */
-  private renderVSpace(arg: string) {
+  private renderVSpace(arg: string, vskip = false) {
     const protect = arg.endsWith('*');
     const amount = protect ? arg.slice(0, -1) : arg;
     const gui: Record<string, string> = {
@@ -461,7 +461,8 @@ export class LeafView implements NodeView {
       halfline: '0.6em', fullline: '1.2em', vfill: '12px',
     };
     const neg = amount.startsWith('-');
-    const cssLen = /^-?[\d.]+(pt|mm|cm|in|px|em|ex)$/.test(amount) ? amount.replace(/^-/, '') : null;
+    const fixed = vskip ? amount.split(/\s*(?:plus|minus)\b/)[0].replace(/[ \t]/g, '') : amount;
+    const cssLen = /^[-+]?[\d.]+(pt|mm|cm|in|px|em|ex)$/.test(fixed) ? fixed.replace(/^[-+]/, '') : null;
     this.dom.className = `lyx-leaf lyx-leaf-vspace lyx-vspace${amount === 'vfill' ? ' fill' : ''}${neg ? ' neg' : ''}`;
     this.dom.style.height = heights[amount] ?? cssLen ?? '12px';
     const label = (gui[amount] ?? amount) + (protect ? ', protected' : '');
@@ -470,7 +471,7 @@ export class LeafView implements NodeView {
     for (const cls of ['vs-a top', 'vs-line', 'vs-a bot']) { const i = document.createElement('i'); i.className = cls; glyph.appendChild(i); }
     const lab = document.createElement('span'); lab.className = 'vs-label'; lab.textContent = `Vertical space (${label})`;
     this.dom.append(glyph, lab);
-    this.dom.title = `\\vspace${protect ? '*' : ''}{${amount}}`;
+    this.dom.title = vskip ? `\\vskip ${amount}` : `\\vspace${protect ? '*' : ''}{${amount}}`;
   }
   update(node: PMNode): boolean { if (node.type !== this.node.type || node.attrs.name !== this.node.attrs.name) return false; this.node = node; this.render(); return true; }
   refreshMacros() { if (this.node.attrs.name === 'Title') this.render(); }

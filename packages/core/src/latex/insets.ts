@@ -939,7 +939,8 @@ function latexVSpace(ctx: ExportContext, os: TexStream, rp: RunParams, inset: Le
   let arg = inset.arg.trim();
   const keep = arg.endsWith('*');
   if (keep) arg = arg.slice(0, -1);
-  const cmd = vspaceCommand(ctx, arg, keep);
+  const cmd = paramMap(inset.params).get('LatexCommand') === 'vskip'
+    ? `\\vskip ${arg}\\relax` : vspaceCommand(ctx, arg, keep);
   os.write(cmd);
   os.breakln();
   // \noindent after a leading vspace
