@@ -103,4 +103,17 @@ describe('the author\'s LaTeX is written back as it was', () => {
     const url = [...walkInsets(r.doc.body)].find(x => x.inset.type === 'Text' && x.inset.arg === 'URL')!.inset as { paragraphs: { items: { kind: string; text?: string; change?: { type: string } }[] }[] };
     expect(url.paragraphs[0].items.map(it => [it.text, it.change?.type])).toEqual([['a', undefined], ['x~y', 'inserted'], ['b', undefined], ['old', 'deleted'], ['c', undefined]]);
   });
+
+  it('natbib\'s citation commands stay theirs where the class or a style file loads natbib (\\citeauthor, \\citeyearpar, revtex)', () => {
+    // the conference style is not in reach of the reader (not in the project): only the commands tell
+    let r = roundTrip(doc('\\citeauthor{a} (\\citeyear{a}), \\citeyearpar{b}, \\citealt{c} and \\cite{d}.', '\\usepackage{icml2026}'));
+    expect(r.body).toBe('\\citeauthor{a} (\\citeyear{a}), \\citeyearpar{b}, \\citealt{c} and \\cite{d}.');
+    // REVTeX has natbib built in (LyX: natbib-internal), without a package to test for
+    r = roundTrip(doc('\\citeauthor{a} and \\cite{d}.', '', 'revtex4-2'));
+    expect(r.body).toBe('\\citeauthor{a} and \\cite{d}.');
+    expect(r.text).not.toContain('{natbib}');
+    // another package that has its own \citeauthor is not taken for natbib
+    const p = parseTex(doc('\\citeauthor{a}.', '\\usepackage{apacite}'), opts);
+    expect(writeTex(p.doc, opts).text).not.toContain('{natbib}');
+  });
 });

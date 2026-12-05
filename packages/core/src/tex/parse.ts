@@ -123,7 +123,20 @@ const CITE_CMDS = new Set([
   'Cite', 'citetitle', 'fullcite', 'footcite', 'footcitetext', 'autocite', 'Autocite', 'textcite', 'Textcite', 'parencite', 'Parencite', 'supercite',
   'smartcite', 'Smartcite', 'citedate', 'citeurl', 'citenum',
 ]);
-const REF_CMDS = new Set(['ref', 'eqref', 'pageref', 'vref', 'vpageref', 'nameref', 'cref', 'Cref', 'labelcref', 'autoref', 'prettyref', 'cpageref', 'Cpageref']);
+/** packages with their own author–year citation commands (\citeauthor, \citeyear) other than natbib */
+const OWN_CITE_PACKAGES = ['apacite', 'harvard', 'chicago', 'achicago', 'jurabib', 'authordate1-4', 'astron', 'named'];
+/**
+ * The body cites with natbib's commands: the document has natbib although no package in reach says
+ * so — its class or a style file the reader cannot see loads it (a conference's .sty kept outside
+ * the project). With the basic engine the writer would write each of them as \cite. \citeauthor and
+ * \citeyear are also the commands of other author–year packages: loaded, those say nothing.
+ */
+function usesNatbib(body: string, packages: Set<string>): boolean {
+  if (/\\[Cc]ite[tp]\*?(?![A-Za-z@])/.test(body)) return true;
+  if (OWN_CITE_PACKAGES.some(p => packages.has(p))) return false;
+  return /\\(?:[Cc]ite(?:alt|alp|author|fullauthor)|citeyear(?:par)?|citenum|citetext)\*?(?![A-Za-z@])/.test(body);
+}
+const REF_CMDS = new Set(['ref','eqref', 'pageref', 'vref', 'vpageref', 'nameref', 'cref', 'Cref', 'labelcref', 'autoref', 'prettyref', 'cpageref', 'Cpageref']);
 /** refstyle-like \Xref commands (X = label prefix) */
 const REFSTYLE_PREFIXES = new Set(['sec', 'subsec', 'fig', 'tab', 'eq', 'thm', 'lem', 'cor', 'prop', 'def', 'alg', 'chap', 'app', 'enu', 'fn', 'lst', 'par']);
 const ACCENTS = new Set(['"', "'", '`', '^', '~', '=', '.', 'u', 'v', 'H', 't', 'c', 'd', 'b', 'k', 'r']);
@@ -2461,7 +2474,7 @@ export function parseTex(text: string, opts: ParseTexOptions = {}): ParseTexResu
   const body = split.body;
   if (!setStr('cite_engine')) {
     if (facts.packages.has('biblatex')) { derived.cite_engine = 'biblatex'; derived.cite_engine_type = 'authoryear'; }
-    else if (facts.packages.has('natbib') || dc.provides.has('natbib') || /\\cite[tp]\b/.test(body)) {
+    else if (facts.packages.has('natbib') || dc.provides.has('natbib') || dc.provides.has('natbib-internal') || usesNatbib(body, facts.packages)) {
       derived.cite_engine = 'natbib';
       derived.cite_engine_type = /numbers/.test(facts.packageOptions.get('natbib') ?? '') ? 'numerical' : 'authoryear';
     }
