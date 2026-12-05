@@ -77,7 +77,8 @@ export function sandboxKind(): SandboxKind | null {
   kindCache = null;
   if (process.platform === 'darwin') kindCache = fs.existsSync('/usr/bin/sandbox-exec') ? 'seatbelt' : null;
   else if (process.platform === 'linux') {
-    try { execFileSync('bwrap', ['--ro-bind', '/', '/', '--unshare-all', '--die-with-parent', 'true'], { timeout: 5000, stdio: 'ignore' }); kindCache = 'bwrap'; } catch { /* none, or no user namespaces */ }
+    // as a build uses it (bwrapArgs: its own /proc and /dev): where bwrap starts but may not mount them — a container — every build failed
+    try { execFileSync('bwrap', ['--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', '--unshare-all', '--die-with-parent', 'true'], { timeout: 5000, stdio: 'ignore' }); kindCache = 'bwrap'; } catch { /* none, or no user namespaces */ }
   }
   return kindCache;
 }

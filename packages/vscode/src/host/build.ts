@@ -145,6 +145,7 @@ function runLatexmk(job: BuildJob, req: BuildRequest, sandbox: Sandbox | null): 
   return new Promise((resolve) => {
     const texInputs = req.texInputs ? { TEXINPUTS: req.texInputs + path.delimiter + (process.env.TEXINPUTS ?? '') } : {};
     const run = sandbox ? sandbox.wrap(req.latexmk, args, cwd) : { command: req.latexmk, args, env: {} };
+    const started = Date.now();
     const child = spawn(run.command, run.args, { cwd, detached: true, env: { ...process.env, ...texInputs, ...run.env, max_print_line: '1000' } });
     let out = '';
     let lineBuf = '';
@@ -175,11 +176,15 @@ function runLatexmk(job: BuildJob, req: BuildRequest, sandbox: Sandbox | null): 
       const warnings: string[] = [];
       let realErrors = code !== 0;
       let full = '';
+      // this build's log — not one an earlier build left when TeX never ran (the sandbox did not
+      // start, latexmk stopped first): its errors and missing files were shown as this build's
+      let fresh = false;
+      try { fresh = fs.statSync(logFile).mtimeMs >= started - 1000; } catch { /* none */ }
       // the sandbox itself did not start (bwrap: …, sandbox-exec: …): said as such, not as a TeX problem
-      if (sandbox && code !== 0 && /^(bwrap|sandbox-exec): /m.test(out) && !fs.existsSync(logFile)) {
+      if (sandbox && code !== 0 && /^(bwrap|sandbox-exec): /m.test(out) && !fresh) {
         log = `The build sandbox could not start (${sandbox.kind === 'bwrap' ? 'bubblewrap' : 'sandbox-exec'}):\n${out.trim()}\n\nSet overlyx.build.sandbox to "never" to build without it.`;
       }
-      if (fs.existsSync(logFile)) {
+      if (fresh) {
         full = fs.readFileSync(logFile, 'utf8');
         log = extractErrors(full) + '\n\n---- latexmk output ----\n' + out.slice(-20000);
         // errors raised inside the generated bibliography come from malformed .bib entries, not

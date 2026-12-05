@@ -661,8 +661,11 @@ blend.
   macOS: `sandbox-exec` (allow default; deny `network*`, `file-read-data` under /Users and /Volumes
   outside the allowed folders, `file-write*` outside the written ones; paths as `-D` parameters).
   Linux: bubblewrap (`--unshare-all`, the system folders read-only, `/tmp` a lasting private folder,
-  home absent but for the allowed folders). Without one (Windows, no bwrap) builds run as before and
-  a notification says so once. A build that failed on a file the sandbox hid (the log's "File `…' not
+  home absent but for the allowed folders). Without one (Windows, no bwrap, or a bwrap that may not
+  give a build its own /proc and /dev — a container: the probe, `sandboxKind`, runs it as a build
+  does) builds run as before and a notification says so once; a sandbox that fails to start for a
+  build says so in the log (not the errors of the log an earlier build left: only a log this build
+  wrote is read). A build that failed on a file the sandbox hid (the log's "File `…' not
   found", biber's "Cannot find", BibTeX's "couldn't open") puts it first in the log and warnings and
   offers *Allow <folder>* / *Allow This File* (never the home folder itself), then builds again.
   `overlyx.build.sandbox` (`syncedProjects` | `always` | `never`), `overlyx.build.sandboxAllowRead`

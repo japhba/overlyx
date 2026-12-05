@@ -6,7 +6,7 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bwrapArgs, hiddenFiles, makeSandbox, sandboxKind, seatbeltProfile } from '../packages/vscode/src/host/buildSandbox.ts';
@@ -93,6 +93,32 @@ describe('bubblewrap', () => {
     expect(tmpOf(a)).toBe(tmpOf(a));
     expect(tmpOf(a)).not.toBe(tmpOf(b));
     expect(makeSandbox({ writable: [a], readable: [] }, 'latexmk', 'seatbelt')!.wrap('true', [], a).env.TMPDIR).toBe(tmpOf(a));
+  });
+});
+
+describe('a sandbox that cannot start', () => {
+  /**
+   * bwrap installed but not allowed to set up what a build needs (a container that may not mount
+   * /proc, user namespaces switched off since): said as such — not as the errors of the log an
+   * earlier build left beside the document, which this build never wrote.
+   */
+  it('is said as such, also where an earlier build left its log', async () => {
+    const { requestBuild, onBuilt, lastBuild } = await import('../packages/vscode/src/host/build.ts');
+    const dir = join(root, 'stale');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'main.tex'), '\\documentclass{article}\\begin{document}x\\end{document}\n');
+    writeFileSync(join(dir, 'main.log'), 'main.tex:3: Undefined control sequence.\n! LaTeX Error: File `../shared/macros.tex\' not found.\n');
+    utimesSync(join(dir, 'main.log'), new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000));   // (the build an hour ago)
+    const broken = { kind: 'bwrap' as const, readable: () => false, blocked: (o: string, cwd: string) => hiddenFiles(o, cwd, () => false),
+      wrap: () => ({ command: 'sh', args: ['-c', 'echo "bwrap: Can\'t mount proc on /newroot/proc: Operation not permitted" >&2; exit 1'], env: {} }) };
+    const done = new Promise<void>(resolve => { const off = onBuilt(id => { if (id === 'stale') { off(); resolve(); } }); });
+    requestBuild({ docId: 'stale', absPath: join(dir, 'main.tex'), header: null, latexmk: 'latexmk', sandbox: async () => broken });
+    await done;
+    const r = lastBuild('stale')!;
+    expect(r.status).toBe('error');
+    expect(r.log).toMatch(/^The build sandbox could not start \(bubblewrap\):\nbwrap: Can't mount proc/);
+    expect(r.log).not.toContain('Undefined control sequence');
+    expect(r.blocked).toBeUndefined();
   });
 });
 
