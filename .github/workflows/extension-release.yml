@@ -38,9 +38,13 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install VS Code and PDF test dependencies
+        # poppler-utils: pdftocairo, which turns a PDF figure into the PNG the editor shows
+        # (tests/vscode-graphics.test.ts). It was never named here: the runner's image happened to
+        # have it until `ubuntu-latest` moved on in the first days of December 2026 — every release
+        # from run 480 on failed in that test with a bare "expected 500 to be 200".
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libasound2t64 latexmk texlive-latex-recommended texlive-fonts-recommended texlive-latex-extra
+          sudo apt-get install -y xvfb libasound2t64 latexmk texlive-latex-recommended texlive-fonts-recommended texlive-latex-extra poppler-utils
       - name: Assign release version and source
         env:
           RELEASE_VERSION: 0.3.${{ github.run_number }}

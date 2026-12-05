@@ -41,7 +41,9 @@ describe('VS Code relative graphics paths', () => {
 
   it.each(['../figures/plot.pdf', '../figures/plot'])('converts a parent PDF figure to PNG: %s', async filename => {
     const response = await fetch(bridge.base + graphicsUrl('paper', resolveDocPath(filename, ''), 100));
-    expect(response.status).toBe(200);
+    // (the bridge's answer says why a conversion failed — "spawn pdftocairo ENOENT" on a machine without
+    // poppler-utils; a release run's log cannot be read without a login, its failure messages can)
+    if (response.status !== 200) throw new Error(`the PDF figure was not converted (${response.status}): ${await response.text()}`);
     expect(response.headers.get('content-type')).toBe('image/png');
     expect(Buffer.from(await response.arrayBuffer()).subarray(0, 8)).toEqual(png.subarray(0, 8));
   });
