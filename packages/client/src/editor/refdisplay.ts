@@ -8,7 +8,7 @@
 import { paramMap, unquote } from '@overlyx/core';
 
 /** What a label refers to: the counter (section, subsection, figure, table, equation, item, footnote, a theorem layout's name …), its number as \ref prints it, and the object's title (\nameref) */
-export interface LabelTarget { counter: string; num: string; title: string }
+export interface LabelTarget { counter: string; num: string; title: string; /** the class formats this number its own way (IEEEtran's Roman sections), or the label is in raw TeX: not claimed */ unsure?: boolean; /** the counter a theorem environment steps when it shares another's (\newtheorem{lemma}[theorem]): hyperref names that */ autoref?: string }
 
 /** How formatted references are written in the open document (its \crossref_package, cleveref's options) */
 export interface RefStyle { pkg: string; capitalise: boolean; noabbrev: boolean }
@@ -33,11 +33,13 @@ function nameOf(t: LabelTarget, label: string, pkg: string, caps: boolean, style
   if (pkg === 'hyperref') {
     // \autoref: hyperref's English \…autorefname (sections lower case, figures and tables capitalised)
     const names: Record<string, string> = { part: 'Part', figure: 'Figure', table: 'Table', equation: 'Equation', item: 'item', footnote: 'footnote', algorithm: 'Algorithm' };
-    return names[c] ?? (/^(chapter|section|subsection|subsubsection|paragraph|subparagraph)$/.test(c) ? c : cap(c));
+    const k = t.autoref ?? c;
+    return names[k] ?? (/^(chapter|section|subsection|subsubsection|paragraph|subparagraph)$/.test(k) ? k : cap(k));
   }
   if (pkg === 'cleveref') {
+    // (\Cref: the full name; \cref: the abbreviation "fig." — "Fig." with the capitalise option — unless noabbrev)
     const up = caps || style.capitalise;
-    const abbrev = !style.noabbrev && !up;
+    const abbrev = !style.noabbrev && !caps;
     const base: Record<string, [string, string]> = {
       part: ['part', 'parts'], chapter: ['chapter', 'chapters'], appendix: ['appendix', 'appendices'],
       section: ['section', 'sections'], subsection: ['section', 'sections'], subsubsection: ['section', 'sections'],
@@ -75,6 +77,8 @@ export interface RefDisplay {
   missing: boolean;
   /** the labels it names that are in another file of the project (`elsewhere`), with that file */
   elsewhere: { label: string; file: string }[];
+  /** its numbers are not known here (a child document's count continues its master's): the labels stand in for them */
+  uncertain: boolean;
 }
 
 /** the label names a reference inset's parameters name */
@@ -88,7 +92,7 @@ export function referenceNames(params: readonly string[]): string[] {
  * `elsewhere` finds it in another file of the project (a child document, the master): then its
  * number is the PDF's business and the label stands in for it.
  */
-export function referenceDisplay(params: readonly string[], labels: ReadonlyMap<string, LabelTarget> | Record<string, LabelTarget>, style: RefStyle = DEFAULT_REF_STYLE, elsewhere: (label: string) => string | null = () => null): RefDisplay {
+export function referenceDisplay(params: readonly string[], labels: ReadonlyMap<string, LabelTarget> | Record<string, LabelTarget>, style: RefStyle = DEFAULT_REF_STYLE, elsewhere: (label: string) => string | null = () => null, uncertainNumbers = false): RefDisplay {
   const p = paramMap(params as string[]);
   const cmd = p.get('LatexCommand') ?? 'ref';
   const names = referenceNames(params);
@@ -99,17 +103,24 @@ export function referenceDisplay(params: readonly string[], labels: ReadonlyMap<
   const targets = names.map(get);
   const away = names.map((n, i) => targets[i] ? null : elsewhere(n));
   const missing = names.some((_, i) => !targets[i] && !away[i]);
-  const num = (i: number) => targets[i]?.num ?? (away[i] ? names[i] : '??');
+  const num = (i: number) => targets[i] ? (uncertainNumbers || targets[i]!.unsure ? names[i] : targets[i]!.num) : (away[i] ? names[i] : '??');
   let text: string;
   if (cmd === 'labelonly') {
     text = names.map(n => unquote(p.get('noprefix')) === 'true' && n.includes(':') ? n.slice(n.indexOf(':') + 1) : n).join(', ');
-    return { text, missing: false, elsewhere: [] };
+    return { text, missing: false, elsewhere: [], uncertain: false };
   }
   if (cmd === 'pageref' || cmd === 'vpageref') {
     // the editor has no pages: a mark where the PDF prints the page number
     text = joinList(names.map((_, i) => targets[i] || away[i] ? '#' : '??'), range);
   } else if (cmd === 'nameref') {
-    text = joinList(names.map((_, i) => targets[i] ? (targets[i]!.title || targets[i]!.num) : num(i)), range);
+    text = joinList(names.map((_, i) => targets[i] ? (targets[i]!.title || num(i)) : num(i)), range);
+  } else if (cmd === 'vref') {
+    // varioref: the number and where it is — a page the editor does not know ("on page #"); with cleveref loaded, cleveref's name before it
+    text = joinList(names.map((n, i) => {
+      const t = targets[i];
+      const name = t && style.pkg === 'cleveref' ? nameOf(t, n, 'cleveref', false, style, false) : '';
+      return (name ? name + ' ' : '') + num(i) + (targets[i] || away[i] ? ' on page #' : '');
+    }), range);
   } else if (cmd === 'eqref') {
     text = joinList(names.map((_, i) => `(${num(i)})`), range);
   } else if (cmd === 'formatted') {
@@ -124,7 +135,7 @@ export function referenceDisplay(params: readonly string[], labels: ReadonlyMap<
       });
       text = joinList(groups.map((g, gi) => {
         const nums = range && groups.length === 1 && g.nums.length === 2 ? `${g.nums[0]} to ${g.nums[1]}` : joinList(g.nums, false);
-        if (!g.t) return nums;
+        if (!g.t || !g.t.counter) return nums;
         const name = nameOf(g.t, g.label, pkg, caps && gi === 0, style, g.nums.length > 1);
         return name ? `${name} ${nums}` : nums;
       }), false);
@@ -133,17 +144,17 @@ export function referenceDisplay(params: readonly string[], labels: ReadonlyMap<
       text = joinList(names.map((n, i) => {
         const t = targets[i];
         if (!t) return num(i);
-        const shown = parenthesised(t, pkg, n) ? `(${t.num})` : t.num;
-        if (i > 0) return t.num;
+        const shown = parenthesised(t, pkg, n) ? `(${num(i)})` : num(i);
+        if (i > 0) return num(i);
         const name = nameOf(t, n, pkg, caps, style, false);
         return name ? `${name} ${shown}` : shown;
       }), range);
     }
   } else {
-    // \ref, \vref (and anything else): the bare number
+    // \ref (and anything else): the bare number
     text = joinList(names.map((_, i) => num(i)), range);
   }
-  return { text, missing, elsewhere: names.flatMap((label, i) => away[i] ? [{ label, file: away[i]! }] : []) };
+  return { text, missing, elsewhere: names.flatMap((label, i) => away[i] ? [{ label, file: away[i]! }] : []), uncertain: targets.some(t => t && (uncertainNumbers || t.unsure)) };
 }
 
 /** what a label names, in words: "Figure 1", "Section 3.1", "Equation (2)", "Theorem 1", "Item 3" (the cross-reference dialog) */

@@ -10,7 +10,7 @@ import { expect, it, describe } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import type { DecorationSet } from 'prosemirror-view';
 import { schema } from '@overlyx/core';
-import { numberingPlugin, numberingKey, documentNumbers } from '../packages/client/src/editor/plugins/numbering';
+import { numberingPlugin, numberingKey, documentNumbers, setDocumentNumbering } from '../packages/client/src/editor/plugins/numbering';
 import { editorContext } from '../packages/client/src/editor/context';
 import { referenceDisplay, refStyleOf, targetName, type LabelTarget } from '../packages/client/src/editor/refdisplay';
 
@@ -70,6 +70,9 @@ describe('what a reference prints', () => {
     expect(show('fig:cost', 'formatted', ['package "cleveref"', 'caps "true"'])).toBe('Figure 1');
     expect(show('eq:loss', 'formatted', ['package "cleveref"', 'caps "true"'])).toBe('Equation (2)');
     expect(show('sec:method', 'formatted', ['package "cleveref"'], refStyleOf(['\\usepackage[capitalise]{cleveref}']))).toBe('Section 3.1');
+    expect(show('fig:cost', 'formatted', ['package "cleveref"'], refStyleOf(['\\usepackage[capitalise]{cleveref}']))).toBe('Fig. 1');
+    expect(show('tab:none', 'vref')).toBe('??');
+    expect(referenceDisplay(['LatexCommand vref', 'reference "fig:cost"'], labels, refStyleOf(['\\crossref_package cleveref'])).text).toBe('fig. 1 on page #');
     expect(show('fig:cost,fig:b', 'formatted', ['package "cleveref"'])).toBe('figs. 1 and 2');
     expect(show('sec:method', 'formatted', ['package "refstyle"', 'caps "true"'])).toBe('Section 3.1');
   });
@@ -77,7 +80,7 @@ describe('what a reference prints', () => {
     expect(referenceDisplay(['LatexCommand ref', 'reference "fig:none"'], labels)).toMatchObject({ text: '??', missing: true });
     expect(referenceDisplay(['LatexCommand formatted', 'reference "fig:none"'], labels)).toMatchObject({ text: '??', missing: true });
     expect(referenceDisplay(['LatexCommand ref', 'reference "app:proof"'], labels, undefined, l => l === 'app:proof' ? 'appendix.tex' : null))
-      .toEqual({ text: 'app:proof', missing: false, elsewhere: [{ label: 'app:proof', file: 'appendix.tex' }] });
+      .toEqual({ text: 'app:proof', missing: false, elsewhere: [{ label: 'app:proof', file: 'appendix.tex' }], uncertain: false });
   });
 });
 
@@ -135,3 +138,74 @@ describe('the numbering walk knows what each label names', () => {
     expect(captions).toEqual(['(a)', '(b)', 'Figure 1:']);
   });
 });
+
+describe('numbers as the PDF prints them (round 4)', () => {
+  const tableFloat = (text: string, lab: string) => schema.nodes.inset.create({ name: 'Float', arg: 'table', params: '[]', status: 'open' }, [par('Plain Layout', '', 0, caption(text, label(lab)))]);
+  const algo = (lab: string) => schema.nodes.inset.create({ name: 'Float', arg: 'algorithm', params: '[]', status: 'open' }, [par('Plain Layout', '', 0, caption('Search.', label(lab)))]);
+  const longtable = (lab: string) => {
+    const cell = (...c: any[]) => schema.nodes.table_cell.create(null, [par('Plain Layout', '', 0, ...c)]);
+    const row = (...cells: any[]) => schema.nodes.table_row.create(null, cells);
+    return schema.nodes.table.create({ features: JSON.stringify([['islongtable', 'true']]) }, [row(cell(caption('Every run.', label(lab)))), row(cell(schema.text('a')))]);
+  };
+  const captions = (s: EditorState) => (numberingKey.getState(s) as DecorationSet).find().map(x => (x as any).type.attrs['data-caption-label']).filter(Boolean);
+  const header = (cls: string, ...pre: string[]) => [`\\textclass ${cls}`, '\\begin_preamble', ...pre, '\\end_preamble'];
+  it('a longtable\'s caption is a table\'s (it was "Figure 1"), an algorithm float is numbered', () => {
+    setDocumentNumbering(header('article'));
+    const d = schema.nodes.doc.create(null, [par('Standard', '', 0, tableFloat('First.', 'tab:a')), par('Standard', '', 0, longtable('tab:sweep')), par('Standard', '', 0, algo('alg:s')),
+      par('Standard', 'See ', 0, ref('tab:sweep', 'formatted', ['package "cleveref"', 'caps "true"']), ref('alg:s', 'formatted', ['package "cleveref"', 'caps "true"']))]);
+    const s = stateOf(d);
+    expect(captions(s)).toEqual(['Table 1:', 'Table 2:', 'Algorithm 1:']);
+    expect(shown(s)).toEqual(['Table 2', 'Algorithm 1']);
+  });
+  it('book/report number figures and equations by chapter; \\numberwithin; \\newtheorem\'s shared and per-section counters', () => {
+    editorContext.meta = { layouts: [{ name: 'Theorem', latexName: 'theorem' }, { name: 'Lemma', latexName: 'lemma' }, { name: 'Assumption', latexName: 'assumption' }] } as never;
+    setDocumentNumbering(header('book'));
+    let d = schema.nodes.doc.create(null, [par('Chapter', 'One'), par('Standard', '', 0, float('figure', 'A', 'fig:a')), par('Chapter', 'Two'), par('Standard', '', 0, float('figure', 'B', 'fig:b')),
+      par('Standard', '', 0, display('\\begin{equation}x\\label{eq:x}\\end{equation}')), par('Standard', 'See ', 0, ref('fig:b'), ref('eq:x', 'eqref'))]);
+    expect(shown(stateOf(d))).toEqual(['2.1', '(2.1)']);
+    setDocumentNumbering(header('article', '\\numberwithin{equation}{section}', '\\newtheorem{theorem}{Theorem}[section]', '\\newtheorem{lemma}[theorem]{Lemma}', '\\newtheorem{assumption}{Assumption}'));
+    d = schema.nodes.doc.create(null, [par('Section', 'One'), par('Section', 'Two'), par('Standard', '', 0, display('\\begin{equation}x\\label{eq:y}\\end{equation}')),
+      par('Theorem', 'T', 0, label('thm:t')), par('Lemma', 'L', 0, label('lem:l')), par('Assumption', 'A', 0, label('as:a')), par('Section', 'Three'), par('Theorem', 'U', 0, label('thm:u')),
+      par('Standard', 'See ', 0, ref('eq:y', 'eqref'), ref('thm:t'), ref('lem:l'), ref('as:a'), ref('thm:u'))]);
+    expect(shown(stateOf(d))).toEqual(['(2.1)', '2.1', '2.2', '1', '3.1']);
+    editorContext.meta = null;
+    setDocumentNumbering(header('article'));
+  });
+  it('\\tag gives the number; subequations are (1a), (1b); a class that formats its sections (IEEEtran) is not claimed', () => {
+    setDocumentNumbering(header('article'));
+    const ert = (t: string) => schema.nodes.inset.create({ name: 'ERT', arg: '', params: '[]', status: 'collapsed' }, [par('Plain Layout', t)]);
+    let d = schema.nodes.doc.create(null, [par('Standard', '', 0, display('\\begin{equation}x\\tag{A}\\label{eq:t}\\end{equation}')), par('Standard', '', 0, ert('\\begin{subequations}')),
+      par('Standard', '', 0, display('\\begin{align}a&=b\\label{eq:s1}\\\\c&=d\\label{eq:s2}\\end{align}')), par('Standard', '', 0, ert('\\end{subequations}')),
+      par('Standard', 'See ', 0, ref('eq:t', 'eqref'), ref('eq:s1', 'eqref'), ref('eq:s2'))]);
+    expect(shown(stateOf(d))).toEqual(['(A)', '(1a)', '1b']);
+    setDocumentNumbering(header('IEEEtran'));
+    d = schema.nodes.doc.create(null, [par('Section', 'Intro', 0, label('sec:i')), par('Standard', 'See ', 0, ref('sec:i', 'formatted', ['package "cleveref"', 'caps "true"']))]);
+    expect(shown(stateOf(d))).toEqual(['Section sec:i']);
+    setDocumentNumbering(header('article'));
+  });
+  it('in a child document the captions, theorems and formulas show "#" where the master\'s count decides (the editor\'s own count was wrong)', () => {
+    setDocumentNumbering(header('article'));
+    editorContext.meta = { master: 'u/p/main.tex', layouts: [] } as never;
+    const d = schema.nodes.doc.create(null, [par('Section', 'Proofs'), par('Theorem', 'T', 0, label('thm:bound')), par('Standard', '', 0, tableFloat('Every run.', 'tab:sweep')), par('Standard', '', 0, display('\\begin{equation}x\\end{equation}'))]);
+    const all = (numberingKey.getState(stateOf(d)) as DecorationSet).find().map(x => (x as any).type.attrs);
+    expect(all.map(a => a['data-label']).filter(x => x !== undefined)).toEqual(['', 'Theorem #.']);
+    expect(all.map(a => a['data-caption-label']).filter(Boolean)).toEqual(['Table #:']);
+    expect(all.map(a => a['data-eqnum']).filter(Boolean)).toEqual(['(#)']);
+    editorContext.meta = null;
+  });
+  it('a label in raw TeX (a listing\'s [label=…]) is known but not numbered; \\autoref names a shared counter', () => {
+    setDocumentNumbering(header('article', '\\newtheorem{theorem}{Theorem}', '\\newtheorem{lemma}[theorem]{Lemma}'));
+    editorContext.meta = { layouts: [{ name: 'Theorem', latexName: 'theorem' }, { name: 'Lemma', latexName: 'lemma' }] } as never;
+    const ert = (t: string) => schema.nodes.inset.create({ name: 'ERT', arg: '', params: '[]', status: 'collapsed' }, [par('Plain Layout', t)]);
+    const d = schema.nodes.doc.create(null, [par('Standard', '', 0, ert('\\begin{lstlisting}[caption={A listing.},label={lst:a}]')), par('Theorem', 'T'), par('Lemma', 'L', 0, label('lem:x')),
+      par('Standard', 'See ', 0, ref('lst:a'), ref('lst:a', 'formatted', ['package "cleveref"']), ref('lem:x', 'formatted', ['package "hyperref"']), ref('lem:x', 'formatted', ['package "cleveref"']))]);
+    expect(shown(stateOf(d))).toEqual(['lst:a', 'lst:a', 'Theorem 2', 'lemma 2']);
+    editorContext.meta = null;
+    setDocumentNumbering(header('article'));
+  });
+  it('in a child document the numbers are its master\'s count, not the editor\'s: the label stands in', () => {
+    const labels = new Map<string, LabelTarget>([['thm:bound', { counter: 'theorem', num: '1', title: '' }]]);
+    expect(referenceDisplay(['LatexCommand formatted', 'reference "thm:bound"', 'package "cleveref"'], labels, refStyleOf([]), undefined, true)).toMatchObject({ text: 'theorem thm:bound', uncertain: true });
+  });
+});
+

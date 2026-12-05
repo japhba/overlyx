@@ -322,7 +322,8 @@ export class CommandView implements NodeView {
             : `${shown.text} — cross-reference to ${target}${shown.elsewhere.length ? ` (in ${[...new Set(shown.elsewhere.map(e => e.file))].join(', ')}; the number is in the PDF)` : ''} (double-click to edit)`;
           this.dom.classList.add('ol-ref');
           if (shown.missing) this.dom.classList.add('ol-ref-missing');
-          if (shown.elsewhere.length && !shown.missing) this.dom.classList.add('ol-ref-away');
+          if ((shown.elsewhere.length || shown.uncertain) && !shown.missing) this.dom.classList.add('ol-ref-away');
+          if (shown.uncertain) title = `${shown.text} — cross-reference to ${target}; its number continues the master document's count (see the PDF) (double-click to edit)`;
         } else this.dom.classList.add('lyx-button');
         break;
       }
@@ -408,9 +409,11 @@ export class CommandView implements NodeView {
     try {
       const info = JSON.parse(this.refInfo) as { t: Record<string, LabelTarget>; s: string };
       const meta = editorContext.meta;
-      const own = meta?.id === viewDocId(this.view) ? meta.path : null;
+      const mine = meta?.id === viewDocId(this.view);
+      const own = mine ? meta.path : null;
       const elsewhere = (label: string) => meta?.labels?.find(l => l.name === label && l.file !== own)?.file ?? null;
-      return referenceDisplay(JSON.parse(this.node.attrs.params || '[]'), info.t, JSON.parse(info.s) as RefStyle, elsewhere);
+      // a child document (an \input chapter): its counts continue its master's — the editor's own numbers would be wrong, the label stands in
+      return referenceDisplay(JSON.parse(this.node.attrs.params || '[]'), info.t, JSON.parse(info.s) as RefStyle, elsewhere, mine && !!meta?.master);
     } catch { return null; }
   }
   update(node: PMNode, decorations?: readonly Decoration[]): boolean {
