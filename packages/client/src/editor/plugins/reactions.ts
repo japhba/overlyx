@@ -12,6 +12,7 @@ import { parseHeader, commentHeader, type Reaction } from '@overlyx/core';
 import { isCommentNode } from '../commentops';
 import { editorContext } from '../context';
 import { allowCommentEdit, isMe } from './commentguard';
+import { onlyWithinParagraphs, nodesIn, sameNodes } from './localedit';
 
 export const reactionsKey = new PluginKey<DecorationSet>('ol-reactions');
 
@@ -184,12 +185,16 @@ function decorate(doc: PMNode): DecorationSet {
   return DecorationSet.create(doc, decos);
 }
 
+const threads = (n: PMNode) => nodesIn(n, isCommentNode);
+const sameThreads = (a: PMNode, b: PMNode): boolean => sameNodes(threads(a), threads(b));
+
 export function reactionsPlugin(): Plugin<DecorationSet> {
   return new Plugin<DecorationSet>({
     key: reactionsKey,
     state: {
       init: (_, state) => decorate(state.doc),
-      apply: (tr, prev) => (tr.docChanged ? decorate(tr.doc) : prev),
+      // the decorations live in comment threads: an edit inside a paragraph that keeps its threads as they were moves them only
+      apply: (tr, prev) => (!tr.docChanged ? prev : onlyWithinParagraphs(tr, sameThreads) ? prev.map(tr.mapping, tr.doc) : decorate(tr.doc)),
     },
     props: { decorations: state => reactionsKey.getState(state) },
     view: () => ({ destroy: closePicker }),

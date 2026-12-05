@@ -3848,7 +3848,13 @@ are one definition too (`app/toolbars.tsx buildToolbars`, from a `ToolbarContext
 shell has — files, navigation history, ink, the comments panel — goes into its *slots*), as are the
 document helpers of the shells (`app/shellutil.tsx`). `tests/parity.test.ts` fails as soon as a shell
 grows a plugin list, a toolbar button or one of those helpers of its own again — that is how the
-extension once lacked autocorrect, markdown headings, image paste and the delimiter buttons. Zoom is
+extension once lacked autocorrect, markdown headings, image paste and the delimiter buttons. Plugins
+whose decorations follow the document's structure — numbers and labels, folds, comment reactions, the
+¶ of tracked breaks, the formula macros defined in the text — map them over an edit that stays inside
+one paragraph and keeps what they read (`editor/plugins/localedit.ts` `onlyWithinParagraphs`) and
+build them for the whole document only otherwise: each was a whole-document walk per keystroke (93 →
+40 ms a key for all plugins in a 680-paragraph paper, happy-dom; `tests/localedit.test.ts` and
+`tests/numbering-incremental.test.ts` compare mapped with built). Zoom is
 one of those helpers (`applyEditorZoom`: the `--editor-zoom` variable the editor's font size is
 computed from; a change is said over the text for a moment, as every zoom is — `app/zoomhud.ts`,
 also a board's). **Rendered text size**: the document's zoom menu changes the font size of text and

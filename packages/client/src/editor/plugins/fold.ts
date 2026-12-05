@@ -27,6 +27,7 @@ import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorS
 import { isE2eDocId } from '../../e2e/known';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
+import { onlyWithinParagraphs } from './localedit';
 import { schema } from '@overlyx/core';
 import { sectionLevel, isListLayout } from '../layouts';
 import { editorContext, viewDocId } from '../context';
@@ -158,6 +159,9 @@ function buildDecos(doc: PMNode, folded: readonly number[]): DecorationSet {
   return DecorationSet.create(doc, decos);
 }
 
+/** a top-level paragraph that folds as it did: the same layout and depth (foldUnits reads nothing else) */
+const sameFolding = (a: PMNode, b: PMNode): boolean => a.attrs.layout === b.attrs.layout && a.attrs.depth === b.attrs.depth;
+
 /** The folded positions after a document change (see the module comment). */
 function remap(folded: readonly number[], tr: Transaction, oldDoc: PMNode, newDoc: PMNode): number[] {
   const out = new Set<number>();
@@ -217,7 +221,10 @@ export function foldPlugin(): Plugin<FoldState> {
         }
         if (folded.length && (tr.selectionSet || tr.docChanged)) folded = reveal(folded, newState);
         if (!tr.docChanged && folded === prev.folded) return prev;
-        if (!tr.docChanged && folded.length === prev.folded.length && folded.every((p, i) => p === prev.folded[i])) return prev;
+        const same = folded.length === prev.folded.length && folded.every((p, i) => p === prev.folded[i]);
+        if (!tr.docChanged && same) return prev;
+        // what folds is decided by the top-level paragraphs' layouts and depths: an edit inside one that keeps them moves the arrows only
+        if (same && !meta && onlyWithinParagraphs(tr, sameFolding)) return { folded, decos: prev.decos.map(tr.mapping, newState.doc) };
         return { folded, decos: buildDecos(newState.doc, folded) };
       },
     },

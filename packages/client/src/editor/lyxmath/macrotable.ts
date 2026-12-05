@@ -84,6 +84,20 @@ export function setInlineMacroDefs(view: object, defs: InlineDef[]): void {
   refreshAllFields();
 }
 
+/**
+ * The positional definitions of a view moved by an edit that added, changed and removed none
+ * (macrodefs.ts): they follow the text, and nothing is drawn again — every formula is still on the
+ * same side of each (one moved by the edit is a new node view, which asks macroTableFor).
+ */
+export function moveInlineMacroDefs(view: object, map: (pos: number) => number): InlineDef[] {
+  const defs = inlineDefsByView.get(view);
+  if (!defs?.length) return [];
+  const moved = defs.map(d => ({ ...d, pos: map(d.pos) }));
+  inlineDefsByView.set(view, moved);
+  signatureByView.set(view, docVersion + '|' + JSON.stringify(moved));
+  return moved;
+}
+
 /** The macro table (document macros + positional definitions before `pos`) for a formula, with a cache key. */
 export function macroTableFor(view: object | undefined, pos: number | undefined): { key: string; table: MacroTable } {
   const docTable = (view ? docMacrosByView.get(view) : undefined) ?? lastTable;

@@ -9,10 +9,11 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { Fragment, Slice, type Mark, type Node as PMNode } from 'prosemirror-model';
 import { ReplaceStep } from 'prosemirror-transform';
 import { isHistoryTransaction } from 'prosemirror-history';
+import { onlyWithinParagraphs, nodesIn, sameNodes } from './localedit';
 import { schema, changeDomAttrs } from '@overlyx/core';
 import { editorContext } from '../context';
 
-export const changesKey = new PluginKey('lyx-changes');
+export const changesKey = new PluginKey<DecorationSet>('lyx-changes');
 
 function now(): number { return Math.floor(Date.now() / 1000); }
 
@@ -248,27 +249,29 @@ export function changeTrackingPlugin(): Plugin {
       if (tr.docChanged) return tr.setMeta('lyx-changes', true);
       return null;
     },
+    state: {
+      init: (_c, state) => breakMarks(state.doc),
+      // an edit inside a paragraph that keeps its tracked breaks as they were moves their ¶ only
+      apply: (tr, prev: DecorationSet) => (!tr.docChanged ? prev : onlyWithinParagraphs(tr, sameBreaks) ? prev.map(tr.mapping, tr.doc) : breakMarks(tr.doc)),
+    },
     props: {
-      decorations: state => boundaryMarks(state.doc, changesFilterKey.getState(state)),
+      decorations: state => shownBreakMarks(state.doc, changesKey.getState(state)!, changesFilterKey.getState(state)),
     },
   });
 }
 
 /**
- * The ¶ of each tracked paragraph break, at the paragraph's end. Built once per document and
- * filter — ProseMirror asks on every update, a caret move too — and keyed by the change, so that a
- * break's ¶ stays the same element while one types elsewhere (a widget made anew each time was
- * redrawn, its paragraph with it, on every keystroke and arrow key).
+ * The ¶ of each tracked paragraph break, at the paragraph's end: the plugin's state, built for a
+ * document and mapped over the edits that leave every tracked break as it was (localedit.ts) —
+ * ProseMirror asks for the decorations on every update, a caret move too — and keyed by the change,
+ * so that a break's ¶ stays the same element while one types elsewhere (a widget made anew each
+ * time was redrawn, its paragraph with it, on every keystroke and arrow key).
  */
-const boundaryCache = new WeakMap<PMNode, { ins?: boolean; del?: boolean; set: DecorationSet | null }>();
-function boundaryMarks(doc: PMNode, filter: { showInsertions?: boolean; showDeletions?: boolean } | undefined): DecorationSet | null {
-  const c = boundaryCache.get(doc);
-  if (c && c.ins === filter?.showInsertions && c.del === filter?.showDeletions) return c.set;
+function breakMarks(doc: PMNode): DecorationSet {
   const decos: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (node.type.name !== 'paragraph' || !node.attrs.endChange) return true;
     const change = JSON.parse(node.attrs.endChange);
-    if (change.type === 'inserted' ? filter?.showInsertions === false : filter?.showDeletions === false) return true;
     decos.push(Decoration.widget(pos + node.nodeSize - 1, (view, getPos) => {
       const el = document.createElement('span');
       for (const [name, value] of Object.entries(changeDomAttrs(change))) el.setAttribute(name, value);
@@ -284,11 +287,23 @@ function boundaryMarks(doc: PMNode, filter: { showInsertions?: boolean; showDele
         view.focus();
       };
       return el;
-    }, { side: 1, key: `¶${node.attrs.endChange}` }));
+    }, { side: 1, key: `¶${node.attrs.endChange}`, change: change.type }));
     return true;
   });
-  const set = decos.length ? DecorationSet.create(doc, decos) : null;
-  boundaryCache.set(doc, { ins: filter?.showInsertions, del: filter?.showDeletions, set });
+  return decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty;
+}
+/** a paragraph whose tracked breaks are as they were: its own, and the very same paragraphs with one inside it */
+const breaksIn = (n: PMNode) => nodesIn(n, d => d.type.name === 'paragraph' && !!d.attrs.endChange);
+const sameBreaks = (a: PMNode, b: PMNode): boolean => a.attrs.endChange === b.attrs.endChange && sameNodes(breaksIn(a), breaksIn(b));
+
+/** the ¶ the review toolbar's filter shows (all of them, unless it hides insertions or deletions): made once per set and filter */
+const filteredBreaks = new WeakMap<DecorationSet, { ins?: boolean; del?: boolean; set: DecorationSet }>();
+function shownBreakMarks(doc: PMNode, all: DecorationSet, filter: { showInsertions?: boolean; showDeletions?: boolean } | undefined): DecorationSet {
+  if (filter?.showInsertions !== false && filter?.showDeletions !== false) return all;
+  const c = filteredBreaks.get(all);
+  if (c && c.ins === filter.showInsertions && c.del === filter.showDeletions) return c.set;
+  const set = DecorationSet.create(doc, all.find(undefined, undefined, spec => (spec.change === 'inserted' ? filter.showInsertions : filter.showDeletions) !== false));
+  filteredBreaks.set(all, { ins: filter.showInsertions, del: filter.showDeletions, set });
   return set;
 }
 

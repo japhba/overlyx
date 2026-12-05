@@ -6,7 +6,8 @@
  */
 import { Plugin } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { setDocumentMacros, setInlineMacroDefs, markMacrosReady, macroTableFor, macrosReady, macroVersion, mathViews } from './lyxmath/macrotable';
+import { setDocumentMacros, setInlineMacroDefs, moveInlineMacroDefs, markMacrosReady, macroTableFor, macrosReady, macroVersion, mathViews } from './lyxmath/macrotable';
+import { onlyWithinParagraphs, nodesIn, sameNodes } from './plugins/localedit';
 import type { MacroTable } from '@overlyx/core';
 import { editorContext, viewProject } from './context';
 
@@ -27,6 +28,8 @@ export function macroDefsPlugin(getView: () => EditorView | null): Plugin {
         if (!tr.docChanged) return sig;
         const view = getView();
         if (!view) return sig;
+        // an edit inside paragraphs that keeps their definitions as they were: the definitions move with the text
+        if (sig && onlyWithinParagraphs(tr, sameDefinitions)) return JSON.stringify(moveInlineMacroDefs(view, p => tr.mapping.map(p)));
         const defs = inlineMacroDefs(newState.doc);
         const next = JSON.stringify(defs);
         if (next === sig) return sig;
@@ -38,6 +41,9 @@ export function macroDefsPlugin(getView: () => EditorView | null): Plugin {
     },
   });
 }
+
+const definitions = (n: import('prosemirror-model').Node) => nodesIn(n, d => d.type.name === 'macro');
+const sameDefinitions = (a: import('prosemirror-model').Node, b: import('prosemirror-model').Node): boolean => sameNodes(definitions(a), definitions(b));
 
 /** FormulaMacro insets of a document (definition + position). */
 function inlineMacroDefs(doc: import('prosemirror-model').Node): InlineDef[] {
