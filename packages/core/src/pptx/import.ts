@@ -67,6 +67,8 @@ const NOTES: Record<string, string> = {
   link: 'Links to other slides or actions: kept as text',
   table: 'Tables: their style approximated',
   gradient: 'Gradients other than linear ones: approximated',
+  pattern: 'Pattern fills: their foreground colour',
+  effects: 'Shadows, glows, reflections and 3-D effects: left out',
 };
 
 const PX = 9525;
@@ -75,7 +77,7 @@ const px = (emu: number) => `${r1(emu / PX)}px`;
 
 /* ------------------------------------------------------------------ theme, masters, layouts */
 
-interface Theme { scheme: Record<string, string>; major: string; minor: string; fills: XEl[]; lines: XEl[]; bgFills: XEl[] }
+interface Theme { scheme: Record<string, string>; major: string; minor: string; fills: XEl[]; lines: XEl[]; bgFills: XEl[]; effects: XEl[] }
 const OFFICE: Record<string, string> = { dk1: '000000', lt1: 'FFFFFF', dk2: '44546A', lt2: 'E7E6E6', accent1: '4472C4', accent2: 'ED7D31', accent3: 'A5A5A5', accent4: 'FFC000', accent5: '5B9BD5', accent6: '70AD47', hlink: '0563C1', folHlink: '954F72' };
 
 interface Ph { type: string; idx: string; el: XEl }
@@ -175,6 +177,7 @@ class Importer {
           fills: kid(fmt, 'a:fillStyleLst')?.kids ?? [],
           lines: kid(fmt, 'a:lnStyleLst')?.kids ?? [],
           bgFills: kid(fmt, 'a:bgFillStyleLst')?.kids ?? [],
+          effects: kid(fmt, 'a:effectStyleLst')?.kids ?? [],
         };
       })();
       this.themes.set(key, t);
@@ -335,7 +338,7 @@ async function fillCss(f: XEl | null | undefined, c: Ctx): Promise<string | null
       const tile = !!kid(f, 'a:tile');
       return `url('${pic.path}') ${tile ? 'top left / auto repeat' : 'center / 100% 100% no-repeat'}`;
     }
-    case 'a:pattFill': { const col = colorIn(kid(f, 'a:fgClr'), c.color); return col ? css(col) : null; }
+    case 'a:pattFill': { c.im.note('pattern', c.slide); const col = colorIn(kid(f, 'a:fgClr'), c.color); return col ? css(col) : null; }
     default: return undefined;
   }
 }
@@ -493,6 +496,10 @@ async function spHtml(el: XEl, c: Ctx, sp: Space): Promise<string> {
   });
   const fill = await shapeFill(chainSpPr, style, c);
   const line = lineCss(chainSpPr, style, c);
+  // effects (shadow, glow, 3-D) of its own or of the theme's style it refers to: not drawn
+  const effectRef = int(kid(style, 'a:effectRef'), 'idx') ?? 0;
+  if ((fill || line) && (kid(kid(spPr, 'a:effectLst'), 'a:outerShdw', 'a:innerShdw', 'a:glow', 'a:reflection', 'a:softEdge', 'a:prstShdw') || kid(spPr, 'a:scene3d', 'a:sp3d')
+    || (effectRef > 0 && !kid(spPr, 'a:effectLst') && (c.theme.effects[effectRef - 1]?.kids.some(k => (k.name === 'a:effectLst' && k.kids.length > 0) || k.name === 'a:scene3d' || k.name === 'a:sp3d') ?? false)))) c.im.note('effects', c.slide);
   const geomEl = chainSpPr.map(s => kid(s, 'a:prstGeom', 'a:custGeom')).find(Boolean) ?? null;
   const prst = geomEl?.name === 'a:prstGeom' ? geomEl.attrs.prst ?? 'rect' : geomEl ? 'custom' : 'rect';
   // a shape filled with a picture and no text (an equation's fallback, a picture drawn as a shape): a picture

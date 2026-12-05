@@ -45,7 +45,10 @@ export class Zip {
     const b = this.bytes, v = new DataView(b.buffer, b.byteOffset, b.byteLength);
     let eocd = -1;
     for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) if (v.getUint32(i, true) === EOCD) { eocd = i; break; }
-    if (eocd < 0) throw new ZipError('This is not a PowerPoint file (no zip directory).');
+    // an OLE compound file: PowerPoint 97–2003's .ppt, or a .pptx saved with a password (Office wraps those in one)
+    if (b.length >= 8 && b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0 && b[4] === 0xa1 && b[5] === 0xb1 && b[6] === 0x1a && b[7] === 0xe1)
+      throw new ZipError('This is an older PowerPoint file (.ppt) or one protected by a password. Open it in PowerPoint (or LibreOffice Impress), save it as a .pptx without a password, and import that.');
+    if (eocd < 0) throw new ZipError('This is not a PowerPoint file (.pptx): it is not a zip archive.');
     const count = v.getUint16(eocd + 10, true);
     const cdOffset = v.getUint32(eocd + 16, true);
     if (count === 0xffff || cdOffset === 0xffffffff) throw new ZipError('This file is too large to import (a zip64 archive).');

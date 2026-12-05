@@ -1752,7 +1752,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     if (p) void import('../deliverable/importpdf').then(m => m.choosePdfImport(p, notify, id => { setRefreshKey(k => k + 1); location.hash = '#/' + id; }));
   } };
   // (a .pptx as a deck of the deck's own objects, read in the browser: deliverable/importpptx.ts; uploaded, so not into an encrypted project either)
-  const importPptxItem = { ...importPdfItem, label: 'Import PowerPoint…', action: () => {
+  const importPptxItem = { ...importPdfItem, label: !!docId && isE2eProject(projectOfDoc(textId ?? docId)) ? 'Import PowerPoint… (not in an encrypted project)' : 'Import PowerPoint…', action: () => {
     const p = docId ? projectOfDoc(textId ?? docId) : null;
     if (p) void import('../deliverable/importpptx').then(m => m.choosePptxImport(p, notify, (id, summary) => { setRefreshKey(k => k + 1); location.hash = '#/' + id; void uiAlert('Imported from PowerPoint', summary); }));
   } };

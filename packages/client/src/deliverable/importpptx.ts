@@ -27,7 +27,7 @@ async function decodes(bytes: Uint8Array, mime: string): Promise<boolean> {
   }
 }
 
-export async function importPptxAsDeck(project: string, file: File, progress?: (done: number, total: number) => void, parent = ''): Promise<{ id: string; path: string; summary: string }> {
+export async function importPptxAsDeck(project: string, file: File, progress?: (done: number, total: number) => void, parent = '', onUpload?: (done: number, total: number) => void): Promise<{ id: string; path: string; summary: string }> {
   if (file.size > PPTX_IMPORT_MAX_BYTES) throw new Error(`the file is larger than ${PPTX_IMPORT_MAX_BYTES / 1048576} MB.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   // a face the file names that is a Google font is linked by its name (the server's copy of Google's catalogue)
@@ -44,23 +44,31 @@ export async function importPptxAsDeck(project: string, file: File, progress?: (
     catch (e) { if (i > 40 || !/exists already/.test((e as Error).message)) throw e; }
   }
   const dir = created.path.replace(/\/?index\.html$/, '');
-  for (const f of r.files) await api.upload(project, `${dir}/${f.path}`, new Blob([f.bytes as BlobPart], { type: f.mime }));
+  let n = 0;
+  for (const f of r.files) { await api.upload(project, `${dir}/${f.path}`, new Blob([f.bytes as BlobPart], { type: f.mime })); onUpload?.(++n, r.files.length); }
   await api.upload(project, created.path, new Blob([r.html], { type: 'text/html' }));
   return { ...created, summary: summaryText(r.summary) };
 }
+
+/** the file being imported (one at a time: a second import while one runs would only race it for the same folder name) */
+let running: string | null = null;
 
 /** choose a .pptx, import it (into the folder `parent`, else the project's top), then `onDone` with the new deck and what to tell about it */
 export function choosePptxImport(project: string, notify: (msg: string, kind?: 'error' | 'info') => void, onDone: (id: string, summary: string) => void, parent = ''): void {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'application/vnd.openxmlformats-officedocument.presentationml.presentation,.pptx';
+  if (running) { notify(`${running} is being imported — one file at a time.`, 'info'); return; }
   input.onchange = () => {
     const file = input.files?.[0];
-    if (!file) return;
+    if (!file || running) return;
+    running = file.name;
     notify(`Importing ${file.name}…`, 'info');
-    let last = 0;
-    importPptxAsDeck(project, file, (done, total) => { if (done - last >= 20) { last = done; notify(`Importing ${file.name}: slide ${done} of ${total}…`, 'info'); } }, parent)
-      .then(r => onDone(r.id, r.summary), e => notify('Could not import the PowerPoint file: ' + (e as Error).message, 'error'));
+    let last = 0, lastUp = 0;
+    importPptxAsDeck(project, file, (done, total) => { if (done - last >= 20) { last = done; notify(`Importing ${file.name}: slide ${done} of ${total}…`, 'info'); } }, parent,
+      (done, total) => { if (done - lastUp >= 20 && done < total) { lastUp = done; notify(`Importing ${file.name}: picture ${done} of ${total} saved…`, 'info'); } })
+      .then(r => { notify(`Imported ${file.name}.`, 'info'); onDone(r.id, r.summary); }, e => notify('Could not import the PowerPoint file: ' + (e as Error).message, 'error'))
+      .finally(() => { running = null; });
   };
   input.click();
 }

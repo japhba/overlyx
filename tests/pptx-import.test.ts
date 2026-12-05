@@ -327,6 +327,8 @@ describe('PowerPoint import: untrusted input', () => {
     expect(() => parseXml('<a>'.repeat(400) + '</a>'.repeat(400))).toThrow(/nested too deeply/);
     await expect(importPptx(new Uint8Array([1, 2, 3, 4]))).rejects.toThrow(/not a PowerPoint file/);
     await expect(importPptx(zip({ 'x.txt': 'hi' }))).rejects.toThrow(/not a PowerPoint file/);
+    // an old .ppt, or a .pptx with a password (both OLE compound files): what to do about it
+    await expect(importPptx(Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]))).rejects.toThrow(/older PowerPoint file \(\.ppt\) or one protected by a password/);
   });
 });
 
