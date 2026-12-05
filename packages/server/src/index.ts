@@ -517,7 +517,8 @@ api.get('/projects/:project/events', needReach, (req, res) => {
     res.write('data: {"kind":"files"}\n\n');
   };
   const graphics = (p: string, file: string, v: number) => {
-    if (p !== project || !allowed() || !reaches(req, project, file)) return;
+    // (asked now, not as at the connect: someone made folder-only meanwhile hears only their folders' figures)
+    if (p !== project || !allowed() || !roleAt(req.user!, project, file)) return;
     res.write(`data: ${JSON.stringify({ kind: 'graphics', path: file, v })}\n\n`);
   };
   const settings = (p: string) => {
