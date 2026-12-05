@@ -2205,8 +2205,10 @@ blend.
     Enter typed through the editor's key forwarding or held while a formula closed made a paragraph in a
     title (`mathedit.ts typeKeysHere` — `breaksLine`: a line break in a heading or paragraph box, as
     the Enter key itself; the `<h1>` became a `<div>` and lost its look); *Title and body* / *Title
-    only* after a lone title slide put the title across the middle (`decklayouts.ts coverOnly`: a deck
-    of its cover alone has no content slide to read the title's place and the top margin from); the
+    only* after a lone title slide put the title across the middle (`decklayouts.ts isCover`: a title
+    slide — a subtitle under its title, or the title well down the slide — is no content slide to read the
+    title's place and the top margin from; since 5 Dec 2026 every one, not only a deck of its cover alone:
+    the second title slide + Slide makes after the cover gave its title to every slide after it); the
     presenter view's next slide and strip were in the browser's serif where a deck sets its font on
     `<body>` (`presenter.ts inheritedOf`: the copies' holder is reset, so it is given what a slide
     inherits) and the presenting bar's counter too (`presentkit.ts`: `--ui-font` is the app's, not the
