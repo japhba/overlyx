@@ -760,7 +760,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         setLink(nextLink);
         if (l.documentKind) setKind(l.documentKind);
         // Renew capability links without interrupting an active text draft.
-        if (!opened || restartOpening.current) {
+        const opening = !opened || restartOpening.current;
+        if (opening) {
           if (l.docs.edit) { canvasFrame.current?.removeAttribute('sandbox'); railFrame.current?.removeAttribute('sandbox'); }
           setFrameLink(nextLink);
           setOfflineDocs(l.docs);
@@ -769,7 +770,9 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         }
         const base = host.folderBase ?? new URL('.', new URL(l.entry.split('/').map(encodeURIComponent).join('/'), new URL(l.base, location.href))).href;
         for (const frame of [canvasFrame.current, railFrame.current, presentFrame.current]) toFrame(frame, { ol: 'folder', base });
-        void host.offlineResources?.().then(urls => {
+        // (frames opening from the server have no use for the offline copy's assets yet, and making them — every picture and
+        // script as a data URL — held up their start: each frame asks when it is ready, below; a renewed link goes to running frames)
+        if (offlineOpened || !opening) void host.offlineResources?.().then(urls => {
           if (stopped) return;
           for (const frame of [canvasFrame.current, railFrame.current, presentFrame.current]) toFrame(frame, { ol: 'assets', urls });
         }).catch(() => {});

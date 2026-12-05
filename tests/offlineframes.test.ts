@@ -168,7 +168,9 @@ it.each([401, 403])('propagates private asset HTTP %i without returning an older
   routes.set(asset('protected.png'), response('Denied', 'text/plain', status));
   await (await cache.open('overlyx-api-user-101')).put(asset('protected.png'), response('OLD_PROTECTED', 'image/png'));
   const { frame } = await factory(() => source);
-  await expect(frame.frame('edit')).rejects.toMatchObject({ status });
+  // (online the frame opens from the server; the denial comes with the offline copy, asked for once the frames are up)
+  expect(await frame.frame('edit')).toBeNull();
+  await expect(frame.resources()).rejects.toMatchObject({ status });
   expect(cache.buckets.get('overlyx-api-user-101')!.match.mock.calls.filter(call => call[0] === asset('protected.png'))).toHaveLength(0);
 });
 
@@ -218,6 +220,8 @@ it('directly warms the runtime manifest before worker control and uses it during
   routes.set(abs('/_ol/mathjax/tex-svg.js'), response('window.FAKE_MATH=true;', 'text/javascript'));
   const online = await factory(() => source);
   expect(await online.frame.frame('edit')).toBeNull();
+  // (the editor asks for the frames' asset map when they are up: that warms the runtime's copy)
+  await online.frame.resources();
   expect(cache.buckets.get('overlyx-runtime-manifest')!.values.has(abs('/_ol/offline.json'))).toBe(true);
   online.frame.destroy(); routes.clear(); vi.resetModules();
   const local = page('<p>Cached local draft</p>'), reopened = await factory(() => local);
@@ -242,6 +246,23 @@ it('keeps an online frame available when optional cache writes exceed quota', as
   expect((await frame.resources())[asset('photo.png')]).toMatch(/^data:image\/png;base64,/);
 });
 
+it('online, a frame opens from the server without waiting for the offline copy (its pictures and scripts as data URLs are made when asked for)', async () => {
+  const source = page('<img src="photo.png">'), picture = deferred<Response>();
+  routes.set(ENTRY(), response(served(source)));
+  routes.set(abs('/_ol/offline.json'), json(MANIFEST));
+  routes.set(abs('/_ol/runtime.js'), response('runtime();', 'text/javascript'));
+  routes.set(abs('/_ol/mathjax/tex-svg.js'), response('math();', 'text/javascript'));
+  routes.set(asset('photo.png'), () => picture.promise);
+  const { frame } = await factory(() => source);
+  const opened = await Promise.race([frame.frame('edit'), new Promise(resolve => setTimeout(() => resolve('still waiting'), 500))]);
+  expect(opened).toBeNull();
+  expect(fetcher.mock.calls.map(c => abs(String(c[0])))).not.toContain(asset('photo.png'));
+  // the frames' asset map, once asked for: then the picture is fetched
+  const assets = frame.resources();
+  picture.resolve(response('IMAGE', 'image/png'));
+  expect((await assets)[asset('photo.png')]).toMatch(/^data:image\/png;base64,/);
+});
+
 it('refreshes a same-URL private image online instead of always returning an older cached body', async () => {
   await cachedRuntime();
   const source = page('<img src="photo.png">');
@@ -250,8 +271,8 @@ it('refreshes a same-URL private image online instead of always returning an old
   await (await cache.open('overlyx-api-user-101')).put(asset('photo.png'), response('OLD_IMAGE', 'image/png'));
   const { frame } = await factory(() => source);
   expect(await frame.frame('edit')).toBeNull();
-  expect(await cache.buckets.get('overlyx-api-user-101')!.values.get(asset('photo.png'))!.clone().text()).toBe('NEW_IMAGE');
   const mapped = (await frame.resources())[asset('photo.png')];
+  expect(await cache.buckets.get('overlyx-api-user-101')!.values.get(asset('photo.png'))!.clone().text()).toBe('NEW_IMAGE');
   expect(atob(mapped.slice(mapped.indexOf(',') + 1))).toBe('NEW_IMAGE');
 });
 

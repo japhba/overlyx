@@ -1154,7 +1154,9 @@ blend.
     deploy scripts build it after the app).
   * **Cold offline reopening** uses the latest locally persisted HTML, with a versioned runtime
     manifest and cached project pictures, styles and MathJax modules (`offlineframes.ts`,
-    `offlineassets.ts`). API and project caches belong to the signed-in account; an HTTP access
+    `offlineassets.ts`). Online, opening waits for the page alone (`preparePage`: the server answered, the
+    frames load from it); the offline copy — the runtime's scripts and the page's pictures as data URLs —
+    is made when the frames are up and ask for their asset map (until 5 Dec 2026 every opening waited for it). API and project caches belong to the signed-in account; an HTTP access
     denial never falls back to a cached grant. Display-only asset URLs are restored to their
     original source paths before an edit is saved. A cached `/_ol/offline-frame.html` response
     carries its own CSP sandbox: it is requested before the iframe sandbox attribute is set,

@@ -75,7 +75,10 @@ export function referencedAssets(html: string, base: string, scope = base): stri
 }
 
 export function offlineFrames(userId: number, html: () => string, getLink: () => Promise<{ base: string; entry: string }>) {
-  let prepared: Promise<{ network: boolean; base: string; folder: string; rendered: string; assets: AssetUrls; generation: number }> | null = null;
+  type Page = { network: boolean; base: string; folder: string; rendered: string; generation: number };
+  /** the page as served, and the offline copy's assets made from it — each made once, when asked for */
+  type Prepared = { page: Promise<Page>; full: Promise<Page & { assets: AssetUrls }> | null };
+  let prepared: Prepared | null = null;
   let generation = 0;
   let preparedKey: string | undefined;
   let assets: AssetUrls | null = null;
@@ -140,12 +143,18 @@ export function offlineFrames(userId: number, html: () => string, getLink: () =>
     for (const url of referencedAssets(source, folder, base)) await load(url);
     return result;
   };
-  const prepare = (supplied?: { base: string; entry: string }) => {
+  /**
+   * The page as the server serves it (online: the network answered — a frame opens it from the server),
+   * else the copy cached last time. Opening a frame waits for this alone: the offline copy's assets —
+   * every runtime script and picture of the deck as a data URL, megabytes encoded — are made when they
+   * are needed (prepare), not before an online canvas may start (they held up every opening).
+   */
+  const preparePage = (supplied?: { base: string; entry: string }): Promise<Page> => {
     const key = supplied && new URL(supplied.base, location.origin).href + '|' + supplied.entry;
     if (key && key !== preparedKey) { prepared = null; assets = null; preparedKey = key; }
-    if (prepared) return prepared;
+    if (prepared) return prepared.page;
     const active = ++generation;
-    return prepared ??= (async () => {
+    const entry: Prepared = { page: (async () => {
     checkAccount();
     const link = supplied ?? await getLink(), base = new URL(link.base, location.origin).href;
     if (active === generation) preparedKey = base + '|' + link.entry;
@@ -158,22 +167,33 @@ export function offlineFrames(userId: number, html: () => string, getLink: () =>
       if (!response.ok) { const error = new Error('Could not open the page') as Error & { status: number }; error.status = response.status; throw error; }
       const body = await response.text(); network = true; return body;
     });
+    return { network, base, folder, rendered, generation: active };
+    })(), full: null };
+    prepared = entry;
+    entry.page.catch(() => { if (prepared === entry) prepared = null; });
+    return entry.page;
+  };
+  /** the page and the offline copy's assets: the runtime's scripts and the page's own files as data URLs (offline frames, the frames' asset map) */
+  const prepare = (supplied?: { base: string; entry: string }) => {
+    const page = preparePage(supplied), entry = prepared!;
+    return entry.full ??= page.then(async ready => {
     let publicUrls: AssetUrls;
     try { publicUrls = await publicAssets(); }
-    catch (error) { if (!network) throw error; publicUrls = {}; }
+    catch (error) { if (!ready.network) throw error; publicUrls = {}; }
     let found: AssetUrls;
-    try { found = await privateAssets(html() || rendered, folder, base, publicUrls); }
-    catch (error) { if (!network || (error as { status?: number }).status === 401 || (error as { status?: number }).status === 403) throw error; found = publicUrls; }
+    try { found = await privateAssets(html() || ready.rendered, ready.folder, ready.base, publicUrls); }
+    catch (error) { if (!ready.network || (error as { status?: number }).status === 401 || (error as { status?: number }).status === 403) throw error; found = publicUrls; }
     checkAccount();
-    if (active === generation) assets = found;
-    return { network, base, folder, rendered, assets: found, generation: active };
-  })().catch(error => { if (active === generation) prepared = null; throw error; });
+    if (ready.generation === generation) assets = found;
+    return { ...ready, assets: found };
+    }).catch(error => { if (prepared === entry) prepared = null; throw error; });
   };
   return {
     async frame(mode: RuntimeMode, link?: { base: string; entry: string }): Promise<string | null> {
-      const ready = await prepare(link);
+      const page = await preparePage(link);
       initialized = true;
-      if (ready.network) return null;
+      if (page.network) return null;
+      const ready = await prepare(link);
       const served = new DOMParser().parseFromString(ready.rendered, 'text/html');
       const setup = served.querySelector('script[data-ol-runtime]')?.textContent ?? '';
       const { mode: _servedMode, ...extra } = JSON.parse(setup.replace(/^\s*window\.__OL\s*=\s*/, '').replace(/;\s*$/, ''));
