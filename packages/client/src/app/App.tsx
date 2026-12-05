@@ -357,14 +357,17 @@ const bareId = (id: string) => id.replace(/^(raw|text|pdf):/, '');
 
 /**
  * The address names a project this account cannot open — neither its own nor shared with it nor public,
- * or none such: the visit visitPublic asked was answered 404. (Known projects and encrypted ones are not asked.)
+ * or none such: the visit visitPublic asked was answered 404, and the account's project list has it not.
+ * (The visit knows whole projects only: someone a folder or file was shared with is refused there, and
+ * finds the project on the list. Known projects and encrypted ones are not asked.)
  */
 async function addressRefused(who: number): Promise<boolean> {
   const h = parseHash();
   if (h.share || !h.id) return false;
   const { project, path } = splitDocId(bareId(h.id));
   if (!isProjectKey(project) || knownProjects.has(project) || isE2eProject(project)) return false;
-  return (await visits.get(`${who}\0${project}\0${path}`)) === null;
+  if ((await visits.get(`${who}\0${project}\0${path}`)) !== null) return false;
+  try { return !(await api.projects()).projects.some(p => p.name === project); } catch { return false; }
 }
 
 /**
