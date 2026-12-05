@@ -162,6 +162,25 @@ export function reachesProject(user: SessionUser, project: string): boolean {
 }
 
 /**
+ * Whether someone other than `user` can read the project's Agent panel threads: reach its thread list,
+ * which takes edit on the whole project (agent.ts). That is its owner, when it is not `user`; a member
+ * with edit — an account, an address invited before it signed in, a guest who came in through a link;
+ * or anybody at all, while an edit link to the whole project is live. Not counted, as they cannot open
+ * the thread list: view-only members, a public project's visitors (public gives view only), people with
+ * a folder of it; nor an administrator's time-limited grant (an inspection, not a collaboration). In such
+ * a project the panel's new threads read this project only by default, so that the others see what the
+ * agent does as a thread they can read rather than as a private placeholder (agent.ts privateThread).
+ */
+export function agentThreadsShared(project: string, user: SessionUser): boolean {
+  const row = projectRow(project);
+  if (!row) return false;
+  if (row.owner_id != null && row.owner_id !== user.id) return true;
+  if (db.prepare(`SELECT 1 FROM project_members WHERE project = ? AND role = 'edit' AND via != 'public'
+    AND (user_id IS NULL OR user_id != ?) AND NOT (user_id IS NULL AND email = ?) LIMIT 1`).get(project, user.id, userEmail(user) || '\0')) return true;
+  return !!db.prepare("SELECT 1 FROM share_links WHERE project = ? AND role = 'edit' AND path IS NULL LIMIT 1").get(project);
+}
+
+/**
  * Whether `viewer` shares a project with the account `targetId` — and so sees them beside it (its
  * people, its owner, their presence and comments in its documents) and may see their picture
  * (/api/users/:id/avatar): oneself; the owner, a member or a person with a folder of a project the

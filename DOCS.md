@@ -3708,10 +3708,18 @@ blend.
   sandbox); a thread codex will not sandbox is not run (`assertSandboxed`). The user's other
   projects are reachable only through the MCP tools, as the thread's **scope** allows — the
   composer's **Reads** choice, stored per thread (`agent_threads.scope`, route `…/threads/:tid/scope`,
-  also sent with each message): *All my projects* (default: what the account can open, projects
-  shared with it included — never an administrator's temporary grant) or *This project only*
-  (the tools refuse every other project, the editor context drops documents from elsewhere, and
-  the agent is told). Each thread's codex MCP connection carries an `X-OverLyX-Thread` header
+  also sent with each message): *All my projects* (what the account can open, projects shared with
+  it included — never an administrator's temporary grant) or *This project only* (the tools refuse
+  every other project, the editor context drops documents from elsewhere, and the agent is told). A
+  new thread takes the last choice made in the same kind of project (`app/agentscope.ts`, kept apart:
+  `ol.agent.scope` and `ol.agent.scope.shared`), by default *This project only* in a project whose
+  threads others read and *All my projects* elsewhere. "Shared" (`access.ts agentThreadsShared`, sent
+  with the thread list as `shared`, so a project shared while the panel is open counts at the next
+  refresh — going back to the list, focusing the composer to start a thread): someone other than the
+  asker has edit on the whole project — its owner, an edit member, invited address or link guest — or
+  an edit link to the whole project is live; view-only members, public visitors, folder people and an
+  administrator's grant do not count, as they cannot open the thread list. A start request that names
+  no scope (older clients) still reads all projects. Each thread's codex MCP connection carries an `X-OverLyX-Thread` header
   (`agent_threads.mcp_key`); `mcp.ts` narrows the panel's credential by it (`panelThreadScope`) and
   gives a call without a known thread nothing. `scripts/codex-sandbox-check.mts` runs the real
   codex against a stand-in model and checks all of this (`tests/agent-sandbox.test.ts`, and every
@@ -3729,7 +3737,7 @@ blend.
   the clipboard (`app/richcopy.ts`) — so equations round-trip between the transcript, the
   editor (LaTeX paste) and the composer, and a paste into a formula sheds `$…$`/`\[…\]`. Threads belong to the
   project: every editor sees them, only the creator drives one. A thread whose agent reads all its
-  creator's projects (the default Reads choice) — or did before it was limited to this one
+  creator's projects (the default Reads choice in a project of one's own) — or did before it was limited to this one
   (`agent_threads.wide`) — can hold what it read in those other projects, in its transcript and in its
   title: it is its creator's alone (`agent.ts privateThread`). The project's other editors see it listed
   as "<Name>'s thread — covers all of <Name>'s projects, private to them", without its title; its

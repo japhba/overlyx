@@ -204,6 +204,11 @@ describe('threads and turns', () => {
     // (this thread was started with the default scope: all the owner's projects)
     const listed = (await get('/projects/owner%2Fp/agent/threads', 'bob')).body.threads.find((t: any) => t.id === tid);
     expect(listed).toMatchObject({ id: tid, title: null, private: true, mine: false, user: { id: owner.id, name: 'Owner' } });
+    // (bob edits owner/p: the project counts as shared for both — new threads default to this project only)
+    expect((await get('/projects/owner%2Fp/agent/threads', 'bob')).body.shared).toBe(true);
+    expect((await get('/projects/owner%2Fp/agent/threads', 'owner')).body.shared).toBe(true);
+    registerProject('owner/solo', owner.id);
+    expect((await get('/projects/owner%2Fsolo/agent/threads', 'owner')).body).toEqual({ shared: false, threads: [] });
     expect((await get('/projects/owner%2Fp/agent/threads', 'owner')).body.threads.find((t: any) => t.id === tid)).toMatchObject({ title: 'hello agent', mine: true });
     expect((await get('/projects/owner%2Fp/agent/threads/' + tid, 'bob'))).toMatchObject({ status: 403, body: { code: 'private-thread' } });
     expect((await post(`/projects/owner%2Fp/agent/threads/${tid}/turn`, { text: 'let me in' }, 'bob')).status).toBe(403);

@@ -26,6 +26,7 @@ import { bibRefs, type BibRef } from './bibrefs';
 import { RichText, transcriptCopy } from './agentText';
 import { uiConfirm } from './Dialogs';
 import { useExternalAgents, panelAgents, ExternalAgentView, AgentChip, NoExternalAgents, ago } from './ExternalAgents';
+import { newThreadScope, scopeKey } from './agentscope';
 
 interface Approval { requestId: string; method: string; params: any }
 
@@ -338,9 +339,12 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
   const [effort, setEffort] = useState(stored('ol.agent.effort') ?? '');
   /** the agent's document edits as tracked changes (the default) or straight into the text */
   const [tracked, setTracked] = useState(stored('ol.agent.tracked') !== '0');
-  /** what the agent may read: all the user's projects (the default) or only this one — a new
-   *  thread takes the last choice, an open thread shows (and changes) its own */
-  const [scope, setScope] = useState<AgentScope>(stored('ol.agent.scope') === 'project' ? 'project' : 'all');
+  /** others read this project's threads (the thread list's `shared`): new threads default to this project only (agentscope.ts) */
+  const [shared, setShared] = useState(false);
+  const newScope = (sh: boolean) => newThreadScope(sh, stored(scopeKey(sh)));
+  /** what the agent may read: all the user's projects or only this one — a new thread takes the last
+   *  choice made in this kind of project (agentscope.ts), an open thread shows (and changes) its own */
+  const [scope, setScope] = useState<AgentScope>(() => newScope(false));
   const selRef = useRef(sel); selRef.current = sel;
   const lostRef = useRef<string | null>(null);   // a thread codex no longer has (its next message goes to a new thread)
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -349,7 +353,13 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
   const stick = useRef(true);   // follow the stream while the user is at the bottom
 
   const refreshStatus = () => api.agentStatus().then(setStatus).catch(e => { setStatus({ enabled: false, authenticated: false }); notify(errText(e), 'error'); });
-  const refreshThreads = () => api.agentThreads(project).then(r => setThreads(r.threads)).catch(() => { /* no access yet */ });
+  /** the thread list, and whether the project is shared: with no thread open, the next new thread's scope follows it */
+  const takeThreads = (r: { threads: AgentThreadInfo[]; shared?: boolean }) => {
+    const sh = !!r.shared;
+    setThreads(r.threads); setShared(sh);
+    if (!selRef.current) setScope(newScope(sh));
+  };
+  const refreshThreads = () => api.agentThreads(project).then(takeThreads).catch(() => { /* no access yet */ });
 
   useEffect(() => { void refreshStatus(); }, []);
   useEffect(() => {
@@ -357,7 +367,7 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
     if (!status?.authenticated) return;
     // reopen the thread that was open here last time (kept per project, survives reloads)
     void api.agentThreads(project).then(r => {
-      setThreads(r.threads);
+      takeThreads(r);
       const want = stored('ol.agent.sel:' + project);
       const row = want ? r.threads.find(t => t.id === want && !t.private) : null;
       if (row) openThread(row);
@@ -643,7 +653,7 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
   return (
     <div class="agent-panel" data-agent="panel">
       <div class="agent-head">
-        {sel && <button class="small-btn" data-agent-back title="All threads of this project" onClick={() => { setSel(null); setItems([]); setApprovals([]); setThreadAt(null); store('ol.agent.sel:' + project, ''); void refreshThreads(); }}>‹</button>}
+        {sel && <button class="small-btn" data-agent-back title="All threads of this project" onClick={() => { setSel(null); setItems([]); setApprovals([]); setThreadAt(null); setScope(newScope(shared)); store('ol.agent.sel:' + project, ''); void refreshThreads(); }}>‹</button>}
         <span class="who" title={sel && threadAt ? `${PROVIDER_LABEL[threadAt.provider]}${threadAt.model ? ` · ${modelName(threadAt.provider, threadAt.model)}` : ''}` : headWho}>
           {sel ? (threads.find(t => t.id === sel)?.title ?? 'Thread') : headWho}
         </span>
@@ -683,6 +693,8 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
             value={text}
             placeholder={busyTurn && busyTurn !== 'pending' ? 'Steer the running turn… (Enter to send)' : sel && !switching ? 'Reply… (Enter to send)' : 'Ask the agent… (Enter to send)'}
             onInput={e => setText((e.target as HTMLTextAreaElement).value)}
+            // (about to start a thread: the list again — the project may have been shared since, and the new thread's default with it)
+            onFocus={() => { if (!selRef.current) void refreshThreads(); }}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
           />
           <div class="row">
@@ -700,7 +712,7 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
               <select class="agent-select" data-agent-scope value={scope}
                 onChange={e => {
                   const v = (e.target as HTMLSelectElement).value === 'project' ? 'project' : 'all';
-                  setScope(v); store('ol.agent.scope', v);
+                  setScope(v); store(scopeKey(shared), v);
                   // an open thread changes at once: the agent's next tool call already keeps to it
                   if (sel && mine) void api.agentSetScope(project, sel, v).catch(err => notify(errText(err), 'error'));
                 }}>

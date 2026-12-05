@@ -48,7 +48,7 @@ import { db } from './db.ts';
 import { manager } from './docs.ts';
 import { projectDir } from './projects.ts';
 import { canonicalProject } from './namespaces.ts';
-import { roleFor, atLeast, logAccess } from './access.ts';
+import { roleFor, atLeast, logAccess, agentThreadsShared } from './access.ts';
 import { createMcpToken, keptMcpToken } from './mcpTokens.ts';
 import { selectionToTex, documentContext } from './ai.ts';
 import {
@@ -1135,8 +1135,9 @@ export function agentRoutes(): express.Router {
     if (!needRole(req, res, 'edit')) return;
     const rows = db.prepare(`SELECT t.thread_id, t.title, t.user_id, t.created_at, t.updated_at, t.provider, t.model, t.scope, t.wide, u.display_name AS name FROM agent_threads t
       LEFT JOIN users u ON u.id = t.user_id WHERE t.project = ? ORDER BY t.updated_at DESC LIMIT 100`).all(String(req.params.project)) as any[];
-    // someone else's thread over all their projects: that it exists and whose it is, not its title (privateThread)
-    res.json({ threads: rows.map(t => {
+    // someone else's thread over all their projects: that it exists and whose it is, not its title (privateThread);
+    // `shared`: others read this project's threads — the panel's new threads then default to this project only
+    res.json({ shared: agentThreadsShared(String(req.params.project), req.user!), threads: rows.map(t => {
       const mine = t.user_id === req.user!.id, hidden = !mine && privateThread(t);
       return { id: t.thread_id, title: hidden ? null : t.title, user: { id: t.user_id, name: t.name }, mine, createdAt: t.created_at, updatedAt: t.updated_at, provider: providerOfRow(t), model: t.model ?? null, ...(hidden ? { private: true } : {}) };
     }) });

@@ -516,7 +516,8 @@ export const api = {
   /** an API key for the panel: the server checks it with the provider and keeps it for the account */
   agentSetKey: (provider: Exclude<AgentProvider, 'chatgpt'>, key: string) => req<{ ok: boolean; hint: string }>('PUT', `/api/agent/keys/${provider}`, { key }),
   agentRemoveKey: (provider: Exclude<AgentProvider, 'chatgpt'>) => req<{ ok: boolean }>('DELETE', `/api/agent/keys/${provider}`),
-  agentThreads: (project: string) => req<{ threads: AgentThreadInfo[] }>('GET', `/api/projects/${encodeURIComponent(project)}/agent/threads`),
+  /** `shared`: others can read the project's threads (server access.ts agentThreadsShared) — new threads default to this project only (app/agentscope.ts) */
+  agentThreads: (project: string) => req<{ threads: AgentThreadInfo[]; shared?: boolean }>('GET', `/api/projects/${encodeURIComponent(project)}/agent/threads`),
   agentStartThread: (project: string, scope?: AgentScope, provider?: AgentProvider, model?: string) => req<{ id: string; model: string | null; scope: AgentScope; provider?: AgentProvider }>('POST', `/api/projects/${encodeURIComponent(project)}/agent/threads`, { scope, provider, model }),
   agentThread: (project: string, tid: string) => req<{ thread: { id: string; turns: AgentTurn[] }; /** codex has no readable record of it any more: what to tell the user */ lost?: string; mine: boolean; approvals?: { requestId: string; method: string; params: unknown }[]; checkpoints?: AgentCheckpoint[]; scope?: AgentScope; provider?: AgentProvider; model?: string | null }>('GET', `/api/projects/${encodeURIComponent(project)}/agent/threads/${encodeURIComponent(tid)}`),
   /** what the thread's agent may read through the MCP tools: all the user's projects, or only this one */
