@@ -10,6 +10,7 @@
 import { Plugin, PluginKey } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { documentViewScale } from '../viewscale';
+import { activeThread } from './commentui';
 
 export const marginKey = new PluginKey<boolean>('lyx-margin');
 
@@ -39,8 +40,10 @@ export function marginPlugin(initial = false): Plugin<boolean> {
         update: (v, prevState) => {
           const on = marginKey.getState(v.state) ?? false;
           root.classList.toggle('margin-mode', on);
-          // an open comment card follows its chip (and goes when the cursor leaves the thread)
-          const popover = !!v.dom.querySelector('.lyx-inset-note-comment.cm-active, .lyx-inset-note-comment.cm-placed');
+          // an open comment card (the thread that holds the cursor: commentui's cm-active) follows its
+          // chip, and goes once the cursor has left it (read from the states: a query of the whole
+          // editor's DOM on every keystroke and caret move took 3 ms in a long paper)
+          const popover = !!activeThread(v.state) || !!activeThread(prevState);
           if (on || marginKey.getState(prevState) || popover) schedule(v);
         },
         destroy: () => { observer?.disconnect(); cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); },
