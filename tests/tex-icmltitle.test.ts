@@ -52,6 +52,15 @@ describe('ICML titles in text', () => {
     expect(writeTex(parseTex(saved).doc).text).toBe(saved);
   });
 
+  it('is a title when the conference style in the project defines the command (as every ICML paper ships icml20xx.sty)', () => {
+    const sty = String.raw`\ProvidesPackage{icml2026}\newcommand{\icmltitle}[1]{{\LARGE #1}}\newcommand{\icmlauthor}[2]{#1}`;
+    const src = source(String.raw`\icmltitle{From the style} \icmlauthor{Ada Example}{uni}`, String.raw`\usepackage{icml2026}`);
+    const doc = parseTex(src, { readFile: (f: string) => (f === 'icml2026.sty' ? sty : undefined) }).doc;
+    const flex = [...walkInsets(doc.body)].map(x => x.inset).filter(i => i.type === 'Text' && i.name === 'Flex').map(i => (i as { arg: string }).arg);
+    expect(flex).toEqual(['ICML Title', 'ICML Author']);
+    expect(writeTexPreserving(doc, { base: src, parse: t => parseTex(t), write: d => writeTex(d) }).text).toBe(src);
+  });
+
   it('preserves a document-defined command with the same name', () => {
     const src = source(String.raw`\icmltitle{Custom}`, String.raw`\newcommand{\icmltitle}[1]{#1}`);
     expect(titles(src)).toHaveLength(0);

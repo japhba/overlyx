@@ -781,6 +781,13 @@ function readLayoutFile(file: string, dc: DocumentClass, seen: Set<string>): voi
 
 /* ------------------------------------------------------------ public API */
 
+/**
+ * The insets OverLyX adds itself for a conference package's commands (no LyX layout has them). One
+ * applies unless the document itself defines its command (in its preamble or its \input files —
+ * the package's own .sty defining it is what it is for): tex/parse.ts.
+ */
+export const PACKAGE_INSETS: ReadonlySet<string> = new Set(['Flex:ICML Title', 'Flex:ICML Author', 'Flex:ICML Affiliation', 'Flex:ICML Corresponding Author']);
+
 function builtinLayouts(dc: DocumentClass): void {
   // ICML's title is printed directly by the command, independently of \maketitle.
   if (!dc.insetLayouts.has('Flex:ICML Title')) {

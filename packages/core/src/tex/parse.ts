@@ -12,7 +12,7 @@ import type {
   Change, FontState, Inset, Item, LeafInset, LyxDocument, Paragraph, ParagraphParams, TextInset,
 } from '../lyx/ast.ts';
 import { lyxAuthorId, quote, headerBlock, headerValue } from '../lyx/ast.ts';
-import { DEFAULT_LAYOUT_DIR, loadDocumentClass, applyDocumentTheorems, textclassForLatexClass, type DocumentClass, type InsetLayout, type LayoutStyle } from '../latex/layouts.ts';
+import { DEFAULT_LAYOUT_DIR, PACKAGE_INSETS, loadDocumentClass, applyDocumentTheorems, textclassForLatexClass, type DocumentClass, type InsetLayout, type LayoutStyle } from '../latex/layouts.ts';
 import { loadUnicodeSymbols, type UnicodeDB } from '../latex/unicode.ts';
 import { loadLanguages, type LanguageDB } from '../latex/languages.ts';
 import { Scanner, groupEnd, optionalHoldsParagraphs, type Tok } from './scanner.ts';
@@ -349,7 +349,8 @@ class BodyParser {
     }
     for (const [, il] of dc.insetLayouts) {
       if (il.obsoletedBy || !il.latexName) continue;
-      if ((il.name === 'Flex:ICML Title' || il.name === 'Flex:ICML Author' || il.name === 'Flex:ICML Affiliation' || il.name === 'Flex:ICML Corresponding Author') && facts.defined.has(il.latexName)) continue;
+      // (an inset for a package's commands: not where the document defines the command itself — the package's .sty in the project defining it is the package)
+      if (PACKAGE_INSETS.has(il.name) && facts.ownDefined.has(il.latexName)) continue;
       const map = il.latexType === 'command' ? this.cmdInsets : il.latexType === 'environment' ? this.envInsets : null;
       if (map && !map.has(il.latexName)) map.set(il.latexName, il);
       // beamer's \mode<article> / \mode<presentation>: one command, told apart by the parameter that follows

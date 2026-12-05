@@ -149,12 +149,14 @@ export interface PreambleFacts {
   packageOptions: Map<string, string>;
   /** macro / environment names defined (\newcommand, \def, \newenvironment, ...) */
   defined: Set<string>;
+  /** of those, the ones the document defines itself — in its preamble and the .tex files it \input's, not in a package's .sty */
+  ownDefined: Set<string>;
   addbibresources: string[];
   bibliographystyle: string;
 }
 
 export function preambleFacts(preamble: string, readFile?: (name: string) => string | undefined, depth = 0, seen = new Set<string>()): PreambleFacts {
-  const facts: PreambleFacts = { packages: new Set(), packageOptions: new Map(), defined: new Set(), addbibresources: [], bibliographystyle: '' };
+  const facts: PreambleFacts = { packages: new Set(), packageOptions: new Map(), defined: new Set(), ownDefined: new Set(), addbibresources: [], bibliographystyle: '' };
   const s = stripComments(preamble);
   const re = /\\(usepackage|RequirePackage)\s*(\[[^\]]*\])?\s*\{([^}]*)\}/g;
   let m: RegExpExecArray | null;
@@ -170,6 +172,7 @@ export function preambleFacts(preamble: string, readFile?: (name: string) => str
   while ((m = defRe.exec(s))) facts.defined.add(m[1]);
   const envRe = /\\(?:newenvironment|renewenvironment)\*?\s*\{([^}]+)\}/g;
   while ((m = envRe.exec(s))) facts.defined.add(m[1]);
+  for (const d of facts.defined) facts.ownDefined.add(d);
   const bibRe = /\\addbibresource\s*(\[[^\]]*\])?\s*\{([^}]*)\}/g;
   while ((m = bibRe.exec(s))) facts.addbibresources.push(m[2].trim());
   const bst = /\\bibliographystyle\s*\{([^}]*)\}/.exec(s);
@@ -182,7 +185,7 @@ export function preambleFacts(preamble: string, readFile?: (name: string) => str
       const txt = readFile(file);
       if (txt === undefined) continue;
       seen.add(file);
-      mergeFacts(facts, preambleFacts(txt, readFile, depth + 1, seen));
+      mergeFacts(facts, preambleFacts(txt, readFile, depth + 1, seen), false);
     }
     const inRe = /\\(?:input|include)\s*\{([^}]*)\}/g;
     while ((m = inRe.exec(s))) {
@@ -192,7 +195,7 @@ export function preambleFacts(preamble: string, readFile?: (name: string) => str
         const txt = readFile(cand);
         if (txt === undefined) continue;
         seen.add(cand);
-        mergeFacts(facts, preambleFacts(txt, readFile, depth + 1, seen));
+        mergeFacts(facts, preambleFacts(txt, readFile, depth + 1, seen), true);
         break;
       }
     }
@@ -200,10 +203,12 @@ export function preambleFacts(preamble: string, readFile?: (name: string) => str
   return facts;
 }
 
-function mergeFacts(facts: PreambleFacts, sub: PreambleFacts): void {
+/** `own`: the file is the document's (an \input'ed .tex), not a package's .sty */
+function mergeFacts(facts: PreambleFacts, sub: PreambleFacts, own: boolean): void {
   for (const p of sub.packages) facts.packages.add(p);
   for (const [k, v] of sub.packageOptions) if (!facts.packageOptions.has(k)) facts.packageOptions.set(k, v);
   for (const d of sub.defined) facts.defined.add(d);
+  if (own) for (const d of sub.ownDefined) facts.ownDefined.add(d);
   facts.addbibresources.push(...sub.addbibresources);
   if (!facts.bibliographystyle) facts.bibliographystyle = sub.bibliographystyle;
 }
