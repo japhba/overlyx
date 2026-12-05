@@ -116,4 +116,22 @@ describe('the author\'s LaTeX is written back as it was', () => {
     const p = parseTex(doc('\\citeauthor{a}.', '\\usepackage{apacite}'), opts);
     expect(writeTex(p.doc, opts).text).not.toContain('{natbib}');
   });
+
+  it('an optional argument that holds paragraphs is read as the text it is: \\twocolumn[…] with an abstract or a title block', () => {
+    const abstract = '\\twocolumn[\n\\begin{@twocolumnfalse}\n\\maketitle\n\\begin{abstract}\nWe study things.\n\\end{abstract}\n\\end{@twocolumnfalse}\n]\n\nBody text.';
+    let r = roundTrip(doc(abstract, '\\title{T}'));
+    expect(r.doc.body.filter(p => p.layout === 'Abstract').map(p => plainText([p]))).toEqual(['We study things.']);
+    expect(r.body).toContain('\\twocolumn[');
+    expect(r.body).toContain('\\begin{abstract}\nWe study things.\n\\end{abstract}');
+    expect(r.body).toMatch(/\\end\{@twocolumnfalse\}\s*\]\s+Body text\./);
+    // the same with a paragraph break inside; a ] inside braces does not close the argument, as in TeX
+    r = roundTrip(doc('\\twocolumn[\n\\begin{center}\nA title {with a ] in braces}\n\\end{center}\n\nThe authors\n]\nBody.'));
+    expect(r.body).toContain('A title with a {]} in braces');   // (the writer's protected bracket)
+    expect(r.body).toMatch(/The authors\s*\]\s*Body\./);
+    const ert = [...walkInsets(r.doc.body)].map(x => x.inset).filter(i => i.type === 'Text' && i.name === 'ERT').map(i => plainText((i as { paragraphs: never }).paragraphs));
+    expect(ert.some(t => t.includes('with a'))).toBe(false);
+    // an optional argument of options stays as written, raw
+    r = roundTrip(doc('\\mybox[width=0.5\\linewidth]{Text}'));
+    expect(r.body).toBe('\\mybox[width=0.5\\linewidth]{Text}');
+  });
 });

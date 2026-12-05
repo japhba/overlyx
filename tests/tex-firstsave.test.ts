@@ -214,6 +214,53 @@ half the number of steps.
 `;
 
 /** A child document of tables, written by OverLyX (settings line at the top). */
+/** A conference paper's title block inside \twocolumn[…] (ICML's shape, made-up names; its style file not in the project) and the two-column abstract idiom. */
+const TITLEBLOCK = `\\documentclass{article}
+\\usepackage{microtype}
+\\usepackage{graphicx}
+\\usepackage{icml2026}
+\\icmltitlerunning{A Short Running Title}
+
+\\begin{document}
+
+\\twocolumn[
+  \\icmltitle{A Title for the Example Paper}
+
+  % Author information can be included even for blind submissions.
+  \\icmlsetsymbol{equal}{*}
+
+  \\begin{icmlauthorlist}
+    \\icmlauthor{Firstname1 Lastname1}{equal,yyy}
+    \\icmlauthor{Firstname2 Lastname2}{comp}
+  \\end{icmlauthorlist}
+
+  \\icmlaffiliation{yyy}{Department of Things, University of Places, Country}
+  \\icmlaffiliation{comp}{Company Name, Location, Country}
+
+  \\icmlcorrespondingauthor{Firstname1 Lastname1}{first1.last1@example.edu}
+
+  \\icmlkeywords{Machine Learning, Examples}
+
+  \\vskip 0.3in
+]
+
+\\printAffiliationsAndNotice{\\icmlEqualContribution}
+
+\\twocolumn[
+  \\begin{@twocolumnfalse}
+    \\begin{abstract}
+      This abstract spans both columns and describes the results briefly.
+    \\end{abstract}
+  \\end{@twocolumnfalse}
+]
+
+\\section{Introduction}
+As \\citet{a} and \\citeauthor{b} showed, results matter (\\citeyear{b}).
+Further sentences follow here.
+
+\\end{document}
+`;
+
 const CHILD = `%% overlyx-settings: {"textclass":"article"}
 \\begin{center}
 \\begin{tabular}{llr}
@@ -248,6 +295,7 @@ const CASES: Case[] = [
   { name: 'REVTeX with a PDF setting', text: REVTEX },
   { name: 'hand-written paper', text: HANDWRITTEN },
   { name: 'child of tables', text: CHILD },
+  { name: 'two-column title block', text: TITLEBLOCK },
 ];
 
 function tools(c: Case) {

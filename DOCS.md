@@ -5806,7 +5806,11 @@ invisible to LaTeX itself:
   argument) an alignment declaration (`\centering`), an alignment environment and a heading stay
   raw too, and what is declared inside ends with it — as it does in a group that holds raw LaTeX:
   its braces (or `\begingroup`/`\endgroup`) stay, as raw LaTeX, so `{\mymacro} text` and
-  `{\setlength{…}{…} …}` keep their scope; the writer keeps raw `\begin`/`\end` and
+  `{\setlength{…}{…} …}` keep their scope, also across paragraphs where neither brace is in an
+  aligned, nested or environment paragraph (`{\VERYHuge … \par}`). An unknown command's optional
+  argument is raw LaTeX unless it holds paragraphs (a paragraph break, an environment, `\par`):
+  then it is text between raw `[` and `]`, read like a brace argument, and the first `]` outside
+  braces closes it, as in TeX — `\twocolumn[ title block or abstract ]`; the writer keeps raw `\begin`/`\end` and
   braces out of its font groups and puts one alignment environment around paragraphs that raw
   LaTeX links, so it never splits an environment.
 

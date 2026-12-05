@@ -15,7 +15,7 @@ import { lyxAuthorId, quote, headerBlock, headerValue } from '../lyx/ast.ts';
 import { DEFAULT_LAYOUT_DIR, loadDocumentClass, applyDocumentTheorems, textclassForLatexClass, type DocumentClass, type InsetLayout, type LayoutStyle } from '../latex/layouts.ts';
 import { loadUnicodeSymbols, type UnicodeDB } from '../latex/unicode.ts';
 import { loadLanguages, type LanguageDB } from '../latex/languages.ts';
-import { Scanner, groupEnd, type Tok } from './scanner.ts';
+import { Scanner, groupEnd, optionalHoldsParagraphs, type Tok } from './scanner.ts';
 import { extractInkData } from '../ink.ts';
 import { parseFace, faceValue } from '../fontface.ts';
 import { makeHeaderLines, preambleFacts, splitDocument, type PreambleFacts } from './preamble.ts';
@@ -201,8 +201,9 @@ interface TextCtx {
   rawDepth: number;
 }
 
-interface Stop { close?: boolean; env?: string; item?: boolean; cell?: boolean; itemStart?: number; endgroup?: boolean }
-type StopReason = 'eof' | 'close' | 'end' | 'item' | 'amp' | 'newrow' | 'endgroup';
+/** bracket: the text of an optional argument, which the first `]` outside braces closes (as in TeX) */
+interface Stop { close?: boolean; env?: string; item?: boolean; cell?: boolean; itemStart?: number; endgroup?: boolean; bracket?: boolean }
+type StopReason = 'eof' | 'close' | 'end' | 'item' | 'amp' | 'newrow' | 'endgroup' | 'bracket';
 
 const cloneState = (st: State): State => ({ font: { ...st.font }, change: st.change ? { ...st.change } : undefined });
 
@@ -616,7 +617,13 @@ class BodyParser {
         case 'eof': return 'eof';
         case 'par': this.endPar(ctx); continue;
         case 'space': this.pushText(ctx, st, ' '); continue;
-        case 'text': this.handleText(ctx, st, t.value); continue;
+        case 'text': {
+          // (inside braces, which every reading of a group marks with `close`, a ] closes nothing)
+          const at = this.handleText(ctx, st, t.value, !!stop.bracket && !stop.close);
+          if (at < 0) continue;
+          s.pos = t.start + at + 1;
+          return 'bracket';
+        }
         case 'open': {
           // a group right after raw LaTeX ending in ^ or _ is the script's argument: keep the
           // braces raw too, or "x_{J}^{r1}" comes back as the wrong "x_J^r1"
@@ -692,10 +699,22 @@ class BodyParser {
    * them itself.
    */
   private keepGroupOfRaw(ctx: TextCtx, st: State, start: { par: Paragraph | null; pars: number; items: number; tail: string | null }): void {
-    const p = ctx.cur;
-    if (!p || (start.par ? p !== start.par || ctx.pars.length !== start.pars : ctx.pars.length !== start.pars + 1)) return;
+    // the paragraphs the group's content went into: from the one it began in (a group may hold
+    // paragraph breaks and environments: {\setlength…  …  }, \twocolumn[{… \begin{abstract}…}])
+    const i0 = start.par ? ctx.pars.lastIndexOf(start.par) : start.pars;
+    if (i0 < 0 || i0 >= ctx.pars.length) return;
+    const p = ctx.pars[i0];
+    if (ctx.cur !== p || i0 !== ctx.pars.length - 1) {
+      // across paragraphs only where neither brace lands in a paragraph that an environment, an
+      // alignment or nesting wraps (whatever the writer opens in between it then closes in between:
+      // { and } stay balanced); a {\centering … \par} is the alignment's business
+      const plain = (layout: string, depth: number, align: string | null | undefined) => layout === ctx.base && depth === 0 && !align;
+      if (!plain(p.layout, p.depth, p.params.align)) return;
+      if (ctx.cur ? !plain(ctx.cur.layout, ctx.cur.depth, ctx.cur.params.align) : !plain(ctx.layout, ctx.depth, ctx.align)) return;
+    }
     const from = start.par ? start.items : 0;
-    if (!p.items.slice(from).some(it => it.kind === 'inset' && it.inset.type === 'Text' && it.inset.name === 'ERT' && /\\[A-Za-z@]/.test(ertText(it.inset.paragraphs)))) return;
+    const content = [p.items.slice(from), ...ctx.pars.slice(i0 + 1).map(q => q.items)].flat();
+    if (!content.some(it => it.kind === 'inset' && it.inset.type === 'Text' && it.inset.name === 'ERT' && /\\[A-Za-z@]/.test(ertText(it.inset.paragraphs)))) return;
     // what the group began with may have been appended to the item before it: split it off
     const before = p.items[from - 1];
     if (before && start.tail !== null) {
@@ -744,7 +763,8 @@ class BodyParser {
   /** how many brace groups enclose what is being read (definitions in them are local) */
   private groupDepth = 0;
 
-  private handleText(ctx: TextCtx, st: State, v: string): void {
+  /** A run of text; with `bracket`, the index of the `]` that ends the optional argument being read (-1: none). */
+  private handleText(ctx: TextCtx, st: State, v: string, bracket = false): number {
     let buf = '';
     const flush = () => { if (buf) { this.pushText(ctx, st, buf); buf = ''; } };
     for (let i = 0; i < v.length; i++) {
@@ -753,6 +773,7 @@ class BodyParser {
       // together with the bracket closing it (LyX would write a literal "{[}")
       if (c === '[' && !buf && lastIsERT(ctx)) { this.pushERT(ctx, st, '['); ctx.openBrackets++; continue; }
       if (c === ']' && ctx.openBrackets > 0) { flush(); this.pushERT(ctx, st, ']'); ctx.openBrackets--; continue; }
+      if (c === ']' && bracket) { flush(); return i; }
       if (c === '-' && v[i + 1] === '-') {
         if (v[i + 2] === '-') { buf += '\u2014'; i += 2; } else { buf += '\u2013'; i += 1; }
         continue;
@@ -772,6 +793,7 @@ class BodyParser {
       buf += c;
     }
     flush();
+    return -1;
   }
 
   private handleMath(s: Scanner, ctx: TextCtx, st: State): void {
@@ -1520,6 +1542,23 @@ class BodyParser {
       const save = s.pos;
       s.skipBlanks();
       const c = s.peekChar();
+      if (c === '[' && optionalHoldsParagraphs(s.s, s.pos)) {
+        // an optional argument that holds paragraphs (\twocolumn[ a title block, an abstract ]) is
+        // text, read between raw [ and ] as a brace argument is; one of options stays raw (below)
+        s.pos++;
+        this.pushERT(ctx, st, '[');
+        const align = ctx.align, open = ctx.openBrackets;
+        ctx.openBrackets = 0;
+        ctx.rawDepth++;
+        const r = this.parseText(s, ctx, cloneState(st), { ...stop, close: false, item: false, endgroup: false, bracket: true });
+        ctx.rawDepth--;
+        ctx.align = align;
+        ctx.openBrackets = open;
+        first = false;
+        if (r !== 'bracket') return r === 'eof' ? null : r;
+        this.pushERT(ctx, st, ']');
+        continue;
+      }
       if (c === '[') { const o = s.readOptional(); if (o === null) { s.pos = save; break; } this.pushERT(ctx, st, `[${o}]`); first = false; continue; }
       if (c === '{' && !sizeGroup(s.s, s.pos)) {
         s.pos++;

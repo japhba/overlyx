@@ -256,6 +256,35 @@ export function groupEnd(s: string, i: number): number {
 }
 
 /** Index just after the `]` matching the `[` at `i`, or -1. */
+/**
+ * The optional argument whose `[` is at i holds paragraphs — a paragraph break, an environment or
+ * \par before the `]` that closes it (the first outside braces, as TeX delimits it; comments
+ * skipped): a \long command's text, `\twocolumn[…]` with a title block or an abstract. False also
+ * when the braces close first or the input ends.
+ */
+export function optionalHoldsParagraphs(s: string, i: number): boolean {
+  let depth = 0, structure = false;
+  for (let j = i + 1; j < s.length; j++) {
+    const c = s[j];
+    if (c === '\\') {
+      if (s.startsWith('begin', j + 1) && /^\\begin\s*\{/.test(s.slice(j, j + 12))) structure = true;
+      else if (s.startsWith('par', j + 1) && !/[A-Za-z@]/.test(s[j + 4] ?? '')) structure = true;
+      j++;
+      continue;
+    }
+    if (c === '%') { while (j + 1 < s.length && s[j + 1] !== '\n') j++; continue; }
+    if (c === '{') depth++;
+    else if (c === '}') { if (--depth < 0) return false; }
+    else if (c === ']' && depth === 0) return structure;
+    else if (c === '\n') {
+      let k = j + 1;
+      while (k < s.length && isBlank(s[k])) k++;
+      if (s[k] === '\n') return true;
+    }
+  }
+  return false;
+}
+
 export function optionalEnd(s: string, i: number): number {
   let depth = 0;
   for (let j = i; j < s.length; j++) {
