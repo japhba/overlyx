@@ -45,7 +45,7 @@ import type { PlaceTo } from './runtime/place';
 import { copyLinkAt, placeQuery, type Place } from '../editor/permalink';
 import { rebasedSplices, rebaseObjectPaths, objectHtml, imageHtml, insertPlace, newSlideHtml, nextPageHtml, slideDesigns, slidePaths, slideNotes, notesOp, sourceRange, inlineSvgHtml, guidesIn } from './sourceops';
 import { GUIDES_ATTR, LAYOUT_MARGINS_ATTR, layoutMarginGuides, parseGuides, masterGuides, formatGuides, withGuide, type Guide } from './guides';
-import { deckMargins, deckDesign, builtInLayouts, savedLayouts, layoutFromSlide, saveLayoutOp, applyLayoutOp, placeholderObject, layoutThumb, deckColors, PH_ATTR, PH_LABELS, PH_ROLES, LAYOUT_ATTR, type PhRole, type DesignLooks, type DeckDesign, type Layout } from './decklayouts';
+import { deckMargins, deckDesign, builtInLayouts, savedLayouts, isTitleSlide, titleAndBody, layoutFromSlide, saveLayoutOp, applyLayoutOp, placeholderObject, layoutThumb, deckColors, PH_ATTR, PH_LABELS, PH_ROLES, LAYOUT_ATTR, type PhRole, type DesignLooks, type DeckDesign, type Layout } from './decklayouts';
 import { LayoutPicker, type LayoutCard } from './LayoutPicker';
 import { chooseDock, chooseBars, touchScreen, smallScreen, smallDisplay, dockAsked, DOCK_ROW, CTX_ROOM, type DeckDock } from './deckdock';
 import { ActivityButton, setDeckBars, ACTIVITY_W, type BarsPlace } from '../app/ActivityBar';
@@ -3051,17 +3051,26 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
     setTimeout(() => { setCurrent(next); toCanvas({ ol: 'scrollTo', slide: next }); toRail({ ol: 'current', slide: next }); }, 150);
     return true;
   };
-  /** a slide after slide `after`, in slide `like`'s design (newSlideHtml) */
-  const newSlide = (after: number, blank = false, like = after) => {
-    const html = newSlideHtml(text.toString(), like, blank);
+  /**
+   * + Slide (the button, Ctrl+M, Enter in the slide list, the menus): a new slide after slide `after`, like
+   * it — after a title slide (a cover, a section's) the deck's Title and body (decklayouts isTitleSlide,
+   * titleAndBody), as PowerPoint and Google Slides do: a second title slide is never what comes next.
+   */
+  const newSlide = (after: number) => {
+    if (isTitleSlide(text.toString(), slideSizeNow(), after)) void titleAndBodyHtml(after).then(html => { if (html) insertSlide(after, html); });
+    else slideLike(after, after);
+  };
+  /** a slide after slide `after`, in slide `like`'s design (newSlideHtml) — the layout picker's "Like this slide" */
+  const slideLike = (after: number, like: number) => {
+    const html = newSlideHtml(text.toString(), like);
     if (html) insertSlide(after, html);
   };
-  /** a swipe on past the last slide: one after it, in its design (sourceops nextPageHtml), coming in from that side */
+  /** a swipe on past the last slide: one after it, in its design (sourceops nextPageHtml; after a title slide Title and body, as + Slide), coming in from that side */
   const addPage = () => {
     const i = slidesRef.current.length - 1;
-    const html = nextPageHtml(text.toString(), i);
-    if (html && insertSlide(i, html)) showHud(`New slide · ${i + 2}`);
-    else pageDir.current = 0;
+    const add = (html: string | null) => { if (html && insertSlide(i, html)) showHud(`New slide · ${i + 2}`); else pageDir.current = 0; };
+    if (isTitleSlide(text.toString(), slideSizeNow(), i)) void titleAndBodyHtml(i).then(add);
+    else add(nextPageHtml(text.toString(), i));
   };
   addPageRef.current = addPage;
 
@@ -3069,7 +3078,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
 
   /** the slide's own size (px): the layouts are drawn and placed in it */
   const slideSizeNow = () => { const r = soloState.current?.rect; return r && r.w > 0 ? { w: r.w, h: r.h } : { w: pageWRef.current || 1280, h: pageH || (pageWRef.current || 1280) * 9 / 16 }; };
-  const designNow = () => deckDesign(text.toString(), slideSizeNow(), currentRef.current);
+  const designNow = (at = currentRef.current) => deckDesign(text.toString(), slideSizeNow(), at);
   /** the answers of the canvas to `looks` (how the deck's texts look, measured there) */
   const looksReq = useRef(new Map<number, (looks: (TextLook | null)[]) => void>());
   const looksId = useRef(0);
@@ -3096,6 +3105,11 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
   const layoutHtml = async (id: string): Promise<string | null> => {
     const d = designNow();
     return layoutsNow(d, await askLooks(d)).find(l => l.id === id)?.html ?? null;
+  };
+  /** the deck's Title and body for a slide after slide `at`, its placeholders looking as the deck's texts do */
+  const titleAndBodyHtml = async (at: number): Promise<string> => {
+    const d = designNow(at);
+    return titleAndBody(text.toString(), d, await askLooks(d));
   };
   /** the layouts drawn small (LayoutPicker) */
   const layoutCards = (): LayoutCard[] => {
@@ -3127,9 +3141,10 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         pick={id => { if (apply) void applyLayout(at, id); else void layoutHtml(id).then(html => { if (html) insertSlide(at, html); }); }}
         remove={id => { const l = savedLayouts(text.toString()).find(x => x.id === id); if (l?.saved) applyOps([{ t: 'remove', paths: [l.saved] }], true); }}
         extras={apply ? [{ label: 'Save this slide as a layout…', action: () => { void saveAsLayout(at); } }] : [
+          // (Ctrl+M after a title slide makes Title and body, not one like it)
           ...slideDesigns(text.toString(), at).map(i => i === at
-            ? { label: `Like this slide${titled(i)}`, shortcut: 'Ctrl+M', action: () => newSlide(at) }
-            : { label: `Like slide ${i + 1}${titled(i)}`, action: () => newSlide(at, false, i) }),
+            ? { label: `Like this slide${titled(i)}`, ...(isTitleSlide(text.toString(), size, at) ? {} : { shortcut: 'Ctrl+M' }), action: () => slideLike(at, at) }
+            : { label: `Like slide ${i + 1}${titled(i)}`, action: () => slideLike(at, i) }),
           { label: 'Duplicate this slide', action: () => duplicateSlide(at) },
         ]} />
     );
@@ -3297,7 +3312,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
     show: k => { setCurrent(k); toCanvas({ ol: 'scrollTo', slide: k, smooth: false }); },
     toList: toRail, notify, deck: host.docId ?? host.path, dir, docId: host.docId,
     upload: (f, sub) => uploadFile(f, sub), skipped: i => !!slidesRef.current[i]?.skipped,
-    closeGrid: () => setSorter(false),
+    closeGrid: () => setSorter(false), newSlide: i => newSlide(i),
   });
   // the slide sorter: the list a grid, and its keys (slidesorter.tsx)
   useEffect(() => {
@@ -4553,7 +4568,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
               <div class="dl-rail-grip" role="separator" aria-orientation="vertical" aria-label="Slide rail width" title="Drag to make the slides wider or narrower (double-click: back to the usual width)"
                 data-dl-railgrip onPointerDown={onRailGrip} onDblClick={() => setRail(RAIL_W)} />
               <div class="dl-rail-actions">
-                <button class="dl-btn" title="New slide after this one (Ctrl+M)" data-dl-newslide disabled={locked} onClick={() => newSlide(current)}>+ Slide</button>
+                <button class="dl-btn" title="New slide after this one, like it — after a title slide, Title and body (Ctrl+M)" data-dl-newslide disabled={locked} onClick={() => newSlide(current)}>+ Slide</button>
                 <button class="dl-btn" title="New slide in a layout — title slide, title and body, two columns … made of this deck’s design, or one of its own" aria-label="New slide in a layout" data-dl-newslide-layouts disabled={locked}
                   onClick={e => { const r = e.currentTarget.getBoundingClientRect(); pickAt(r.left, r.top, 'New slide', close => layoutPicker(current, close)); }}>▾</button>
               </div>

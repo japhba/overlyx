@@ -35,6 +35,8 @@ export interface SlideListDeps {
   skipped(i: number): boolean;
   /** the slide sorter closes (the slide shown: on the canvas) */
   closeGrid?(): void;
+  /** + Slide after slide `i` (Enter in the list, as PowerPoint's, Keynote's and Google Slides') */
+  newSlide(i: number): void;
 }
 
 export interface SlideKey { key: string; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean }
@@ -230,8 +232,9 @@ export function useSlideList(current: number, n: number, deps: SlideListDeps) {
       if (k.shift) return false;
       if (k.key === 'Delete' || k.key === 'Backspace') { if (!ro) remove(i); return true; }
       if (k.key === 'Escape' && selRef.current.length > 1) { anchor.current = i; setSel([i]); return true; }
-      // (the slide sorter: Enter opens the slide shown, Esc goes back to it)
+      // (the slide sorter: Enter opens the slide shown, Esc goes back to it; the list: Enter is a new slide after it)
       if (grid.current && (k.key === 'Enter' || k.key === 'Escape')) { open(); return true; }
+      if (k.key === 'Enter') { if (!ro) d.current.newSlide(i); return true; }
       return false;
     }
     if (k.shift) return false;

@@ -6,13 +6,14 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { deckMargins, deckDesign, builtInLayouts, savedLayouts, layoutFromSlide, saveLayoutOp, applyLayoutOp, placeholderObject, layoutThumb, deckColors } from '../packages/client/src/deliverable/decklayouts.ts';
+import { deckMargins, deckDesign, builtInLayouts, savedLayouts, isTitleSlide, titleAndBody, layoutFromSlide, saveLayoutOp, applyLayoutOp, placeholderObject, layoutThumb, deckColors } from '../packages/client/src/deliverable/decklayouts.ts';
 import { newSlideHtml, nextPageHtml } from '../packages/client/src/deliverable/sourceops.ts';
 import { chooseDock, chooseBars } from '../packages/client/src/deliverable/deckdock.ts';
 import { fitScale } from '../packages/client/src/deliverable/viewport.ts';
 import { nearestDock, palPlace } from '../packages/client/src/deliverable/drawpalette.tsx';
 import { applyOp, parseSource } from '../packages/core/src/html/source.ts';
 import { slideElements } from '../packages/core/src/html/deliverable.ts';
+import { scientificDeck, SCIENTIFIC_TEMPLATES } from '../packages/core/src/html/scientific.ts';
 
 const DECK = readFileSync(join(import.meta.dirname, 'fixtures/editable-deck.html'), 'utf8');
 const SIZE = { w: 1280, h: 720 };
@@ -107,6 +108,49 @@ describe('the layouts made of the deck', () => {
     // a content slide after them is what the layouts are made of
     const three = deck([cover, slide(`<h2 style="${at(72, 48, 1136)}">One</h2>\n  <p style="${at(72, 135, 1136)}">Text</p>`)].join('\n'));
     expect(deckDesign(three, SIZE, 1).title?.box).toMatchObject({ x: 72, y: 48 });
+  });
+  it('+ Slide after a title slide: the deck\'s Title and body (its own saved layout of that name first); elsewhere a slide like it', () => {
+    expect(isTitleSlide(DECK, SIZE, 0)).toBe(true);
+    expect(isTitleSlide(DECK, SIZE, 1)).toBe(false);
+    // (a blank deck's slide has no title: no title slide, + Slide makes a blank one as before)
+    expect(isTitleSlide(deck(slide('')), SIZE, 0)).toBe(false);
+    // the designs' covers (their title an h1 a quarter down, no placeholders; their content slides' in a bar at the top)
+    for (const t of SCIENTIFIC_TEMPLATES.filter(x => x.kind === 'deck')) {
+      const text = scientificDeck('A talk', t.id), size = { w: t.width, h: t.height };
+      const n = slideElements(parseSource(text).doc).length;
+      expect([...Array(n).keys()].map(i => isTitleSlide(text, size, i)), t.id).toEqual([...Array(n).keys()].map(i => i === 0));
+    }
+    // Metropolis: its title bar and slide number (on every slide) — not slide 2's own progress bar (as long as its place) or the rule above its caption
+    const metro = scientificDeck('A talk', 'research');
+    const tb = titleAndBody(metro, deckDesign(metro, SIZE, 0));
+    expect(tb).toContain('data-ol-master="title-bar"');
+    expect(tb).toContain('data-ol-field="slide-number"');
+    expect(tb).not.toMatch(/top: 84px; width: 512px/);
+    expect(tb).not.toMatch(/top: 560px/);
+    const h = titleAndBody(DECK, deckDesign(DECK, SIZE, 0));
+    expect(h).toContain('<h2 data-ol-ph="title" style="position: absolute; left: 96px; top: 72px;');
+    expect(h).toMatch(/<ul data-ol-ph="body"/);
+    // the cover's decoration (its bar) is no content slide's
+    expect(h).not.toContain('class="bar"');
+    const own = DECK.replace('</body>', '<template data-ol-layout="Title and Content">\n<section class="slide"><h2 data-ol-ph="title" style="position: absolute; left: 10px; top: 10px; width: 500px"></h2></section>\n</template>\n</body>');
+    expect(titleAndBody(own, deckDesign(own, SIZE, 0))).toContain('left: 10px; top: 10px');
+  });
+  it('the layouts picked on a title or section slide: the content slides\' decoration, not the title slide\'s; a deck of title slides alone: only what is on every slide', () => {
+    const section = slide(`<div class="band" style="${at(0, 0, 1280, 'height: 720px; background: #123')}"></div>\n  <h1 style="${at(96, 300, 1088)}">Part two</h1>`);
+    const content = slide(`<img class="logo" src="logo.png" style="${at(1150, 20, 100)}">\n  <h2 style="${at(96, 72, 1088)}">The idea</h2>\n  <ul style="${at(96, 190, 1088)}"><li>One</li></ul>`);
+    const more = slide(`<img class="logo" src="logo.png" style="${at(1150, 20, 100)}">\n  <h2 style="${at(96, 72, 1088)}">More</h2>\n  <ul style="${at(96, 190, 600)}"><li>Two</li></ul>\n  <p style="${at(760, 190, 400)}">Aside</p>`);
+    const text = deck([section, content, section.replace('Part two', 'Part three'), more].join('\n'));
+    for (const at of [0, 2]) {
+      const body = builtInLayouts(deckDesign(text, SIZE, at)).find(l => l.id === 'body')!.html;
+      expect(body).toContain('class="logo"');
+      expect(body).not.toContain('class="band"');
+    }
+    const covers = deck([
+      slide(`<div class="ornament" style="${at(0, 600, 1280, 'height: 120px')}"></div>\n  <div data-ol-master="m1" style="${at(1100, 680, 160)}">Lab</div>\n  <h1 data-ol-ph="title" style="${at(77, 249, 1126)}">A talk</h1>\n  <p data-ol-ph="subtitle" style="${at(77, 342, 1126)}">Here</p>`),
+    ].join('\n'));
+    const lone = titleAndBody(covers, deckDesign(covers, SIZE, 0));
+    expect(lone).toContain('data-ol-master="m1"');
+    expect(lone).not.toContain('class="ornament"');
   });
   it('a deck without lists: the list placeholder looks like its text (measured where the canvas shows it)', () => {
     const text = deck([

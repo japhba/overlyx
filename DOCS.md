@@ -1999,6 +1999,12 @@ blend.
     suggesting); *Unlink*, *Remove from the other slides*, *Delete from every slide*. The first such
     change says so once; editing an unlinked object that has twins on other slides says how to link
     them (`twinsOf`). New slides and layouts carry the master's objects and the slide number along.
+    *+ Slide* (the button, Ctrl+M, Enter in the slide list, *New slide* in the menus, a swipe on past the
+    last slide) makes a slide like the one shown — after a title slide (a cover or a section's: its
+    title well down the slide, `decklayouts.ts isTitleSlide`) the deck's *Title and body* instead (its
+    own saved layout of that name, else the one made of its design: `titleAndBody`), as PowerPoint and
+    Google Slides do; until 5 Dec 2026 it made a second title slide. The built-in layouts take a content
+    slide's decoration — of two or more, only what recurs on them.
     *Make N similar texts look like this* (Keynote's Update style: the same element, class and
     placeholder role elsewhere take its font, size, weight, colour, spacing, alignment — not its
     place). **Slide numbers**: *Insert ▸ Slide numbers* puts `<span data-ol-field="slide-number">`

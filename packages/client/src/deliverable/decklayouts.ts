@@ -144,19 +144,45 @@ export function deckMargins(text: string, size: Size, slide = -1): { sides: Marg
   return marginsOf(slides, bodyEl, size, slide);
 }
 
+/** a slide's title: its placeholder for one, else its first heading that is no decoration */
+const titleOf = (s: SlideInfo): Obj | undefined => s.objs.find(o => o.ph === 'title') ?? s.objs.find(o => o.heading && !o.decor);
+
 /**
- * A title slide — a subtitle under the title, or the title well down the slide (a section's too) — is
- * no content slide: what a content slide is like (where its title is, how far its text is from the top)
- * is not read from one. (Title and body after a lone title slide put the title across the middle of the
- * slide and the list under it; so it did after a second title slide, the one + Slide makes after the
- * cover — and every slide made after that one.)
+ * A title slide — a subtitle placeholder under its title, or its title well down the slide: below 30 % of
+ * its height, or 15 % of it lower than the highest title of the deck (the designs' covers have theirs at
+ * a quarter of the height, their content slides in a bar at the top) — a section's too — is no content
+ * slide: what a content slide is like (where its title is, how far its text is from the top) is not read
+ * from one, and + Slide after one makes the deck's Title and body. (Title and body after a lone title
+ * slide put the title across the middle of the slide and the list under it; so it did after a second
+ * title slide, the one + Slide made after the cover — and every slide made after that one.)
  */
-function isCover(s: SlideInfo, size: Size): boolean {
-  const title = s.objs.find(o => o.ph === 'title') ?? s.objs.find(o => o.heading && !o.decor);
-  return s.objs.some(o => o.ph === 'subtitle') || (title?.y !== undefined && title.y > 0.3 * size.h);
+function isCover(s: SlideInfo, slides: SlideInfo[], size: Size): boolean {
+  if (s.objs.some(o => o.ph === 'subtitle')) return true;
+  const y = titleOf(s)?.y;
+  if (y === undefined) return false;
+  const tops = slides.map(x => titleOf(x)?.y).filter((v): v is number => v !== undefined);
+  return y > 0.3 * size.h || y > Math.min(...tops) + 0.15 * size.h;
 }
 /** the slides that say what a content slide is like: the deck's after its first that are no title slides (a lone slide: itself, unless it is one) */
-const contentOf = (slides: SlideInfo[], size: Size): SlideInfo[] => (slides.length > 1 ? slides.slice(1) : slides).filter(s => !isCover(s, size));
+const contentOf = (slides: SlideInfo[], size: Size): SlideInfo[] => (slides.length > 1 ? slides.slice(1) : slides).filter(s => !isCover(s, slides, size));
+
+/** slide `i` is a title slide (a cover, a section's: isCover) — + Slide after it makes the deck's Title and body (titleAndBody) */
+export function isTitleSlide(text: string, size: Size, i: number): boolean {
+  const { slides } = readSlides(text, size), s = slides[i];
+  return !!s && isCover(s, slides, size);
+}
+
+/**
+ * The deck's Title and body, what + Slide makes after a title slide (PowerPoint's and Google Slides'
+ * rule; anywhere else it makes a slide like the one shown, sourceops newSlideHtml): the deck's own
+ * layout of that name when it saved one, else the built-in one made of its design — its content
+ * slides' title place and look, their list; a deck of title slides alone gets its title at the
+ * frame's top, a list under it, and of the cover's decoration only what is on every slide.
+ */
+export function titleAndBody(text: string, d: DeckDesign, looks: DesignLooks = {}): string {
+  const own = savedLayouts(text).find(l => /^title and (body|content)$/i.test(l.name.trim()));
+  return own?.html ?? builtInLayouts(d, looks).find(l => l.id === 'body')!.html;
+}
 
 function marginsOf(slides: SlideInfo[], bodyEl: HElement | null, size: Size, slide: number): { sides: MarginSides; from: 'slide' | 'template' | 'deck' | 'default' } {
   const own = slides[slide] ? layoutMarginSides(attr(slides[slide].el, LAYOUT_MARGINS_ATTR), size.w, size.h) : null;
@@ -171,7 +197,7 @@ function marginsOf(slides: SlideInfo[], bodyEl: HElement | null, size: Size, sli
     L.push(Math.min(...os.map(o => o.x!)));
     R.push(W - Math.max(...os.map(o => o.x! + o.w!)));
     // (a title slide's words sit in its middle: its sides say where the deck's text is, not its head and foot)
-    if (isCover(s, size)) continue;
+    if (isCover(s, slides, size)) continue;
     T.push(Math.min(...os.map(o => o.y!)));
     const tall = os.filter(o => o.h !== undefined);
     if (tall.length) B.push(H - Math.max(...tall.map(o => o.y! + o.h!)));
@@ -225,8 +251,11 @@ export function deckDesign(text: string, size: Size, current = 1): DeckDesign {
   const cover = slides[0];
   const coverTitle = cover ? cover.objs.find(o => o.ph === 'title') ?? cover.objs.find(o => o.heading && !o.decor) : undefined;
   const coverSub = cover ? cover.objs.find(o => o.ph === 'subtitle') ?? below(cover, coverTitle) : undefined;
-  const rep = slides[current] && current > 0 ? slides[current] : slides[1] ?? slides[0];
-  const decor = (s: SlideInfo | undefined) => s ? s.objs.filter(o => o.decor && !o.ph).map(o => o.src) : [];
+  // (a content slide's element and decoration: the one shown, the deck's first content slide when that is a title slide —
+  // the layouts picked on the cover or a section slide got its decoration; with none, the master's objects of the one after the cover)
+  const shown = current > 0 && slides[current] && !isCover(slides[current], slides, size) ? slides[current] : undefined;
+  const rep = shown ?? contentSlides[0] ?? slides[1] ?? slides[0];
+  const decor = (s: SlideInfo | undefined, all = true, recurring = false) => s ? s.objs.filter(o => o.decor && !o.ph && (all || o.master) && (!recurring || o.master || o.repeated)).map(o => o.src) : [];
   const tops = texts.map(o => o.y).filter((y): y is number => y !== undefined && (!title?.y || y > title.y));
   const xs = texts.map(o => o.x).filter((x): x is number => x !== undefined);
   return {
@@ -234,7 +263,8 @@ export function deckDesign(text: string, size: Size, current = 1): DeckDesign {
     title: refOf(title), body: refOf(body), coverTitle: refOf(coverTitle), coverSub: refOf(coverSub),
     bodyTop: median(tops), bodyX: commonest(xs) ?? median(xs),
     contentOpen: rep ? openTag(rep.el) : '<section class="slide">', coverOpen: cover ? openTag(cover.el) : '<section class="slide">',
-    contentDecor: decor(rep), coverDecor: decor(cover),
+    // (with two content slides or more, what recurs on them is the design: a progress bar as long as that slide's place, a rule above its caption are that slide's own)
+    contentDecor: decor(rep, !!rep && (rep === shown || contentSlides.includes(rep)), contentSlides.length > 1), coverDecor: decor(cover),
   };
 }
 

@@ -713,7 +713,7 @@ export function deckToolbar(c: DeckCtx): { tools: ToolButton[][]; context: ToolB
     ]);
     // (a poster is one page: a "slide" added to it was invisible — no rail — and a blank page of the PDF)
     if (deck && !theme) context.push([
-      { id: 'dk-newslide', title: 'New slide after this one, like it (Ctrl+M)', icon: '+ Slide', action: c.newSlide },
+      { id: 'dk-newslide', title: 'New slide after this one, like it — after a title slide, Title and body (Ctrl+M)', icon: '+ Slide', action: c.newSlide },
       // (PowerPoint's New Slide ▾, Google's + ▾: the layouts a new slide can take)
       { id: 'dk-layouts', title: 'New slide in a layout — title slide, title and body, two columns … made of this deck’s design, or one of its own', icon: '', html: '<span class="dk-sr">New slide in a layout</span>',
         palette: { title: 'New slide', render: (close: () => void) => c.layoutPicker(close) } },
