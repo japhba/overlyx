@@ -88,7 +88,7 @@ export async function fetchPdfForEntry(projectDir: string, bibtex: string, hit?:
       fits?.(buf.length);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       const tmp = abs + '.overlyx-tmp';
-      fs.writeFileSync(tmp, buf);
+      try { fs.writeFileSync(tmp, buf); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }   // (a full disk: no copy left behind)
       try { fs.linkSync(tmp, abs); } // fails if the file appeared meanwhile — additive, never replace
       catch { fs.rmSync(tmp, { force: true }); return { file: rel, existed: true }; }
       fs.rmSync(tmp, { force: true });

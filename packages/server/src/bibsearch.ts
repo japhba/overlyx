@@ -19,6 +19,7 @@ import { parseBibtex, cleanTex, type BibEntry } from '@overlyx/core';
 import { config } from './config.ts';
 import { identify, resolveLink } from './citelinks.ts';
 import { networkFetch } from './netguard.ts';
+import { writeFileAtomic } from './projectfiles.ts';
 
 export interface Hit {
   /** stable id for the client (doi, dblp key or openalex id) */
@@ -407,9 +408,7 @@ export function addToCitedBib(projectDir: string, bibtex: string, opts: { file?:
   if (!abs.startsWith(projectDir + path.sep) && abs !== projectDir) throw new Error('bad file name');
   const prev = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
   const sep = prev && !prev.endsWith('\n') ? '\n\n' : prev ? '\n' : '';
-  const tmp = abs + '.overlyx-tmp';
-  fs.writeFileSync(tmp, prev + sep + text, 'utf8');
-  fs.renameSync(tmp, abs);
+  writeFileAtomic(abs, prev + sep + text);
   opts.commit?.(rel);
   const entry = parseBibtex(text)[0];
   return { key, file: rel, bib, existed: false, ...(elsewhere ? { copiedFrom: elsewhere.file } : {}), bibtex: text, entry: item(entry) };

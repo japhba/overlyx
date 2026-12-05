@@ -16,7 +16,7 @@ import { parseArticle, writeArticle, writeArticlePreserving, type ArticlePreserv
 import { texToMathML } from './mathml.ts';
 import { isHtmlPath } from '@overlyx/core/html/deliverable.ts';
 import { config } from './config.ts';
-import { projectDir, findMaster, resolveProjectPath } from './projectfiles.ts';
+import { projectDir, findMaster, resolveProjectPath, writeFileAtomic } from './projectfiles.ts';
 
 /** A file read relative to a document, refusing to leave the project. */
 export function readerFor(project: string, absDocPath: string): (name: string) => string | undefined {
@@ -177,8 +177,7 @@ export async function importLyxFile(project: string, relPath: string, toPdf: (sr
     resolveInclude: (fn) => { try { const p = path.resolve(dir, fn); if (!p.startsWith(proj + path.sep) || !fs.existsSync(p)) return undefined; return parseLyx(readLyxText(p)); } catch { return undefined; } },
   });
   const out = abs.replace(/\.lyx$/i, '.tex');
-  fs.writeFileSync(out + '.overlyx-tmp', r.tex, 'utf8');
-  fs.renameSync(out + '.overlyx-tmp', out);
+  writeFileAtomic(out, r.tex);
   result.created.push(path.relative(proj, out));
   result.warnings.push(...r.warnings.map(w => `${path.basename(relPath)}: ${w}`));
   for (const g of r.graphics) {

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_SETTINGS_FILE, projectSettingsOf, projectSettingsJson, type ProjectSettings } from '@overlyx/core/projectsettings.ts';
-import { resolveProjectPath } from './projects.ts';
+import { resolveProjectPath, writeFileAtomic } from './projects.ts';
 
 /** the file's size limit (a few text styles take a few kB) */
 const MAX_BYTES = 64 * 1024;
@@ -35,9 +35,7 @@ export function writeProjectSettings(project: string, settings: unknown): Projec
     try { fs.rmdirSync(path.dirname(abs)); } catch { /* not empty, or not there */ }
   } else {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = abs + '.overlyx-tmp';
-    fs.writeFileSync(tmp, text, 'utf8');
-    fs.renameSync(tmp, abs);
+    writeFileAtomic(abs, text);
   }
   for (const l of projectSettingsListeners) { try { l(project); } catch (e) { console.error('project settings listener failed', e); } }
   return kept;

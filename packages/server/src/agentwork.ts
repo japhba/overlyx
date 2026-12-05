@@ -30,7 +30,7 @@ import { changeStats, lyxAuthorId, type Change } from '@overlyx/core';
 import { config } from './config.ts';
 import { db } from './db.ts';
 import { manager, docFiles, readTextFile, type OpenDoc } from './docs.ts';
-import { projectDir, resolveProjectPath, isDocumentFile, findMaster } from './projects.ts';
+import { projectDir, resolveProjectPath, isDocumentFile, findMaster, writeFileAtomic } from './projects.ts';
 import { isArticleHtml } from '@overlyx/core/html/article.ts';
 import { lastBuild, buildIncluding, buildErrors, requestBuild } from './export.ts';
 import { touchProject } from './git.ts';
@@ -104,9 +104,7 @@ function readManifest(tid: string): Manifest | null {
 
 function writeAtomic(file: string, data: string | Buffer, mode?: number): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + '.overlyx-tmp';
-  fs.writeFileSync(tmp, data, mode !== undefined ? { mode } : undefined);
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, data, { mode });
 }
 
 /**

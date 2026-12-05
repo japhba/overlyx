@@ -23,7 +23,7 @@ import { checkTexHealth, repairTex, type HealthIssue, type PreserveCache } from 
 import { db, DOC_TABLES } from './db.ts';
 import { buildDirPath } from './namespaces.ts';
 import { config } from './config.ts';
-import { listProjects, resolveProjectPath, projectDir, type ProjectFile } from './projects.ts';
+import { listProjects, resolveProjectPath, projectDir, writeFileAtomic, type ProjectFile } from './projects.ts';
 import { applyLyxDocument } from './ydiff.ts';
 import { readTextFile, looksLikeDocument, parseDocumentText } from './texdoc.ts';
 import { sha1, metaOf, lyxDocumentOf, renderDoc, renderModel, parseFor, mergeFileText, loadOverStored, type DocState, type DocMeta, type Rendered, type SourceSpan } from './docwork.ts';
@@ -562,16 +562,7 @@ export class OpenDoc implements DocState, EditableDoc {
   /** Write `text` to the file (atomically) as what it holds now; the git layer is told who edited. */
   private writeText(text: string): void {
     const hash = sha1(text);
-    const tmp = this.absPath + '.overlyx-tmp';
-    try {
-      const fd = fs.openSync(tmp, 'w');
-      try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-      fs.renameSync(tmp, this.absPath);
-    } catch (e) {
-      // a write that failed half-way (a full disk) leaves no copy of the document behind
-      try { fs.rmSync(tmp, { force: true }); } catch { /* the write's error is the one that matters */ }
-      throw e;
-    }
+    writeFileAtomic(this.absPath, text, { fsync: true });
     if (process.env.OVERLYX_DEBUG_WATCH) console.log(`[docs] wrote ${this.id} hash=${hash.slice(0, 8)} len=${text.length}`);
     this.fileHash = hash;
     this.fileText = text;

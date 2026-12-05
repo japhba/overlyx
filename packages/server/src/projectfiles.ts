@@ -167,9 +167,33 @@ export function projectDir(project: string): string {
   return resolveProjectPath(project, '.');
 }
 
+/** what a file is written to before it is renamed into place (left out of file lists, git, the sync) */
+const TMP_SUFFIX = '.overlyx-tmp';
+
 /** LyX backup / temp files that should never be treated as documents. */
 export function isBackupFile(name: string): boolean {
-  return name.endsWith('~') || name.startsWith('#') || name.endsWith('.emergency') || name.endsWith('.overlyx-tmp');
+  return name.endsWith('~') || name.startsWith('#') || name.endsWith('.emergency') || name.endsWith(TMP_SUFFIX);
+}
+
+/**
+ * Write `file` atomically: to `<file>.overlyx-tmp`, then renamed over it, so a reader sees the old
+ * content or the new, never half of it. A write that fails (a full disk) removes its temporary copy
+ * and throws. `fsync`: on disk before the rename (a document's text); `mode`: of a new file.
+ */
+export function writeFileAtomic(file: string, data: string | Uint8Array, opts: { fsync?: boolean; mode?: number } = {}): void {
+  const tmp = file + TMP_SUFFIX;
+  try {
+    const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+    const fd = fs.openSync(tmp, 'w', opts.mode);
+    try {
+      for (let at = 0; at < bytes.length;) at += fs.writeSync(fd, bytes, at, bytes.length - at);
+      if (opts.fsync) fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* the write's error is the one that matters */ }
+    throw e;
+  }
 }
 
 /**

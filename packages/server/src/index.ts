@@ -32,7 +32,7 @@ import { starterFor, pageSize, isHtmlPath, DELIVERABLE_KINDS, type DeliverableKi
 import { newArticleText } from '@overlyx/core/html/articletheme.ts';
 import { refreshScientificStarters } from './starterupdates.ts';
 import { nameVersion, replacePassage, projectHistory, gitChanges, gitFileAt, restoreDeletedFile, HistoryError } from './history.ts';
-import { listProjects, resolveProjectPath, assertWritableRelPath, projectDir, createProject, newDocumentText, newMarkdownText, fileKind, isBackupFile, isDocumentFile } from './projects.ts';
+import { listProjects, resolveProjectPath, assertWritableRelPath, projectDir, createProject, newDocumentText, newMarkdownText, fileKind, isBackupFile, isDocumentFile, writeFileAtomic } from './projects.ts';
 import { isMarkdownPath } from '@overlyx/core/md/index.ts';
 import { markdownStyle, setMarkdownStyle } from './mdstyle.ts';
 import { googleFontRoutes } from './googlefonts.ts';
@@ -1244,9 +1244,7 @@ api.put('/projects/:project/text/*', needPaths('edit', wildPath), (req, res) => 
       }
     }
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = abs + '.overlyx-tmp';
-    fs.writeFileSync(tmp, text, 'utf8');
-    fs.renameSync(tmp, abs);
+    writeFileAtomic(abs, text);
     const st = fs.statSync(abs);
     touchProject(req.params.project, req.user!.id);
     logText(req, rel, `saved (${MB(st.size)})`);

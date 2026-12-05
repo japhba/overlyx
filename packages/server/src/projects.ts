@@ -6,7 +6,7 @@ import { config } from './config.ts';
 import { db } from './db.ts';
 import { type ProjectFile, texInfo, collect, resolveProjectPath, projectDir, isBackupFile, isArticleFile } from './projectfiles.ts';
 
-export { type ProjectFile, fileKind, resolveProjectPath, projectDir, isBackupFile, findMaster } from './projectfiles.ts';
+export { type ProjectFile, fileKind, resolveProjectPath, projectDir, isBackupFile, findMaster, writeFileAtomic } from './projectfiles.ts';
 
 /** `name`: the project's key, `<owner>/<name>` (core projectKey.ts) */
 export interface Project { name: string; path: string; files: ProjectFile[] }

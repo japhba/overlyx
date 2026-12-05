@@ -61,7 +61,7 @@ import { agentComments, resolveThreadText } from '@overlyx/core/voicecomment.ts'
 import { newArticleText } from '@overlyx/core/html/articletheme.ts';
 import { createDeliverable } from './deliverables.ts';
 import { renderPages, type DeliverableReport } from './render.ts';
-import { listProjects, projectDir, resolveProjectPath, assertWritableRelPath, isDocumentFile, newDocumentText, newMarkdownText, findMaster } from './projects.ts';
+import { listProjects, projectDir, resolveProjectPath, assertWritableRelPath, isDocumentFile, newDocumentText, newMarkdownText, findMaster, writeFileAtomic } from './projects.ts';
 import { isMarkdownPath } from '@overlyx/core/md/index.ts';
 import { parseDocumentText, parseFragmentText, withDocumentSettings, NO_INDENT_SETTINGS } from './texdoc.ts';
 import { readProjectSettings } from './projectsettings.ts';
@@ -533,9 +533,7 @@ function writeFile(project: string, userId: number, rel: string, text: string) {
   }
   assertRoom(project, Buffer.byteLength(text), bytesAt(abs), rel);
   fs.mkdirSync(nodePath.dirname(abs), { recursive: true });
-  const tmp = abs + '.overlyx-tmp';
-  fs.writeFileSync(tmp, text, 'utf8');
-  fs.renameSync(tmp, abs);
+  writeFileAtomic(abs, text);
   touchProject(project, userId);
   return { ok: true, size: Buffer.byteLength(text) };
 }
