@@ -231,7 +231,10 @@ export function ShareDialog({ project, user, doc, view, onClose, onChanged }: { 
           <b>Anyone with the link</b>
           <small data-share-quick-state>{quick
             ? <>On{quick.joined ? ` · ${quick.joined} ${quick.joined === 1 ? 'person' : 'people'} came in through it` : ''} · made {madeAt(quick.createdAt)}</>
-            : 'Off — Copy link turns it on'}</small>
+            // (a link keeps its role: the other role's link stays on — "Off" alone read as if switching the role had turned it off)
+            : quickOf(quickRole === 'edit' ? 'view' : 'edit')
+              ? `No ${quickRole === 'edit' ? 'editing' : 'viewing'} link yet — Copy link makes one; the ${quickRole === 'edit' ? 'viewing' : 'editing'} link stays on`
+              : 'Off — Copy link turns it on'}</small>
         </span>
         <select value={quickRole} disabled={busy} aria-label="What the link lets people do" data-share-quick-role onChange={e => setQuickPick((e.target as HTMLSelectElement).value as 'view' | 'edit')}>
           <option value="view">Can view</option><option value="edit">Can edit</option>
