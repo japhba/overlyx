@@ -21,6 +21,8 @@ export interface CommentInfo {
   text: string;
   /** number of replies (header paragraphs after the first) */
   replies: number;
+  /** what it is about: the end of the text before it in its paragraph (a formula as its TeX), "…" in front when cut */
+  about: string;
 }
 
 /** "Jan Bauer" → "JB", "kirsten" → "K": the avatar letters of a comment's author */
@@ -55,10 +57,19 @@ export function collectComments(view: EditorView): CommentInfo[] {
       if (parseHeader(paras[i].trim())) { replies++; continue; }
       if (!replies && paras[i].trim()) text += (text ? ' ' : '') + paras[i].trim();
     }
-    out.push({ view, pos, author: h?.author ?? '', time: h?.time ?? '', resolved: !!h?.resolved, text, replies });
+    out.push({ view, pos, author: h?.author ?? '', time: h?.time ?? '', resolved: !!h?.resolved, text, replies, about: commentedText(view.state.doc, pos) });
     return false;   // threads do not nest
   });
   return out;
+}
+
+/** the words a thread at `pos` comments on, as the Comments panel quotes them: the last few before it in its paragraph */
+export function commentedText(doc: PMNode, pos: number, max = 48): string {
+  const $p = doc.resolve(pos);
+  const leaf = (n: PMNode) => (n.type.name === 'math_inline' ? String(n.attrs.latex ?? '') : '');
+  let t = $p.parent.textBetween(Math.max(0, $p.parentOffset - max * 2), $p.parentOffset, ' ', leaf).replace(/\s+/g, ' ').trim();
+  if (t.length > max) t = '…' + t.slice(-max).replace(/^\S*\s/, '');
+  return t;
 }
 
 /** put the cursor into the thread (its card opens) and show it (the card flashes) */

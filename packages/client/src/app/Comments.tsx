@@ -30,6 +30,7 @@ export function Comments({ views, tick }: { views: EditorView[]; /** bumps when 
         {many && <span class="doc">{viewDocId(it.view).split('/').pop()}</span>}
         {it.replies > 0 && <span class="replies">{it.replies} {it.replies === 1 ? 'reply' : 'replies'}</span>}
       </div>
+      {it.about && <div class="about" title="What the comment is on">{it.about}</div>}
       <div class="excerpt">{it.text || <i>(empty)</i>}</div>
       <div class="actions">
         <button type="button" class="small-btn" data-action={it.resolved ? 'reopen' : 'resolve'} onClick={e => { e.stopPropagation(); setCommentResolved(it.view, it.pos, !it.resolved); }}>{it.resolved ? 'Reopen' : 'Resolve'}</button>

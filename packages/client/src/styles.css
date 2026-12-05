@@ -818,6 +818,7 @@ html[data-theme="dark"][data-dark-pages] .lyx-inset-note-note > .inset-box > .in
 .comments-panel .who { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-family: var(--ui-font); font-size: 11px; color: var(--chip-fg); }
 .comments-panel .who .author { font-weight: 600; }
 .comments-panel .who .time, .comments-panel .who .doc, .comments-panel .who .replies { color: var(--ui-muted); }
+.comments-panel .about { margin-top: 3px; padding-left: 6px; border-left: 2px solid var(--comment-border); color: var(--ui-muted); font-size: 0.9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .comments-panel .excerpt { margin-top: 3px; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .comments-panel .actions { margin-top: 4px; display: flex; gap: 4px; }
 
