@@ -454,7 +454,9 @@ blend.
   any more: the next start writes the rest.
 * **Sharing** (Google-Docs model): a project is private to its owner until it is shared. The owner
   invites people by username or e-mail address as *viewers* or *editors* (an e-mail that has not
-  signed in yet is kept as an invitation and bound to the account on its first Google sign-in), or
+  signed in yet is kept as an invitation and bound to the account on its first Google sign-in —
+  OverLyX sends no e-mail, so after *Add* the dialog says so and hands over the project's address to
+  send them, `data-share-added`), or
   makes share links (`#/<owner>/<project>/<path>?share=<token>`, table `share_links`): any number,
   each with the role picked in *New link…* for good — another role is another link, so a link
   handed out never gives more than it did — and each turned off on its own (✕; who came in
@@ -492,7 +494,13 @@ blend.
   that project's **activity log**, which its owner sees in the Share dialog together with who
   opened, built, pulled, pushed or changed the sharing (`GET /api/projects/:p/activity`). A
   directory without an owner in a namespace is adopted by that namespace's account, one put at the
-  top level by hand moves into the instance owner's namespace. *File ▸ Share project…*, the 👥
+  top level by hand moves into the instance owner's namespace. An address this account may not open —
+  the document's metadata answered 403, or the visit of the address's project 404 (neither the
+  account's nor public — or no such project: the server says both alike) — shows **No access** in the
+  editor's place (`app/NoAccess.tsx`): whose project it is (the owner's username is in the address),
+  the account signed in, what the owner does (add the username in Share), a request ready to copy and
+  send (OverLyX passes none on), *Use another account…*; coming back to the tab asks the project list
+  again and opens the address once it is shared. *File ▸ Share project…*, the 👥
   button in the file browser, or the start screen. Anyone with a Google account may sign in (they only see their own and shared projects);
   set `OVERLYX_SIGNUP=invited` to allow only e-mails that were invited to a project.
 * **Folder and file shares** (`server/src/foldershares.ts`, 12 Nov 2026): one folder — or one file — of

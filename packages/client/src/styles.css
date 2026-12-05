@@ -1967,6 +1967,10 @@ a.btn { display: inline-block; color: var(--ui-fg); text-decoration: none; line-
 .share-general { display: flex; gap: 6px; }
 .share-general select:first-child { flex: 1; }
 .share-link { display: flex; gap: 6px; }
+/* an address this account may not open (app/NoAccess.tsx), in the editor's place */
+.no-access p { max-width: 640px; line-height: 1.5; }
+.no-access-request { display: block; width: 100%; max-width: 640px; box-sizing: border-box; font: inherit; font-size: 12.5px; padding: 6px 8px; border: 1px solid var(--ui-border); border-radius: 4px; background: var(--surface); color: var(--ui-fg); resize: none; margin: 4px 0 12px; }
+.share-added { margin: 6px 0 2px; } .share-added .share-link { margin-top: 4px; }
 .share-link input { flex: 1; font-size: 12px; padding: 4px 6px; border: 1px solid var(--ui-border); border-radius: 3px; background: var(--surface2); }
 .share-link-file { margin-top: 4px; }
 .share-link-file select { max-width: 60%; font-size: 12px; }

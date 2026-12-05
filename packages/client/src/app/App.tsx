@@ -106,6 +106,7 @@ import { setPagesView, setPageBreaks, pageAtCursor, setPagesHost } from '../edit
 import { setInk, getInk, subscribeInk, isTabletClient } from '../editor/plugins/ink';
 import { BoardEditor } from './BoardEditor';
 import { useSignedOut, SignedOutBar } from './SignedOut';
+import { NoAccess } from './NoAccess';
 import { SIGNED_IN_EVENT } from '../editor/refusal';
 import { DeliverableEditor } from '../deliverable/DeliverableEditor';
 import { useEditorMenus, mergeEditorMenus } from './editormenus';
@@ -297,7 +298,11 @@ async function askVisit(project: string, path: string): Promise<Visit | null | u
     let v = await visit(null);
     if (v?.public && path) v = await visit(path);
     return v;
-  } catch (e) { return (e as { status?: number }).status ? null : undefined; }
+  } catch (e) {
+    // (404: not public and not this account's — or no such project; any other failure is no answer, asked again)
+    const status = (e as { status?: number }).status;
+    return status === 404 || status === 403 ? null : undefined;
+  }
 }
 
 /**
@@ -321,6 +326,21 @@ async function visitPublic(who: number | null = null): Promise<Visit | null> {
   const v = await asked;
   if (v?.public && v.role === 'view' && !path) location.replace(shareLanding(v) || location.hash);
   return v ?? null;
+}
+
+/** a tab's id without the prefix that says how it is shown (`raw:` the source, `text:` the text editor, `pdf:` a PDF) */
+const bareId = (id: string) => id.replace(/^(raw|text|pdf):/, '');
+
+/**
+ * The address names a project this account cannot open — neither its own nor shared with it nor public,
+ * or none such: the visit visitPublic asked was answered 404. (Known projects and encrypted ones are not asked.)
+ */
+async function addressRefused(who: number): Promise<boolean> {
+  const h = parseHash();
+  if (h.share || !h.id) return false;
+  const { project, path } = splitDocId(bareId(h.id));
+  if (!isProjectKey(project) || knownProjects.has(project) || isE2eProject(project)) return false;
+  return (await visits.get(`${who}\0${project}\0${path}`)) === null;
 }
 
 /**
@@ -811,7 +831,14 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   useEffect(() => {
     const check = () => {
       const { share: token, sharePath } = parseHash();
-      if (!token) { void visitPublic(user.id).then(v => { if (v?.public && v.role === 'view') setRefreshKey(k => k + 1); }); return; }
+      if (!token) {
+        void visitPublic(user.id).then(async v => {
+          if (v?.public && v.role === 'view') { setRefreshKey(k => k + 1); return; }
+          const id = parseHash().id;
+          if (id && await addressRefused(user.id)) setRefused(bareId(id));
+        });
+        return;
+      }
       api.acceptShare(token, sharePath).then(r => {
         notify(`You can now ${r.role === 'view' ? 'view' : 'edit'} ${r.folder ? `${r.folder} of ` : ''}“${r.title ?? projectShortName(r.project)}”`);
         setRefreshKey(k => k + 1);
@@ -877,6 +904,22 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   }, []);
   /** leave the document: back to the start screen */
   const closeDoc = useCallback(() => { location.hash = '#/'; }, []);
+  // the address this account may not open (NoAccess.tsx in the editor's place): a document's metadata answered 403, or
+  // the address's project is neither this account's nor public (the visit's 404) — by the id without its tab prefix
+  const [refused, setRefused] = useState<string | null>(null);
+  const refusedHere = !!docId && refused === bareId(docId);
+  useEffect(() => {
+    if (!refusedHere) return;
+    // shared meanwhile? asked when the person comes back to the tab — then the address opens as it is
+    const project = projectOfDoc(refused!);
+    const again = () => {
+      if (document.hidden) return;
+      void api.projects().then(r => { if (r.projects.some(p => p.name === project)) { setRefused(null); setReloadKey(k => k + 1); } }).catch(() => {});
+    };
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => { window.removeEventListener('focus', again); document.removeEventListener('visibilitychange', again); };
+  }, [refusedHere]);
   useEffect(() => {
     setHistoryOpener((doc, id) => { setHistoryFocus({ doc, id, n: Date.now() }); if (doc !== docId) openInTab(doc); });
     return () => setHistoryOpener(null);
@@ -1062,6 +1105,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     editorContext.changeAuthorId = undefined; editorContext.trackChanges = false;
     setViewing(false); viewingRef.current = false; metaApplied.current = false;
     let cancelled = false;
+    // the server had the document in this tab (it synced once): when it goes, it was deleted or moved meanwhile
+    let hadIt = false;
     let loadMeta: () => void = () => {};
     const scheduleOutline = debounce((view: EditorView) => { setOutline(buildOutline(view.state.doc, true, editorContext.meta?.secnumdepth ?? 3)); setChildIds(collectChildren(view)); }, 300);
     setSave({ state: 'connecting', pending: false, savedAt: 0, unavailable: false });
@@ -1071,7 +1116,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     const handle: EditorHandle = createEditor({
       docId, user, container: containerRef.current, marginMode, readOnly: true,
       onStatus: setStatus,
-      onSaveState: (st) => { if (!cancelled) setSave(st); },
+      onSaveState: (st) => { if (cancelled) return; if (st.state === 'saved' || st.state === 'saving') hadIt = true; setSave(st); },
       onSelectionChange: onSelection,
       initialCursor: () => { const p = pendingNav.current; if (p && p.docId === docId) { pendingNav.current = null; return p.cursor; } return null; },
       onDocChange: (view) => { setDocTick(t => t + 1); scheduleOutline(view); },
@@ -1087,7 +1132,9 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         // deleted in the explorer here: no alarm; elsewhere: say so. Either way the tab goes on to
         // another document of the folder (the start screen only when the project has none left)
         const mine = deletedHere.delete(docId);
-        if (!mine) notify(`${docId}: ${reason} — the document was closed (a copy is in the project's versions)`, 'error');
+        // (an address of a file that is not there — mistyped, or renamed or deleted before it was opened — is no closed document)
+        if (!mine) notify(hadIt ? `“${docPathOf(docId)}” was deleted or moved elsewhere, so it was closed — its last version is in the project’s history (History ▸ Whole project)`
+          : `There is no “${docPathOf(docId)}” in this project — it was renamed, moved or deleted, or the address is mistyped`, 'error');
         const key = projectOfDoc(docId);
         void api.projects().then(r => {
           if (cancelled || editorContext.docId !== docId) return;
@@ -1160,7 +1207,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         withMeta(m);
       }).catch((e: Error & { status?: number }) => {
         if (cancelled) return;
-        if (e.status === 403) { notify(e.message || 'You no longer have access to this project', 'error'); closeDoc(); return; }
+        // no access (or no such project — the server says both alike): said at the address, with what to do (NoAccess.tsx)
+        if (e.status === 403) { setRefused(bareId(docId)); return; }
         // signed out: the app says so once (SignedOut.tsx); signing in again loads it (SIGNED_IN_EVENT below)
         if (e.status === 401) { h.setEditable(false); return; }
         if (!navigator.onLine) { notify('Offline: document metadata (macros, bibliography) not available', 'error'); withMeta(null); return; }
@@ -2184,7 +2232,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         <div class={'editor-scroll' + (marginMode && isLyxDoc ? ' margin-mode' : '') + (inkMode && isLyxDoc ? ' ink-pan' : '')} ref={scrollRef} data-pane="doc" style={isLyxDoc ? paneStyle('doc') : undefined} onClick={e => { if (e.target === e.currentTarget && view) view.focus(); }}>
           {(isLyxDoc || isTextTab) && showRuler && <Ruler width={textWidth} onChange={setTextWidth} notes={isLyxDoc && marginMode ? { sash: notesPane.sash, scale: noteScale, onScale: setNoteScale, onFold: notesFold.fold } : undefined} />}
           {isLyxDoc && notesFold.folded && <NotesUnfoldTab onUnfold={notesFold.unfold} />}
-          {docId ? (isPdfTab ? <div class="pdf-tab"><PdfViewer key={docId} url={fileUrl(projectOfDoc(textId!), docPathOf(textId!))} base={textId!} linkId={docId} place={place} toolbar={<a class="small-btn" href={fileUrl(projectOfDoc(textId!), docPathOf(textId!)) + '?download=1'}>Download</a>} /></div> : isBoardTab ? <BoardEditor key={docId} id={docId} user={user} notify={notify} /> : isHtmlTab ? <DeliverableEditor key={docId} id={docId} user={user} notify={notify} place={place} /> : htmlPending ? <div class="editor-loading" aria-busy="true" /> : isProjectRoot ? <ProjectRootPanel key={docId} project={docId} notify={notify} onCreated={id => { openInTab(id); setRefreshKey(k => k + 1); }} /> : !isLyxDoc ? <TextEditor key={docId} id={textId!} notify={notify} place={place} /> :
+          {docId ? (refusedHere ? <NoAccess id={docId} user={user} onHome={closeDoc} onSignIn={signIn} onSignOut={onLogout} /> : isPdfTab ? <div class="pdf-tab"><PdfViewer key={docId} url={fileUrl(projectOfDoc(textId!), docPathOf(textId!))} base={textId!} linkId={docId} place={place} toolbar={<a class="small-btn" href={fileUrl(projectOfDoc(textId!), docPathOf(textId!)) + '?download=1'}>Download</a>} /></div> : isBoardTab ? <BoardEditor key={docId} id={docId} user={user} notify={notify} /> : isHtmlTab ? <DeliverableEditor key={docId} id={docId} user={user} notify={notify} place={place} /> : htmlPending ? <div class="editor-loading" aria-busy="true" /> : isProjectRoot ? <ProjectRootPanel key={docId} project={docId} notify={notify} onCreated={id => { openInTab(id); setRefreshKey(k => k + 1); }} /> : !isLyxDoc ? <TextEditor key={docId} id={textId!} notify={notify} place={place} /> :
             <div class="editor-page">
               {marginMode && <NotesSash sash={notesPane.sash} onFold={notesFold.fold} />}
               {marginMode && <NotesResolved views={() => [masterView, ...[...childRefs.current.values()].map(h => h.view)].filter((v): v is EditorView => !!v)} tick={docTick} />}
