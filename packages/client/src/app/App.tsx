@@ -118,7 +118,7 @@ import * as T from '../editor/tablecommands';
 import type { PresenceUser } from '../editor/editor';
 import { setQuery, findNext, replaceCurrent, replaceAll, findKey } from '../editor/plugins/find';
 import { undo as historyUndo, redo as historyRedo } from '../editor/collab';
-import { schema, unquote, projectOfDoc, docPathOf, docDirOf, projectShortName, spacingStretch, spacingValue, splitDocId, isProjectKey } from '@overlyx/core';
+import { schema, unquote, projectOfDoc, docPathOf, docDirOf, projectShortName, spacingStretch, spacingValue, splitDocId, isProjectKey, splitProjectKey } from '@overlyx/core';
 
 /** Save a file made in this browser (an end-to-end encrypted document's .tex or PDF): a Blob or a blob: URL. */
 function saveLocal(what: Blob | string, name: string): void {
@@ -155,6 +155,8 @@ export function App() {
         // a public project's address: the visitor reads it as a guest, no sign-in
         const v = await visitPublic();
         if (v?.user) u = v.user;
+        // any other address: the sign-in page says what it opens afterwards (it stays in the URL)
+        else setLinkNote(addressNote());
       }
       setUser(u); setGoogle(r.google);
       if (u) void syncBindings();   // account shortcuts follow the user across browsers
@@ -326,6 +328,16 @@ async function visitPublic(who: number | null = null): Promise<Visit | null> {
   const v = await asked;
   if (v?.public && v.role === 'view' && !path) location.replace(shareLanding(v) || location.hash);
   return v ?? null;
+}
+
+/** what the address opens, said on the sign-in page to someone who arrives at it signed out (null: the start page) */
+function addressNote(): string | null {
+  const h = parseHash();
+  if (!h.id) return null;
+  const { project, path } = splitDocId(bareId(h.id));
+  if (!isProjectKey(project)) return null;
+  const { owner, name } = splitProjectKey(project);
+  return `Sign in to open ${path ? `“${path.split('/').pop()}” in ` : ''}the project “${name}” of ${owner} — it opens once you are signed in, if it has been shared with you.`;
 }
 
 /** a tab's id without the prefix that says how it is shown (`raw:` the source, `text:` the text editor, `pdf:` a PDF) */
