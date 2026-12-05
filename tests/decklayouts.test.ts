@@ -98,6 +98,16 @@ describe('the layouts made of the deck', () => {
     const content = deck(slide(`<h2 style="${at(72, 48, 1136)}">One</h2>\n  <p style="${at(72, 135, 1136)}">Text</p>`));
     expect(deckDesign(content, SIZE, 0).title?.box).toMatchObject({ x: 72, y: 48 });
   });
+  it('the cover and the slide + Slide made after it, like it: Title and body on that one puts its title at the frame\'s top too', () => {
+    const cover = slide(`<h1 data-ol-ph="title" style="${at(77, 249, 1126, 'min-height: 72px')}">A talk</h1>\n  <p data-ol-ph="subtitle" style="${at(77, 342, 1126, 'min-height: 36px')}">At the seminar</p>`);
+    const two = deck([cover, slide(`<h1 data-ol-ph="title" style="${at(77, 249, 1126, 'min-height: 72px')}">Results</h1>\n  <p data-ol-ph="subtitle" style="${at(77, 342, 1126, 'min-height: 36px')}"></p>`)].join('\n'));
+    const d = deckDesign(two, SIZE, 1);
+    expect(d.title).toBeNull();
+    expect(builtInLayouts(d).find(l => l.id === 'body')!.html).toMatch(/<h2 data-ol-ph="title" style="position: absolute; left: 77px; top: 50px;/);
+    // a content slide after them is what the layouts are made of
+    const three = deck([cover, slide(`<h2 style="${at(72, 48, 1136)}">One</h2>\n  <p style="${at(72, 135, 1136)}">Text</p>`)].join('\n'));
+    expect(deckDesign(three, SIZE, 1).title?.box).toMatchObject({ x: 72, y: 48 });
+  });
   it('a deck without lists: the list placeholder looks like its text (measured where the canvas shows it)', () => {
     const text = deck([
       slide(`<h1 style="${at(96, 200, 1088)}">Cover</h1>`),
