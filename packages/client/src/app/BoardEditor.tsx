@@ -15,7 +15,9 @@ import type { ComponentChildren, VNode } from 'preact';
 import { inkOn } from './contrast';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
-import { connectParams } from '@overlyx/core/collab/connect.ts';
+import { connectParams, REFUSAL_PARAMS } from '@overlyx/core/collab/connect.ts';
+import { watchConnection } from '../editor/connection';
+import { refusalLabel, refusalTitle, type Refusal } from '../editor/refusal';
 import * as decoding from 'lib0/decoding';
 import { strokePathD, strokeRuns, polylineHitsPolygon, rectMostlyInPolygon, splitDocId, type InkStroke } from '@overlyx/core';
 import { api, fileUrl, type User } from '../api';
@@ -165,7 +167,8 @@ export function BoardEditor({ id, user, notify }: { id: string; user: User; noti
   const [lassoPts, setLassoPts] = useState<[number, number][] | null>(null);
   const lassoRef = useRef(lassoPts); lassoRef.current = lassoPts;
   const [editing, setEditing] = useState<string | null>(null);
-  const [conn, setConn] = useState<'connecting' | 'online' | 'offline'>('connecting');
+  /** the connection as the badge says it: the connection watch's verdict (editor/connection.ts), or why the server refuses */
+  const [conn, setConn] = useState<'connecting' | 'online' | 'offline' | Refusal>('connecting');
   const [readOnly, setReadOnly] = useState(false);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
   const liveRef = useRef<LiveStroke | null>(null);
@@ -253,11 +256,11 @@ export function BoardEditor({ id, user, notify }: { id: string; user: User; noti
   const conn0 = useMemo(() => {
     const ydoc = new Y.Doc();
     const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-    const provider = new WebsocketProvider(wsUrl, '', ydoc, { params: connectParams(id), disableBc: true });
+    // (connected once the connection watch listens: the effect below)
+    const provider = new WebsocketProvider(wsUrl, '', ydoc, { params: { ...connectParams(id), ...REFUSAL_PARAMS }, disableBc: true, connect: false });
     const handlers = (provider as unknown as { messageHandlers: ((enc: unknown, dec: decoding.Decoder) => void)[] }).messageHandlers;
     handlers[2] = (_e, dec) => { decoding.readVarString(dec); };            // epoch (no local copy: nothing to compare)
     handlers[3] = (_e, dec) => { decoding.readVarUint(dec); decoding.readVarUint8Array(dec); };  // saved
-    handlers[4] = () => {};                                                 // heartbeat
     handlers[MSG_NOTICE] = noticeHandler();                                 // a change on disk won over edits here (disknotice.ts)
     handlers[5] = (_e, dec) => { Y.applyUpdate(ydoc, decoding.readVarUint8Array(dec), 'agent'); };
     provider.awareness.setLocalStateField('user', { name: user.name, color: user.color, username: user.username, avatar: user.avatar ?? null });
@@ -270,15 +273,16 @@ export function BoardEditor({ id, user, notify }: { id: string; user: User; noti
   useEffect(() => {
     const onObjects = () => rerender();
     objects.observe(onObjects);
-    const onStatus = ({ status }: { status: string }) => setConn(status === 'connected' ? 'online' : 'offline');
-    provider.on('status', onStatus);
+    // the connection kept and judged as the editors' are (editor/connection.ts): live once synced; a closed
+    // socket "…" for the grace, then "offline"; a refusal said and tried again on its back-off; hidden
+    // tabs keep their presence (a worker's timer)
+    const watch = watchConnection(provider, { active: () => true, onChange: () => show() });
+    const show = () => setConn(provider.wsconnected && provider.synced ? 'online' : watch.refused() ?? (watch.offline() ? 'offline' : 'connecting'));
+    provider.on('status', show);
     // (fitted the first time only: a reconnection — a tablet woken up — leaves the view where it is)
-    const onSync = (s: boolean) => { if (s) { setConn('online'); if (!fitted.current) { fitted.current = true; fit(); } } };
+    const onSync = (s: boolean) => { show(); if (s && !fitted.current) { fitted.current = true; fit(); } };
     provider.on('sync', onSync);
-    // the provider connects as it is created (useMemo above), before this effect runs: a fast
-    // connection (WebKit, a warm second page) was connected and synced already, and the board said
-    // "Connecting…" for good — take the state it is in
-    if (provider.synced) onSync(true); else if (provider.wsconnected) onStatus({ status: 'connected' });
+    provider.connect();
     const onAwareness = (ch?: { added: number[]; updated: number[]; removed: number[] }) => {
       // (my own fields — the pointer, the view, the stroke I draw, many times a second — change nothing shown here: no render for them)
       if (ch && [...ch.added, ...ch.updated, ...ch.removed].every(id => id === ydoc.clientID)) return;
@@ -314,6 +318,9 @@ export function BoardEditor({ id, user, notify }: { id: string; user: User; noti
     const unhold = holdReload(() => !(provider.wsconnected && provider.synced));
     return () => {
       unhold();
+      watch.destroy();
+      provider.off('status', show);
+      provider.off('sync', onSync);
       objects.unobserve(onObjects);
       provider.awareness.off('change', onAwareness);
       provider.awareness.setLocalState(null);
@@ -1475,8 +1482,8 @@ export function BoardEditor({ id, user, notify }: { id: string; user: User; noti
         <button class={'small-btn' + (full ? ' active' : '')} data-board-full aria-pressed={full} aria-label={full ? 'Leave full screen' : 'Full screen'}
           title={full ? 'Leave full screen (Esc): the menus, the files and the panes back' : 'Full screen: the board alone on the screen' + (coarse ? ' — a tap with a finger hides the tools and brings them back' : '')}
           onClick={() => setFull(!full)}>{face(full ? 'bd-full-exit' : 'bd-full', glyph(ICONS[full ? 'dk-fullscreen-exit' : 'dk-fullscreen'], full ? '✕' : '⛶'))}</button>
-        <span class={'board-conn ' + conn} title={conn === 'online' ? 'Connected — changes sync live and save automatically' : conn === 'offline' ? 'No connection — reconnecting' : 'Connecting…'}>
-          {conn === 'online' ? (readOnly ? '👁 view only' : '✓ live') : conn === 'offline' ? 'offline' : '…'}
+        <span class={'board-conn ' + (conn === 'online' || conn === 'connecting' ? conn : 'offline')} title={conn === 'online' ? 'Connected — changes sync live and save automatically' : conn === 'offline' ? 'No connection — reconnecting' : conn === 'connecting' ? 'Connecting…' : refusalTitle(conn, true)}>
+          {conn === 'online' ? (readOnly ? '👁 view only' : '✓ live') : conn === 'offline' ? 'offline' : conn === 'connecting' ? '…' : refusalLabel(conn, true)}
         </span>
       </div>
       {/* the whole board small, the view on it: bottom left (the zoom pill has the right) */}
