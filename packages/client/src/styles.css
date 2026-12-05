@@ -1731,6 +1731,8 @@ html.ol-inking, html.ol-inking * { -webkit-user-select: none !important; user-se
 .pdf-panel .pdf-age.outdated { color: var(--warn-fg); }
 .pdf-panel .pdf-age.error { color: var(--err); }
 .pdf-panel .pdf-age.building { color: var(--ui-muted); }
+.pdf-panel .pdf-undefined { flex: none; font: inherit; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--warn-fg); background: none; border: 0; padding: 0 0 0 4px; cursor: pointer; }
+.pdf-panel .pdf-undefined:hover { text-decoration: underline; }
 .pdf-panel .pdf-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted2); padding: 16px; text-align: center; }
 
 /* dialogs */

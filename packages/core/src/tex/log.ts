@@ -32,3 +32,15 @@ export function texLogErrors(log: string, max = 5): TexLogError[] {
   }
   return out;
 }
+
+/**
+ * The labels and citation keys a build left undefined — what the PDF prints as "??" and "[?]" — from
+ * LaTeX's warnings in its log (`LaTeX Warning: Reference `sec:x' on page 2 undefined on input line 9.`;
+ * natbib's and biblatex's citations alike), each once, in the order of the log. A build whose LaTeX
+ * was rerun to resolve them keeps only those of its last pass in the log (latexmk reruns until stable).
+ */
+export function texLogUndefined(log: string): { refs: string[]; cites: string[] } {
+  const refs = new Set<string>(), cites = new Set<string>();
+  for (const m of log.matchAll(/(?:LaTeX|Package \w+) Warning: (Reference|Citation) [`'‘]([^'’\n]+)['’] (?:on page \d+ )?undefined/g)) (m[1] === 'Reference' ? refs : cites).add(m[2]);
+  return { refs: [...refs], cites: [...cites] };
+}

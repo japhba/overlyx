@@ -14,7 +14,7 @@ import { pdfStatus, useTicker, AUTO_BUILD_CHOICES, AUTO_BUILD_DELAYS } from './p
 import { getPrefs, setPref, subscribePrefs, type Prefs } from '../prefs';
 import { editorContext } from '../editor/context';
 import { jobActive } from './buildwatch';
-import { texLogErrors } from '@overlyx/core';
+import { texLogErrors, texLogUndefined } from '@overlyx/core';
 
 export interface PdfState {
   url: string | null; log: string; busy: boolean; ok: boolean | null; warnings: string[]; tex?: string;
@@ -91,6 +91,9 @@ export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, 
   // a failed build's errors, each a way to its line in the document (the built .tex has the document's name)
   const errors = state.ok === false && state.log ? texLogErrors(state.log, 8) : [];
   const builtName = (docId.split('/').pop() ?? '').replace(/\.[^.]+$/, '') + '.tex';
+  // a good build that left references or citations undefined: its PDF prints "??" / "[?]" there — said in the bar, not only in the log
+  const undef = state.ok === true && !state.busy && state.log ? texLogUndefined(state.log) : null;
+  const undefCount = undef ? undef.refs.length + undef.cites.length : 0;
 
   return (
     <div class="pdf-panel" data-pdf-pane>
@@ -121,6 +124,8 @@ export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, 
         </div>
         {state.busy && <button class="small-btn" onClick={onCancel} title="Stop this build">Cancel</button>}
         <span class={'pdf-age ' + st.kind} data-pdf-age={st.kind} title={st.title}>{st.label}</span>
+        {undef && undefCount > 0 && <button type="button" class="pdf-undefined" data-pdf-undefined onClick={() => setShowLog(true)}
+          title={`The PDF prints ?? for ${[undef.refs.length && 'references to ' + undef.refs.join(', '), undef.cites.length && '[?] for the citations ' + undef.cites.join(', ')].filter(Boolean).join(', and ')} — no \\label or bibliography entry of that name. Click for the log.`}>· ?? {undefCount} undefined</button>}
         <div class="pdf-bar-fill" />
         <button class={'small-btn' + (showLog ? ' active' : '') + (state.ok === false ? ' warn' : '')} onClick={() => { setShowLog(!showLog); openedByError.current = false; }} title="The build log">{showLog ? 'Hide log' : 'Log'}</button>
         <button class="small-btn" onClick={onShowTex} title="Show the LaTeX source as built">LaTeX</button>
