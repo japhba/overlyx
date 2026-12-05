@@ -3356,7 +3356,11 @@ blend.
   column after the PDF was closed beside a narrowed document. The panes stay mounted in
   one DOM order and are placed with CSS `order`, so rearranging never reloads the editor or the PDF;
   the PDF pane is mounted the first time it is shown and kept. On a phone-width screen one pane at a
-  time (the switch works like tabs). The PDF used to be a tab of the right sidebar; that sidebar now
+  time (the switch works like tabs), and whatever shows a pane — the PDF button, Ctrl+R, the right rail,
+  the status bar's PDF chip — shows it alone (panes.ts `showPaneIn` / `flipPaneIn`; added beside the
+  document, the PDF stayed behind it). A failed build's errors head the PDF pane's log as a list
+  (core `texLogErrors`, which also words the errors agents and git get, export.ts `buildErrors`); one
+  in the document's own .tex goes to its line when clicked, by inverse search's mapping. The PDF used to be a tab of the right sidebar; that sidebar now
   has *PDF* and *Source* switches beside Comments / Versions / Agent (a stored PDF tab becomes the
   PDF pane once). The VS Code extension has a WYSIWYG / TeX / Split / PDF switch. PDF shows the
   compiled document inside the same editor; *Open beside* opens a separate VS Code PDF panel.
