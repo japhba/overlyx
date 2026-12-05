@@ -19,10 +19,15 @@ import mathjaxMacrosTable from './mathjax-macros.json';
 import { writeCellLatex } from './write';
 
 /** LyX predefined macros MathJax lacks, as macro definitions (scripts/gen-mathjax-macros.ts) */
-const mathjaxTable = mathjaxMacrosTable as { macros: Record<string, string>; native: string[] };
+const mathjaxTable = mathjaxMacrosTable as { macros: Record<string, string>; native: string[]; chars: string[] };
 export const MATHJAX_BASE_MACROS: Record<string, string> = Object.fromEntries(Object.entries(mathjaxTable.macros).map(([k, v]) => ['\\' + k, v]));
 /** command names MathJax renders natively or via MATHJAX_BASE_MACROS */
 const MATHJAX_KNOWN = new Set<string>([...mathjaxTable.native, ...Object.keys(mathjaxTable.macros)]);
+/**
+ * argument-less commands MathJax knows (its character and delimiter maps) that LyX's table does not:
+ * \lt, \gt, \And, upgreek's letters — the parser reads them as unknown commands; drawn, not shown as code
+ */
+const MATHJAX_CHARS = new Set<string>(mathjaxTable.chars);
 
 export interface CellRef { id: number; owner: Atom | Hull; idx: number }
 
@@ -287,6 +292,7 @@ export function atomToTex(a: Atom, ctx: TexContext, mode: 'math' | 'text'): stri
       const n = CMD_MAP[a.n];
       if (n !== undefined) return n;
       if (a.n.length === 1 && !/[A-Za-z]/.test(a.n)) return '\\' + a.n;
+      if (mode === 'math' && MATHJAX_CHARS.has(a.n)) return '\\' + a.n;
       shownAsCode('math', a.n);
       return `\\htmlClass{lm-unknown}{${textToTex('\\' + a.n, mode)}}` + (a.limits ? '' : '');
     }

@@ -8,6 +8,7 @@ import { liteAdaptor } from '@mathjax/src/js/adaptors/liteAdaptor.js';
 import { RegisterHTMLHandler } from '@mathjax/src/js/handlers/html.js';
 import { STATE } from '@mathjax/src/js/core/MathItem.js';
 import { makeTexInput } from '../packages/client/src/editor/lyxmath/mathjax-tex.ts';
+import { mathjaxCharacterNames } from './mathjax-names.ts';
 
 const symbols = JSON.parse(readFileSync(new URL('../packages/core/src/math/symbols.json', import.meta.url), 'utf8'));
 RegisterHTMLHandler(liteAdaptor());
@@ -30,5 +31,9 @@ for (const [name, e] of Object.entries(symbols) as [string, { i?: string; d?: st
     if (parses(d)) out[name] = d; else unknownDef++;
   }
 }
-writeFileSync(new URL('../packages/core/src/math/mathjax-macros.json', import.meta.url), JSON.stringify({ macros: out, native: nativeNames }));
-console.log(`${nativeNames.length} native, ${Object.keys(out).length} defined for MathJax, ${unknownDef} definitions MathJax cannot render`);
+// The argument-less commands MathJax itself knows — its character and delimiter maps (\lt, \gt,
+// \And, …) — that LyX's table does not: the math parser reads those as unknown commands, which the
+// editor would otherwise draw as TeX code (core math/mathjax.ts atomToTex).
+const chars = mathjaxCharacterNames(tex).filter(n => !(n in symbols) && /^[A-Za-z]+$/.test(n)).sort();
+writeFileSync(new URL('../packages/core/src/math/mathjax-macros.json', import.meta.url), JSON.stringify({ macros: out, native: nativeNames, chars }));
+console.log(`${nativeNames.length} native, ${Object.keys(out).length} defined for MathJax, ${unknownDef} definitions MathJax cannot render, ${chars.length} more symbols MathJax knows`);
