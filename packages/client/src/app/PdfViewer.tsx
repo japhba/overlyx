@@ -18,6 +18,12 @@
  * PDF's page is drawn. A double-click stays inverse search (no word selection); links stay on top.
  * Not built where the only pointer is a finger (a long press would fight the scrolling).
  *
+ * Find (Ctrl/⌘+F once the PDF was pressed on, or the toolbar's Find): every page's text from pdf.js,
+ * fetched page by page (a long PDF stays responsive) and kept for the document shown, searched as a
+ * reader reads it (pdffind.ts: ligatures as letters, across line breaks and hyphenated line ends,
+ * case-insensitive); the matches on the pages that have a text layer are marked, Enter / Shift+Enter
+ * step through them and scroll to each, Esc closes and gives the keyboard back.
+ *
  * Links (the PDF's link annotations — hyperref's citations, references, contents, URLs): an
  * invisible area over each; a web or mail address opens in a new tab, a place in the document is
  * scrolled to, and Back returns to where the reader was. A file named relative to the document
@@ -49,6 +55,7 @@ import { canLink, copyPlaceLink, type Place } from '../editor/permalink';
 import { showContextMenu } from '../editor/contextmenu';
 import { relativeLink } from '@overlyx/core/projectKey.ts';
 import { openProjectPath, resolveInDocument } from '../openpath';
+import { pageText, normalizeQuery, findIn, matchParts, type PageText } from './pdffind';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
 
@@ -126,6 +133,11 @@ const TEXT_KEEP_SCREENS = 3;
 /** a fine pointer (a mouse, a trackpad) to select with: without one (a phone, a tablet's finger) there is no text layer */
 const canSelect = typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches;
 
+/** a match of Find in the PDF: its page, where in the page's searchable text (pdffind.ts), and the top of its line (pt from the page's top) */
+interface FindMatch { page: number; start: number; end: number; y: number }
+/** a match's boxes on a page (pt from the page's top-left), from the text layer */
+interface FindMark { x: number; y: number; w: number; h: number; cur: boolean }
+
 /** a page's text layer: for which document it was made, at which scale it was last laid out */
 interface TextState { doc: PDFDocumentProxy; layer: pdfjs.TextLayer; div: HTMLDivElement; scale: number; ready: boolean }
 
@@ -186,6 +198,19 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
   /** per page, the element its text layer goes into, and the layer */
   const textHosts = useRef(new Map<number, HTMLDivElement>());
   const texts = useRef(new Map<number, TextState>());
+  /** a text layer was laid out (Find's marks are measured on them) */
+  const [textsVer, setTextsVer] = useState(0);
+  /** Find in the PDF: the bar, its query, the matches found so far (`done`: every page searched), the current one */
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQ, setFindQ] = useState('');
+  const [found, setFound] = useState<{ matches: FindMatch[]; cur: number; done: boolean }>({ matches: [], cur: -1, done: true });
+  const [marks, setMarks] = useState<Map<number, FindMark[]>>(() => new Map());
+  /** every page's searchable text, for the document shown */
+  const pageTexts = useRef<{ doc: PDFDocumentProxy | null; texts: Map<number, PageText & { tops: number[] }> }>({ doc: null, texts: new Map() });
+  const findInput = useRef<HTMLInputElement>(null);
+  /** where the keyboard was before Find took it (given back by Esc) */
+  const findReturn = useRef<Element | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   /** the document and colours the canvases are drawn for (a zoom keeps what is drawn till it is drawn anew) */
   const drawnFor = useRef<{ doc: PDFDocumentProxy | null; dark: string }>({ doc: null, dark: '' });
   /** what is painted on each page (pt), by page number: kept through a rebuild, till measured anew */
@@ -613,7 +638,7 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
       if (!canSelect || !host) return;
       const cur = texts.current.get(n);
       if (cur && cur.doc === doc) {
-        if (cur.ready && cur.scale !== scale) { cur.scale = scale; try { cur.layer.update({ viewport: (await doc.getPage(n)).getViewport({ scale }) }); } catch { /* the layer keeps its last layout, stretched */ } }
+        if (cur.ready && cur.scale !== scale) { cur.scale = scale; try { cur.layer.update({ viewport: (await doc.getPage(n)).getViewport({ scale }) }); setTextsVer(v => v + 1); } catch { /* the layer keeps its last layout, stretched */ } }
         return;
       }
       let entry: TextState | null = null;
@@ -632,6 +657,7 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
         if (texts.current.get(n) !== entry) return;
         entry.ready = true;
         host.replaceChildren(div);
+        setTextsVer(v => v + 1);
       } catch { if (entry && texts.current.get(n) === entry) texts.current.delete(n); }
     };
     const renderPage = async (n: number, scale: number) => {
@@ -716,6 +742,104 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
     flashTimer.current = window.setTimeout(() => setFlash(null), 2500);
   }, [target?.seq, pages, width > 0]);
 
+  /** a page's searchable text (fetched once per document; with the top of each item's line, pt from the page's top) */
+  const textOf = async (d: PDFDocumentProxy, n: number) => {
+    const c = pageTexts.current;
+    if (c.doc !== d) { c.doc = d; c.texts = new Map(); }
+    const have = c.texts.get(n);
+    if (have) return have;
+    const page = await d.getPage(n);
+    const h = page.getViewport({ scale: 1 }).height;
+    const items = (await page.getTextContent()).items as { str?: string; hasEOL?: boolean; transform?: number[]; height?: number }[];
+    const strs = items.filter(it => typeof it.str === 'string');
+    const t = { ...pageText(strs), tops: strs.map(it => h - (it.transform?.[5] ?? 0) - (it.height || Math.abs(it.transform?.[3] ?? 0))) };
+    if (c.doc === d) c.texts.set(n, t);
+    return t;
+  };
+  // search: page by page (each page's text comes from pdf.js's worker — the loop gives way between pages), the
+  // matches shown as they come; a new query, a new document or closing the bar stops it
+  useEffect(() => {
+    const q = normalizeQuery(findQ);
+    if (!findOpen || !doc || !q) { setFound({ matches: [], cur: -1, done: true }); return; }
+    let stopped = false;
+    void (async () => {
+      const all: FindMatch[] = [];
+      let shown = 0;
+      for (let n = 1; n <= doc.numPages && !stopped; n++) {
+        let t: Awaited<ReturnType<typeof textOf>>;
+        try { t = await textOf(doc, n); } catch { continue; }
+        if (stopped) return;
+        for (const [a, b] of findIn(t.text, q)) all.push({ page: n, start: a, end: b, y: t.tops[t.item[a]] ?? 0 });
+        if (all.length !== shown && (n % 8 === 0 || n === doc.numPages)) { shown = all.length; setFound(f => ({ matches: all.slice(), cur: f.cur >= 0 && f.cur < all.length ? f.cur : firstFrom(all), done: false })); }
+      }
+      if (!stopped) setFound(f => ({ matches: all, cur: f.cur >= 0 && f.cur < all.length ? f.cur : firstFrom(all), done: true }));
+    })();
+    return () => { stopped = true; };
+  }, [findQ, findOpen, doc]);
+  /** the first match on or after the page read */
+  const firstFrom = (all: FindMatch[]) => { if (!all.length) return -1; const i = all.findIndex(m => m.page >= current); return i >= 0 ? i : 0; };
+  // the matches on the pages that have a text layer: their boxes, measured on the layer's spans
+  useEffect(() => {
+    if (!findOpen || !found.matches.length || !doc) { setMarks(m => (m.size ? new Map() : m)); return; }
+    const next = new Map<number, FindMark[]>();
+    found.matches.forEach((m, i) => {
+      const t = texts.current.get(m.page), pt = pageTexts.current.doc === doc ? pageTexts.current.texts.get(m.page) : undefined;
+      const sheet = textHosts.current.get(m.page)?.parentElement;
+      if (!t?.ready || t.doc !== doc || !pt || !sheet) return;
+      const sr = sheet.getBoundingClientRect(), k = sr.width / (pages[m.page - 1]?.width || 1);
+      const list = next.get(m.page) ?? [];
+      for (const part of matchParts(pt, m.start, m.end)) {
+        const node = t.layer.textDivs[part.item]?.firstChild;
+        if (!node || node.nodeType !== 3) continue;
+        const r = document.createRange();
+        try { r.setStart(node, Math.min(part.from, node.textContent!.length)); r.setEnd(node, Math.min(part.to, node.textContent!.length)); } catch { continue; }
+        for (const b of r.getClientRects()) if (b.width > 0) list.push({ x: (b.left - sr.left) / k, y: (b.top - sr.top) / k, w: b.width / k, h: b.height / k, cur: i === found.cur });
+      }
+      next.set(m.page, list);
+    });
+    setMarks(next);
+  }, [found, textsVer, findOpen, doc]);
+  // the current match in view
+  useEffect(() => {
+    const m = found.matches[found.cur], el = host.current;
+    if (!findOpen || !m || !el) return;
+    const { geo: g, tops: t } = layoutRef.current;
+    const i = m.page - 1;
+    if (!g[i]) return;
+    const y = t[i] + (m.y - g[i].crop.y) * g[i].scale;
+    if (y < el.scrollTop + 24 || y > el.scrollTop + el.clientHeight - 48) el.scrollTo({ top: Math.max(0, y - el.clientHeight / 3) });
+  }, [found.cur, found.matches.length > 0, findOpen]);
+  const stepFind = (d: 1 | -1) => setFound(f => (f.matches.length ? { ...f, cur: (f.cur + d + f.matches.length) % f.matches.length } : f));
+  const openFind = () => {
+    if (!findOpen) findReturn.current = document.activeElement;
+    setFindOpen(true);
+    requestAnimationFrame(() => { findInput.current?.focus(); findInput.current?.select(); });
+  };
+  const closeFind = () => {
+    setFindOpen(false);
+    const back = findReturn.current as HTMLElement | null;
+    findReturn.current = null;
+    if (back && back.isConnected && back !== document.body) back.focus?.();
+  };
+  // Ctrl/⌘+F once the PDF was pressed on (the keyboard is then on the page, not in an editor): Find in the PDF
+  const openFindRef = useRef(openFind);
+  openFindRef.current = openFind;
+  useEffect(() => {
+    let lastDown: Node | null = null;
+    const down = (e: PointerEvent) => { lastDown = e.target instanceof Node ? e.target : null; };
+    const key = (e: KeyboardEvent) => {
+      const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
+      if (!mod || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
+      const r = root.current, a = document.activeElement;
+      if (!r || !lastDown || !r.contains(lastDown) || (a && a !== document.body && !r.contains(a))) return;
+      e.preventDefault(); e.stopPropagation();
+      openFindRef.current();
+    };
+    addEventListener('pointerdown', down, true);
+    addEventListener('keydown', key, true);
+    return () => { removeEventListener('pointerdown', down, true); removeEventListener('keydown', key, true); };
+  }, []);
+
   const gotoPage = (n: number) => {
     const el = host.current;
     if (!el || !pages.length) return;
@@ -736,7 +860,7 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
   const shownZoom = zoomValue(zoom, levels);
   const zoomPick = typeof zoom === 'string' ? zoom : ZOOMS.includes(zoom) ? String(zoom) : 'custom';
   return (
-    <div class={'pdf-viewer' + (dark ? ' dark-pages' : '')}>
+    <div class={'pdf-viewer' + (dark ? ' dark-pages' : '')} ref={root}>
       <div class="pdf-toolbar">
         <button class="small-btn" title="Previous page" onClick={() => gotoPage(current - 1)}>‹</button>
         <input class="pdf-page" type="number" min={1} max={pages.length || 1} value={current} onChange={e => gotoPage(Number((e.target as HTMLInputElement).value))} title="Page" />
@@ -752,6 +876,7 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
           {ZOOMS.map(z => <option key={z} value={String(z)}>{Math.round(z * 100)}%</option>)}
         </select>
         <button class="small-btn" title="Zoom in" onClick={() => step(1)}>+</button>
+        <button class={'small-btn' + (findOpen ? ' active' : '')} data-pdf-find title="Find in the PDF (Ctrl+F once the PDF was clicked)" onClick={() => (findOpen ? closeFind() : openFind())}>Find</button>
         {back.length > 0 && <button class="small-btn" data-pdf-back title="Back to where you were before following a link" onClick={goBack}>↩ Back</button>}
         {themeDark && <button class={'small-btn pdf-dark-toggle' + (dark ? ' active' : '')} data-pdf-dark aria-pressed={dark} onClick={() => setPref('darkPages', !dark)}
           title={dark ? 'Smart invert: the pages light on dark, photographs in their colours — documents, PDFs and slides alike. Click for their own colours' : 'The pages’ own colours — click to smart-invert them (documents, PDFs and slides alike)'}>◐</button>}
@@ -759,6 +884,19 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
         {toolbar}
         {hint && <span class="pdf-hint">{hint}</span>}
       </div>
+      {findOpen && (
+        <div class="find-bar-wrap pdf-find" data-pdf-findbar>
+          <div class="find-bar">
+            <span>Find in the PDF:</span>
+            <input ref={findInput} value={findQ} aria-label="Find in the PDF" onInput={e => setFindQ((e.target as HTMLInputElement).value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); } }} />
+            <span class="pdf-find-count" data-pdf-find-count>{normalizeQuery(findQ) ? (found.matches.length ? `${found.cur + 1} of ${found.matches.length}${found.done ? '' : '…'}` : found.done ? 'not found' : 'searching…') : ''}</span>
+            <button class="small-btn" disabled={!found.matches.length} onClick={() => stepFind(-1)} title="Previous (Shift+Enter)">Prev</button>
+            <button class="small-btn" disabled={!found.matches.length} onClick={() => stepFind(1)} title="Next (Enter)">Next</button>
+            <span style="flex:1" /><button class="small-btn" onClick={closeFind} title="Close (Esc)">✕</button>
+          </div>
+        </div>
+      )}
       <div class="pdf-stage">
         {overlay}
         <div ref={hudEl} class="zoom-hud" aria-hidden="true" data-pdf-zoomhud />
@@ -777,6 +915,7 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
                   <canvas class="pdf-detail" ref={c => { if (c) details.current.set(n, c); else details.current.delete(n); }} />
                   {/* the page's text layer goes in here (renderText), under the links */}
                   <div class="pdf-text" ref={c => { if (c) textHosts.current.set(n, c); else textHosts.current.delete(n); }} />
+                  {marks.get(n)?.map((m, k) => <div key={k} class={'pdf-find-mark' + (m.cur ? ' current' : '')} style={{ left: `${m.x * s}px`, top: `${m.y * s}px`, width: `${m.w * s}px`, height: `${m.h * s}px` }} />)}
                   {links.get(n)?.map((l, k) => {
                     const file = l.file && base ? resolveInDocument(base, l.file) : null;
                     if (l.file && !file) return null;

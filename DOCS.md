@@ -3224,7 +3224,14 @@ blend.
   pdf.js gives them. Within a line the selection's letters sit where the browser's fallback font puts
   them, stretched to the line's width (pdf.js's method): a word's box is within ~1 px of the PDF's at Fit
   width, up to ~4 px at 200 %. A double-click stays inverse search (no word is selected), the links lie
-  above the text, and there is no text layer where the only pointer is a finger. A forward search's
+  above the text, and there is no text layer where the only pointer is a finger. **Find in the PDF**
+  (`app/pdffind.ts`): Ctrl/⌘+F once the PDF was pressed on (with the keyboard in an editor it stays the
+  editor's find), or the toolbar's *Find*, opens a find row under the PDF's toolbar; every page's text comes
+  from pdf.js page by page (kept for the PDF shown) and is searched as a reader reads it — ligatures as
+  letters, a line break and white space as one space, a word hyphenated at a line end joined, case folded;
+  the matches on pages that have a text layer are marked (their boxes measured on the layer's spans), the
+  current one stronger; "3 of 17", Enter / Shift+Enter step and scroll to the match, Esc closes and gives
+  the keyboard back. A forward search's
   place is shown once — a rebuilt PDF keeps the reader's place, it does not scroll back to it.
   A project's `.pdf` files open in a tab of their own from the file browser (ids
   `pdf:<project>/<file>`). In VS Code, `.pdf` files open in the **OverLyX PDF Viewer** custom editor
