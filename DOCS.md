@@ -456,9 +456,17 @@ blend.
   the authenticated router) creates a temporary account ("Anonymous Otter", `users.is_guest`,
   same-origin only, ≤ 30 per address and hour) and sets the session cookie; the client shows a
   *Sign in* button top right with a dismissable callout (`app/Guest.tsx`) suggesting Google sign-in
-  to keep the project. Guests act only inside the projects their links opened (no projects, tokens,
-  agent, administration or example project of their own; `GUEST_DENIED` in index.ts) and get no
-  tour. Signing in — Google or password — while holding a guest cookie moves the guest's link
+  to keep the project. Guests act only inside the projects their links opened and get no tour.
+  What they may reach is an allow-list (`guests.ts guestMay`, applied once in index.ts; everything
+  else under /api answers 403 "Sign in to do this", so a new route is closed to guests until it is
+  listed): their projects' and documents' routes (their role checked there as everybody's) but not
+  the agent's or the AI's, the encrypted projects' routes, and what the editor around them reads
+  (fonts, avatars, snippets, empty settings) — no projects, imports, tokens, agent, library,
+  connections, problem reports or administration of their own, and nothing that spends the
+  server's keys (AI, Whisper, the literature search): a guest is free to make, so what is open to
+  guests is open to anybody. `/api/ai/status` tells a guest's editor there is no AI. The list
+  matches regardless of case and trailing slash, as Express routes (the deny-list before 5 Dec 2026
+  let `POST /api/PROJECTS` through). Signing in — Google or password — while holding a guest cookie moves the guest's link
   memberships and activity to the account and deletes the guest (`access.ts adoptGuest`; the
   guest's open editors are kicked to reconnect); `/api/auth/google?next=#/…` returns to the
   document afterwards (the landing page's Google buttons carry the current hash). Guests older than

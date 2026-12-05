@@ -87,6 +87,7 @@ import { runSelfCheck, selfCheckEnabled, selfCheckState } from './selfcheck.ts';
 import { externalSyncOf } from './syncPeers.ts';
 import { mountTandem } from './tandem.ts';
 import { e2eRoutes } from './e2e/routes.ts';
+import { guestMay } from './guests.ts';
 import { kickE2e } from './e2e/relay.ts';
 import { isE2eProject, markE2e, e2eEnabled, closeE2eStore, dropKeys } from './e2e/store.ts';
 import { texHeadings, parseBibtex, lyxToPm, exportLyx, splitDocId, projectOfDoc, docPathOf, splitProjectKey, isProjectKey } from '@overlyx/core';
@@ -223,12 +224,11 @@ api.use((req, _res, next) => {
   next();
 });
 /**
- * Guests act only inside the projects their links opened: no projects, tokens, agents or
- * administration of their own (their role in a project is checked like everybody's, below).
+ * Guests act only inside the projects their links opened (their role in a project is checked like
+ * everybody's, below): what they may reach at all is the list in guests.ts — everything else is refused here.
  */
-const GUEST_DENIED = /^\/(git\/tokens|mcp-tokens|mcp-agents(\/|$)|admin(\/|$)|users$|agent(\/|$)|import(\/|$)|projects\/[^/]+\/agent(\/|$))/;
 api.use((req, res, next) => {
-  if (req.user!.guest && (GUEST_DENIED.test(req.path) || (req.method === 'POST' && req.path === '/projects'))) { res.status(403).json({ error: 'Sign in to do this' }); return; }
+  if (req.user!.guest && !guestMay(req.method, req.path)) { res.status(403).json({ error: 'Sign in to do this' }); return; }
   next();
 });
 // a text file saved from the built-in text editor may be bigger (TEXT_MAX); everything else is small
@@ -1458,7 +1458,11 @@ api.post('/docs/*/ai-repair/apply', needDoc('edit'), async (req, res) => {
 /* ---------------------------------------------------------- AI assistance (ai.ts) */
 
 /** Whether ⌘K rewriting / autocomplete can work on this server (a key is configured) and with which models; `speech`: what can transcribe this account's spoken comments (Whisper on its own OpenAI key or the server's, Gemini). */
-api.get('/ai/status', (req, res) => { res.json({ ...aiStatus(), speech: speechOptions(req.user?.id) }); });
+api.get('/ai/status', (req, res) => {
+  // (a guest gets none of it: the server's keys are for accounts — guests.ts)
+  if (req.user!.guest) { res.json({ ...aiStatus(), available: false, guest: true, speech: { ...speechOptions(), whisper: null, gemini: false } }); return; }
+  res.json({ ...aiStatus(), speech: speechOptions(req.user?.id) });
+});
 
 /** The math keyboard's pen: handwriting (a PNG) read as LaTeX — up to three readings, most likely first; `notes`: the lasso's Convert to text, read as text with $…$ math. */
 api.post('/ai/ink', async (req, res) => {

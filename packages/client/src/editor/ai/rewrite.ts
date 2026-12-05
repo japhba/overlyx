@@ -306,7 +306,7 @@ function escapeAttr(s: string): string { return s.replace(/&/g, '&amp;').replace
 export function rewriteEnabled(): boolean { return getPrefs().aiRewrite; }
 
 function notConfigured(): void {
-  editorContext.notify?.('AI assistance is not configured on this server (no OPENROUTER_API_KEY) — see Tools ▸ AI', 'error');
+  editorContext.notify?.(editorContext.ai?.guest ? 'Sign in to use AI assistance — it is not open to guests' : 'AI assistance is not configured on this server (no OPENROUTER_API_KEY) — see Tools ▸ AI', 'error');
 }
 
 /** Open the rewrite prompt for the editor's selection (a selected formula node counts as math). */
