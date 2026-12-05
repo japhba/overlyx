@@ -153,9 +153,9 @@ export function attachWebSocket(server: Server): void {
     if (url.pathname !== '/ws' && url.pathname !== '/ws/' && !e2e) { socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n'); socket.destroy(); return; }
     // browsers send the page's origin: a foreign site must not be able to open a socket with our cookie
     if (!originAllowed(req)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
-    // a refusal: a close code the editor can read, if it asks for one (core collab/connect.ts REFUSAL_PARAMS); else the bare status
+    // a refusal: a close code the editor can read, if it asks for one (core collab/connect.ts REFUSAL_PARAMS; the e2e relay's too); else the bare status
     const refuse = (status: string, code: number, reason: string) => {
-      if (!e2e && wantsRefusalClose(url.searchParams)) {
+      if (wantsRefusalClose(url.searchParams)) {
         try { wss.handleUpgrade(req, socket, head, (ws) => ws.close(code, reason)); return; } catch (e) { console.error('[ws] refusal failed:', e); }
       }
       try { socket.write(`HTTP/1.1 ${status}\r\n\r\n`); socket.destroy(); } catch { /* gone */ }

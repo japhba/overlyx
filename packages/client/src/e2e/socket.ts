@@ -18,6 +18,7 @@ import * as decoding from 'lib0/decoding';
 import * as syncProtocol from 'y-protocols/sync';
 import { RelayClient, wantsCompaction } from './relay';
 import { openE2eProject, isE2eDocId } from './project';
+import { CLOSE_SIGNED_OUT, CLOSE_NO_ACCESS } from '@overlyx/core/collab/connect.ts';
 
 const MSG_SYNC = 0, MSG_AWARENESS = 1, MSG_EPOCH = 2, MSG_SAVED = 3, MSG_PING = 4;
 const BATCH_MS = 120;
@@ -82,7 +83,11 @@ export class E2eSocket {
       });
     } catch (e) {
       console.warn('[e2e] cannot open the document:', e);
-      this.fail(4004, (e as Error).message || 'document not available');
+      // the server refused the project's keys or files: said as the relay and the document socket say it (editor/connection.ts)
+      const status = (e as { status?: number }).status;
+      if (status === 401) this.fail(CLOSE_SIGNED_OUT, 'signed out');
+      else if (status === 403 || status === 404) this.fail(CLOSE_NO_ACCESS, 'no access');
+      else this.fail(4004, (e as Error).message || 'document not available');
     }
   }
 

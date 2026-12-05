@@ -9,6 +9,7 @@ import * as Y from 'yjs';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import type { Cipher } from './crypto';
+import { REFUSAL_PARAMS } from '@overlyx/core/collab/connect.ts';
 
 export const S_ENTRY = 0, S_SYNCED = 1, S_ACK = 2, S_AWARENESS = 3, S_GONE = 4, S_PING = 5, S_ERROR = 6, S_COMPACTED = 7, S_KEY = 8;
 export const C_UPDATE = 0, C_SNAPSHOT = 1, C_AWARENESS = 2, C_HELLO = 3, C_PONG = 5, C_PING = 6;
@@ -37,7 +38,8 @@ export class RelayClient {
   closed = false;
 
   constructor(readonly project: string, readonly doc: string, private cipher: Cipher, private h: RelayHandlers) {
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/e2e?project=${encodeURIComponent(project)}&doc=${encodeURIComponent(doc)}`;
+    // (a refusal comes as a close code — signed out, no access, try again later — not as a failed connection: REFUSAL_PARAMS)
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/e2e?${new URLSearchParams({ project, doc, ...REFUSAL_PARAMS })}`;
     this.ws = new WebSocket(url);
     this.ws.binaryType = 'arraybuffer';
     this.ws.onmessage = (ev) => this.receive(new Uint8Array(ev.data as ArrayBuffer));

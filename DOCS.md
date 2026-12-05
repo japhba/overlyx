@@ -4794,7 +4794,11 @@ How it works, in order of what happens when you open a document:
    the tab returns or gets the focus, the network returns, somebody signs in in another tab or this one, and
    by itself 5 s, 10 s, 20 s … apart, once a minute at most. Editors that do not ask (bundles from before) get the bare 401 /
    403 as before — y-websocket stops for good after a close in 4400–4499, which they would not get
-   over.
+   over. An end-to-end encrypted document's relay (`/e2e`, server `e2e/relay.ts`) answers the same
+   way since 5 Dec 2026 (before, always the bare status: such a document said "offline"): 4401, 4403
+   for no access and for a project that is not encrypted (whether it exists is not said), 1013 while
+   encrypted projects are switched off; its socket (`e2e/socket.ts`) also says 4401 / 4403 when the
+   project's keys were refused over HTTP (it said "document not available").
    **Signed out while the app is open** (the 30-day sign-in ended, a password change, a sign-out
    elsewhere): a request answered 401 or an editor's socket closed 4401 makes the app ask
    `/api/auth/me`; "nobody" shows one bar over the workspace (`app/SignedOut.tsx`) — *You are signed

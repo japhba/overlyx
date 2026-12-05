@@ -23,6 +23,10 @@ import { roleFor, atLeast } from '../access.ts';
 import { canonicalProject } from '../namespaces.ts';
 import { assertRoom, ProjectFullError } from '../projectsize.ts';
 import { holdOpen } from '../sessiongen.ts';
+import { wantsRefusalClose, CLOSE_NO_ACCESS } from '@overlyx/core/collab/connect.ts';
+
+/** WebSocket's "try again later" (the editors' connection watch waits and tries again: client editor/connection.ts) */
+const CLOSE_TRY_LATER = 1013;
 import { isE2eProject, e2eEnabled, OPAQUE_ID, MANIFEST_DOC, entriesSince, appendUpdate, compact, headSeq, keyVersion, KIND_UPDATE } from './store.ts';
 
 export const S_ENTRY = 0, S_SYNCED = 1, S_ACK = 2, S_AWARENESS = 3, S_GONE = 4, S_PING = 5, S_ERROR = 6, S_COMPACTED = 7, S_KEY = 8;
@@ -53,14 +57,22 @@ function send(c: Conn, msg: Uint8Array): void {
 /** The upgrade of `/e2e` (ws.ts hands it here once the user is known). */
 export function e2eUpgrade(wss: WebSocketServer, req: IncomingMessage, socket: Duplex, head: Buffer, user: SessionUser): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
-  const refuse = (status: string) => { socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
-  if (!e2eEnabled) { refuse('503 Service Unavailable'); return; }
+  // a refusal: as a close code the browser can read for a client that asks (core collab/connect.ts
+  // REFUSAL_PARAMS, as ws.ts does) — a bare status reads as a network failure, "offline" — else the bare status
+  const refuse = (status: string, code?: number, reason = '') => {
+    if (code && wantsRefusalClose(url.searchParams)) {
+      try { wss.handleUpgrade(req, socket, head, (ws) => ws.close(code, reason)); return; } catch (e) { console.error('[e2e] refusal failed:', e); }
+    }
+    socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`); socket.destroy();
+  };
+  if (!e2eEnabled) { refuse('503 Service Unavailable', CLOSE_TRY_LATER, 'encrypted projects are switched off'); return; }
   const project = canonicalProject(url.searchParams.get('project') ?? '');
   const doc = url.searchParams.get('doc') ?? '';
   if (!(doc === MANIFEST_DOC || OPAQUE_ID.test(doc))) { refuse('400 Bad Request'); return; }
-  if (!isE2eProject(project)) { refuse('404 Not Found'); return; }
+  // (whether there is such a project is nobody's business who has no access to it: one answer for both)
+  if (!isE2eProject(project)) { refuse('404 Not Found', CLOSE_NO_ACCESS, 'no access'); return; }
   const role = roleFor(user, project);
-  if (!role) { refuse('403 Forbidden'); return; }
+  if (!role) { refuse('403 Forbidden', CLOSE_NO_ACCESS, 'no access'); return; }
   const since = Math.max(0, Number(url.searchParams.get('since') ?? 0) || 0);
   wss.handleUpgrade(req, socket, head, (ws) => connect(ws, project, doc, user, role === 'view', since));
 }
