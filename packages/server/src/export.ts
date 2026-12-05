@@ -18,6 +18,7 @@ import { sandboxed, sandboxHome, removeSandboxHome, type SandboxSpec } from './s
 import { lstatIn, listIn, readFileIn, readTextIn, writeFileIn, isRegularFileAt } from './confined.ts';
 import { readTextFile, markdownAsTex } from './texdoc.ts';
 import { googleFont, fontFaces, provideFaceFonts, houseTexFiles, houseFontWarmups } from './googlefonts.ts';
+import { isXfont } from '@overlyx/core/xfont.ts';
 import { mdTypesetting, textFontsOf, TEXLIVE_FONTS, type LocalFont } from '@overlyx/core/md/typesetting.ts';
 import { isMarkdownPath } from '@overlyx/core/md/index.ts';
 import { isHtmlPath } from '@overlyx/core/html/deliverable.ts';
@@ -357,7 +358,8 @@ export async function exportTex(docId: string, opts: { into?: string } = {}): Pr
     const lyx = doc.toLyxDocument();
     const fontFiles: Record<string, LocalFont> = {};
     for (const name of textFontsOf(mdTypesetting(lyx.preamble)).filter(n => !TEXLIVE_FONTS.has(n))) {
-      const g = await googleFont(name);
+      // (the everything font has no files for TeX yet: core xfont.ts)
+      const g = isXfont(name) ? null : await googleFont(name);
       if (!g) continue;
       const sub = path.join('ol-fonts', g.slug);
       fs.mkdirSync(path.join(dir, sub), { recursive: true });

@@ -1,6 +1,7 @@
 /** Embedded deck fonts travel with the HTML; other fonts can fall back differently on each machine. */
 import { parseSource, walk, innerRange } from '@overlyx/core/html/source.ts';
 import { TEMPLATE_FONTS, TEMPLATE_FONT_LICENSE } from '@overlyx/core/html/scientific-fonts.ts';
+import { isXfont, xfontDeckCss, xfontGoogleQuery } from '@overlyx/core/xfont.ts';
 
 /** The first requested family, preserving commas inside quoted names. */
 export function firstFontFamily(css: string): string {
@@ -47,6 +48,11 @@ export function fontResource(text: string, css: string | null, google?: string):
     return `<!--\n${TEMPLATE_FONT_LICENSE}\n-->\n<style>\n${TEMPLATE_FONTS[bundled]}\n</style>`;
   }
   if (!google) return '';
+  // (the everything font: its members, linked from Google Fonts in one stylesheet — core xfont.ts)
+  if (isXfont(google)) {
+    const query = xfontGoogleQuery();
+    return text.includes(query) ? '' : `<link href="https://fonts.googleapis.com/css2?${query}&display=swap" rel="stylesheet">`;
+  }
   const [name, styles] = google.split(':');
   const family = name.replace(/ /g, '+');
   if (new RegExp(`family=${family.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+])`).test(text)) return '';
@@ -82,6 +88,7 @@ export interface DeckFont { label: string; css: string | null; google?: string; 
 
 /** a Google font as a deck font (a family of the catalogue, fonts/googlefont.ts): its CSS family with the generic one of its category, the css2 query of all of it */
 export function deckFontFor(e: GoogleFamilyStyles): DeckFont {
+  if (isXfont(e.f)) return { label: e.f, css: xfontDeckCss(), google: e.f };
   const generic = /monospace/i.test(e.c) ? 'monospace' : /^serif$/i.test(e.c) ? 'serif' : /handwriting/i.test(e.c) ? 'cursive' : 'sans-serif';
   const name = /^[A-Za-z][A-Za-z-]*$/.test(e.f) ? e.f : JSON.stringify(e.f);
   return { label: e.f, css: `${name}, ${generic}`, google: googleFontSpec(e) };

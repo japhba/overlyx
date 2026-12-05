@@ -5470,6 +5470,19 @@ selection at once.
   files upright), no `smcp` feature — the font button shows an orange "!" beside the name. Its
   tooltip says what is faked (the browser thickens, slants or shrinks the letters; the PDF finds no
   such face and prints the text regular, upright, in lower case) and to pick a font that has it.
+* **The everything font** (prototype; working name `XFONT_FAMILY` in `core/xfont.ts`, "Panacea"): a
+  house family *composed* of unmodified Google fonts — Google Sans Flex for Latin (weight, width,
+  optical size, slant, roundness), Noto Sans for Greek / Cyrillic / Devanagari, Noto Sans SC / JP / KR
+  for CJK. It is first in the catalogue (while Google Fonts is on) with Google Sans Flex's axes.
+  `google.css` for it is one family of the members' css2 woff2 slices, each `unicode-range` narrowed
+  to what the member is for (`memberRange`), all with the same descriptors (weight 1–1000, width
+  25–151 %, upright: browsers pick one composite of equal descriptors per run); later rules win, so
+  CJK comes first and Google Sans Flex last. Each member's css2 stylesheet is asked once a month
+  (`<member>-web/slices.json`) and a slice is fetched from Google when a page first asks for it. The
+  run's weight and other axes apply to every member (a CJK run follows the weight, ignores width and
+  slant); italic is the browser's slanted upright. Decks get the font stack of the members and one
+  css2 link (`xfontDeckCss`, `xfontGoogleQuery`). No files for TeX yet: the PDF prints such text in
+  the document's font (`provideFaceFonts` skips it).
 
 ### Emoji
 

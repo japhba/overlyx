@@ -28,14 +28,21 @@
  * it) and "Anodyne Variable", its text as a variable font, which \olfont takes for any weight, width
  * and grade (core fontface.ts). LuaTeX caches a font the first time a build loads it, and Anodyne's
  * faces take ~0.8 GB each to cache — all at once is more than a build may use: houseFontWarmups.
+ * The everything font (core xfont.ts, a prototype) is a house family made of Google's fonts instead:
+ * one family of its members' css2 slices by Unicode range, fetched slice by slice (xfontFont).
  */
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, REPO_ROOT } from './config.ts';
 import { fontFileInfo, type FontFileInfo } from './fontinfo.ts';
+import { XFONT_AXES, XFONT_FAMILY, XFONT_FEATURES, XFONT_MEMBERS, XFONT_SLUG, isXfont, memberRange, type XfontMember } from '@overlyx/core/xfont.ts';
 
-export interface GoogleFontFile { style: 'normal' | 'italic'; weight: number; file: string; /** a web file's unicode-range (house fonts) */ range?: string }
+export interface GoogleFontFile {
+  style: 'normal' | 'italic'; weight: number; file: string;
+  /** a web file's unicode-range (house fonts) */ range?: string;
+  /** the folder it is served from when not the family's own (the everything font's members: xfontFont) */ slug?: string;
+}
 export interface GoogleFont {
   family: string; slug: string; dir: string; files: GoogleFontFile[];
   /** variable font files (one upright, one italic): their axes' ranges */
@@ -116,7 +123,11 @@ export function houseFontWarmups(tex: string, home: string): { file: string; doc
   return out;
 }
 /** the house fonts' rows of the catalogue: first in the font list */
-const houseRows = (): CatalogFamily[] => Object.values(HOUSE_FONTS).filter(f => houseFont(f.family)).map(f => ({ f: f.family, c: 'Sans Serif', a: f.axes ?? [], w: [], i: true, p: 0 }));
+const houseRows = (): CatalogFamily[] => [
+  ...Object.values(HOUSE_FONTS).filter(f => houseFont(f.family)).map(f => ({ f: f.family, c: 'Sans Serif', a: f.axes ?? [], w: [], i: true, p: 0 })),
+  // (the everything font: made of Google's fonts, so only while Google Fonts is on)
+  ...(enabled() ? [{ f: XFONT_FAMILY, c: 'Sans Serif', a: XFONT_AXES, w: [], i: false, p: 0 }] : []),
+];
 
 /** injectable for tests */
 export let fetchImpl: typeof fetch = (input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(20000) });
@@ -173,6 +184,7 @@ export function googleFont(family: string): Promise<GoogleFont | null> {
   const house = validFamily(family) ? houseFont(family) : null;
   if (house) return Promise.resolve(house);
   if (!enabled() || !validFamily(family)) return Promise.resolve(null);
+  if (isXfont(family)) return xfontFont();
   const slug = slugOf(family);
   const running = pending.get(slug);
   if (running) return running;
@@ -395,7 +407,8 @@ export async function provideFaceFonts(tex: string, buildDir: string): Promise<s
   const root = path.join(buildDir, 'ol-fonts');
   let provided = 0;
   for (const name of families) {
-    const g = await googleFont(name);
+    // (the everything font has no files for TeX yet: the PDF prints its text in the document's font)
+    const g = isXfont(name) ? null : await googleFont(name);
     if (!g) continue;
     provided++;
     const sub = path.join(root, g.slug);
@@ -411,6 +424,113 @@ export async function provideFaceFonts(tex: string, buildDir: string): Promise<s
     }
   }
   return provided ? root : null;
+}
+
+/* ------------------------------------------------------------------ the everything font */
+
+/**
+ * The everything font (core xfont.ts): one family of @font-face rules made of css2's woff2 slices of
+ * its members, each slice's unicode-range narrowed to what the member is for. Each member's css2
+ * stylesheet is asked once (kept a month: the slices' addresses are versioned) — every axis, as a
+ * browser gets it — and a slice is fetched from Google only when a page first asks for it (a page
+ * downloads only the slices of the characters it shows): a member's CJK font is 100–120 slices.
+ */
+const XFONT_CSS_MS = 30 * 24 * 3600 * 1000;
+const memberSlug = (m: XfontMember) => slugOf(m.family) + '-web';
+interface MemberSlice { file: string; style: 'normal' | 'italic'; range: string; url: string }
+interface MemberManifest { v: number; at: number; family: string; slices: MemberSlice[] }
+const memberTasks = new Map<string, Promise<MemberSlice[]>>();
+
+/** the member's slices (its css2 stylesheet, asked once a month) */
+function memberSlices(m: XfontMember): Promise<MemberSlice[]> {
+  const slug = memberSlug(m);
+  const manifest = path.join(ROOT(), slug, 'slices.json');
+  try {
+    const got = JSON.parse(fs.readFileSync(manifest, 'utf8')) as MemberManifest;
+    if (got.v === 1 && got.slices.length && Date.now() - got.at < XFONT_CSS_MS) return Promise.resolve(got.slices);
+  } catch { /* not asked yet */ }
+  const running = memberTasks.get(slug);
+  if (running) return running;
+  const task = (async () => {
+    try {
+      const r = await fetchImpl(`https://fonts.googleapis.com/css2?family=${m.family.replace(/ /g, '+')}:${m.axes}&display=swap`, { headers: { 'User-Agent': BROWSER_UA } });
+      if (!r.ok) return [];
+      const slices: MemberSlice[] = [];
+      for (const block of (await r.text()).split('@font-face').slice(1)) {
+        const url = /src:\s*url\((https:\/\/fonts\.gstatic\.com\/[^)\s]+\.woff2)\)/.exec(block)?.[1];
+        const range = /unicode-range:\s*([^;}]+)/.exec(block)?.[1]?.trim();
+        const style = /font-style:\s*italic/.test(block) ? 'italic' : 'normal';
+        if (!url || !range || !/^[Uu0-9a-fA-F+, ?-]+$/.test(range)) continue;
+        slices.push({ file: `${style === 'italic' ? 'i' : 's'}${slices.length}.woff2`, style, range, url });
+      }
+      if (slices.length) {
+        fs.mkdirSync(path.dirname(manifest), { recursive: true });
+        fs.writeFileSync(manifest, JSON.stringify({ v: 1, at: Date.now(), family: m.family, slices } satisfies MemberManifest));
+      }
+      return slices;
+    } catch (e) {
+      console.warn(`[fonts] ${m.family} for ${XFONT_FAMILY}: ${(e as Error).message}`);
+      return [];
+    } finally { memberTasks.delete(slug); }
+  })();
+  memberTasks.set(slug, task);
+  return task;
+}
+
+/** the everything font's @font-face files: its members' slices, lowest priority first (null: Google did not answer for any) */
+async function xfontFont(): Promise<GoogleFont | null> {
+  const files: GoogleFontFile[] = [];
+  for (const m of XFONT_MEMBERS) {
+    for (const s of await memberSlices(m)) {
+      if (s.style !== 'normal') continue;
+      const range = memberRange(m, s.range);
+      if (range) files.push({ style: s.style, weight: 400, file: s.file, range, slug: memberSlug(m) });
+    }
+  }
+  return files.length ? { family: XFONT_FAMILY, slug: XFONT_SLUG, dir: path.join(ROOT(), XFONT_SLUG), files, axes: XFONT_AXES } : null;
+}
+
+const sliceTasks = new Map<string, Promise<boolean>>();
+/** a member's slice on disk (fetched from its gstatic address the first time): whether it is there now */
+async function xfontSlice(slug: string, file: string): Promise<boolean> {
+  const m = XFONT_MEMBERS.find(x => memberSlug(x) === slug);
+  if (!m || !enabled()) return false;
+  const abs = path.join(ROOT(), slug, file);
+  if (fs.existsSync(abs)) return true;
+  const key = slug + '/' + file;
+  const running = sliceTasks.get(key);
+  if (running) return running;
+  const task = (async () => {
+    try {
+      const s = (await memberSlices(m)).find(x => x.file === file);
+      const data = s ? await download(s.url) : null;
+      if (!data) return false;
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs + '.part', data);
+      fs.renameSync(abs + '.part', abs);
+      return true;
+    } catch { return false; } finally { sliceTasks.delete(key); }
+  })();
+  sliceTasks.set(key, task);
+  return task;
+}
+
+/** the family's name in its own face: Google Sans Flex's slice with the capitals */
+async function xfontSample(): Promise<string | null> {
+  const m = XFONT_MEMBERS[XFONT_MEMBERS.length - 1];
+  const s = (await memberSlices(m)).find(x => x.style === 'normal' && memberRange(m, x.range) && /U\+0000-00FF/i.test(x.range));
+  return s && await xfontSlice(memberSlug(m), s.file) ? path.join(ROOT(), memberSlug(m), s.file) : null;
+}
+
+/** what the font list shows of it: Google Sans Flex's axes with their names, the weights as rungs */
+function xfontInfo(): FontInfo {
+  const names: Record<string, string> = { wght: 'Weight', wdth: 'Width', opsz: 'Optical size', slnt: 'Slant', ROND: 'Roundness' };
+  return {
+    family: XFONT_FAMILY, category: 'Sans Serif',
+    axes: XFONT_AXES.map(a => ({ tag: a.t, name: catalogMem?.axisNames[a.t] ?? names[a.t] ?? a.t, min: a.min, def: a.d, max: a.max })),
+    instances: Object.entries({ 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' }).map(([w, name]) => ({ name, coords: { wght: Number(w) } })),
+    weights: [], italic: false, features: XFONT_FEATURES,
+  };
 }
 
 /* ------------------------------------------------------------------ what a family offers */
@@ -429,6 +549,7 @@ export interface FontInfo {
 const infoCache = new Map<string, FontInfo>();
 
 export async function googleFontInfo(family: string): Promise<FontInfo | null> {
+  if (isXfont(family) && enabled()) return xfontInfo();
   const g = await googleFont(family);
   if (!g) return null;
   const hit = infoCache.get(g.slug);
@@ -493,15 +614,17 @@ export function googleFontRoutes(): express.Router {
     res.send(f.files.map(x => {
       const weight = f.axes ? (wght ? `${wght.min} ${wght.max}` : String(x.weight)) : String(x.weight);
       const stretch = wdth ? ` font-stretch: ${wdth.min}% ${wdth.max}%;` : '';
-      if (x.range) return `@font-face { font-family: ${JSON.stringify(f.family)}; font-style: ${x.style}; font-weight: ${weight};${stretch} font-display: swap; src: url(google/${f.slug}/${path.basename(x.file)}) format('woff2'); unicode-range: ${x.range}; }`;
+      if (x.range) return `@font-face { font-family: ${JSON.stringify(f.family)}; font-style: ${x.style}; font-weight: ${weight};${stretch} font-display: swap; src: url(google/${x.slug ?? f.slug}/${path.basename(x.file)}) format('woff2'); unicode-range: ${x.range}; }`;
       return `@font-face { font-family: ${JSON.stringify(f.family)}; font-style: ${x.style}; font-weight: ${weight};${stretch} font-display: swap; src: url(google/${f.slug}/${x.file}) format('truetype'); }`;
     }).join('\n'));
   });
-  r.get('/fonts/google/:slug/:file', (req, res) => {
+  r.get('/fonts/google/:slug/:file', async (req, res) => {
     const { slug, file } = req.params;
     const house = HOUSE_FONTS[slug];
     if (!/^[a-z0-9-]{1,60}$/.test(slug) || !(house ? /^[a-z0-9-]{1,80}\.woff2$/ : /^[a-z0-9-]{1,80}\.(?:ttf|woff2)$/).test(file)) { res.status(404).end(); return; }
     const abs = house ? path.join(house.dir, 'web', file) : path.join(ROOT(), slug, file);
+    // (a slice of the everything font's members: fetched from Google the first time a page asks for it)
+    if (!house && !fs.existsSync(abs) && !(await xfontSlice(slug, file))) { res.status(404).end(); return; }
     if (!fs.existsSync(abs)) { res.status(404).end(); return; }
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.type(file.endsWith('.woff2') ? 'font/woff2' : 'font/ttf').sendFile(abs);
@@ -516,6 +639,12 @@ export function googleFontRoutes(): express.Router {
   r.get('/fonts/sample', async (req, res) => {
     const family = String(req.query.family ?? '');
     const house = validFamily(family) ? houseFont(family) : null;
+    const xsample = validFamily(family) && isXfont(family) && enabled() ? await xfontSample() : null;
+    if (xsample) {
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.type('font/woff2').sendFile(xsample);
+      return;
+    }
     if (house) {
       res.setHeader('Cache-Control', 'private, max-age=86400');
       res.type('font/woff2').sendFile(path.join(house.dir, house.files[0].file));
