@@ -36,6 +36,8 @@ import { isE2eDocId, registerOpenDoc } from '../e2e/project';
 import type { MergeEntry, MergeSource } from './plugins/mergereview';
 import type { User } from '../api';
 import { MSG_NOTICE, noticeHandler } from '../app/disknotice';
+/** the WebSocket message type that says where a renamed document went (server docs.ts MSG_MOVED) */
+const MSG_MOVED = 9;
 
 installMathAssist();
 editorContext.aiRewriteMath = (field) => openRewriteMath(field);
@@ -138,8 +140,8 @@ export interface EditorOptions {
   onStale?: (info: { pendingLocal: boolean }) => void;
   /** the server closed the connection because this user's access to the project changed (revoked, or a new role) */
   onAccessChanged?: () => void;
-  /** the document is gone on the server (file deleted / project removed / history reset) */
-  onGone?: (reason: string) => void;
+  /** the document is gone on the server (file deleted / project removed / history reset) — or renamed or moved through the app: `movedTo` its id now */
+  onGone?: (reason: string, movedTo?: string) => void;
   onSaveState?: (s: SaveState) => void;
   /** start read-only (until `setEditable(true)`) */
   readOnly?: boolean;
@@ -296,9 +298,14 @@ export function createEditor(opts: EditorOptions): EditorHandle {
   // document), syncing would merge two unrelated histories: bail out instead and let the UI decide.
   let epoch: string | null = null;
   let stale = false;
+  // Message type 9 = the document's file was renamed or moved (by anyone): where it is now, just before the close (server docs.ts MSG_MOVED)
+  let movedTo: string | undefined;
+  (provider as any).messageHandlers[MSG_MOVED] = (_enc: unknown, dec: decoding.Decoder) => {
+    try { const to = (JSON.parse(decoding.readVarString(dec)) as { to?: unknown }).to; if (typeof to === 'string') movedTo = to; } catch { /* not ours */ }
+  };
   provider.on('connection-close', (ev: CloseEvent | null) => {
     if (ev?.code === 4003) opts.onAccessChanged?.();
-    if (ev?.code === 4001 || ev?.code === 4004) opts.onGone?.(ev.reason || 'document not available');
+    if (ev?.code === 4001 || ev?.code === 4004) opts.onGone?.(ev.reason || 'document not available', ev.code === 4001 ? movedTo : undefined);
   });
   // A remote update dispatched between a mouse click and the browser's (asynchronous)
   // `selectionchange` event would make ProseMirror write its stale state selection back into the

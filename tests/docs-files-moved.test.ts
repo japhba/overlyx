@@ -5,7 +5,8 @@
  * public PDF link, its last build and each person's view state; the stored CRDT state of the old
  * name and of the new goes. Before, the route only renamed the file: the typing since the last save
  * ended up as a version of a name that no longer existed, and History and the public link stayed
- * with that name.
+ * with that name. Its editors — a co-author's too — are told the new name before the close (MSG_MOVED);
+ * before, the close carried none, and a co-author was sent to another document of the folder.
  *
  * Document workers on, as in production.
  */
@@ -26,7 +27,8 @@ const ROOT = vi.hoisted(() => {
 rmSync(ROOT, { recursive: true, force: true });
 mkdirSync(join(ROOT, 'projects', 'u', 'p'), { recursive: true });
 
-const { manager, docWorkers, HtmlDoc } = await import('../packages/server/src/docs.ts');
+const { manager, docWorkers, HtmlDoc, MSG_MOVED } = await import('../packages/server/src/docs.ts');
+const decoding = await import('lib0/decoding');
 const { db } = await import('../packages/server/src/db.ts');
 const { config } = await import('../packages/server/src/config.ts');
 const { buildDirPath } = await import('../packages/server/src/namespaces.ts');
@@ -116,6 +118,24 @@ describe('renamed through the app', () => {
     expect(versionNames('u/p/talk-2027/deck/index.html')).toContain('before the talk');
     expect([...manager.docs.keys()].filter(k => k.startsWith('u/p/talk/'))).toEqual([]);
     expect(ids('ydocs', 'id').filter(x => x.startsWith('u/p/talk'))).toEqual([]);
+  }, 30000);
+
+  it('its editors are told where it went — everyone who has it open, in a renamed folder too — and a deleted one is only closed', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    mkdirSync(file('drafts'), { recursive: true });
+    writeFileSync(file('drafts', 'e.tex'), doc('Epsilon.'));
+    writeFileSync(file('f.tex'), doc('Zeta.'));
+    const editor = () => { const sent: { to?: string }[] = [], closed: [number, string][] = []; return { sent, closed, conn: { send: (b: Uint8Array) => { const dec = decoding.createDecoder(b); if (decoding.readVarUint(dec) === MSG_MOVED) sent.push(JSON.parse(decoding.readVarString(dec))); }, close: (code: number, why: string) => { closed.push([code, why]); } } }; };
+    const e = await manager.open('u/p/drafts/e.tex'), f = await manager.open('u/p/f.tex');
+    const mine = editor(), coauthor = editor(), other = editor();
+    e.conns.set(mine.conn as never, new Set()); e.conns.set(coauthor.conn as never, new Set()); f.conns.set(other.conn as never, new Set());
+    await manager.closeUnder(file('drafts'), file('final'));
+    expect(mine.sent).toEqual([{ to: 'u/p/final/e.tex' }]);
+    expect(coauthor.sent).toEqual([{ to: 'u/p/final/e.tex' }]);
+    expect(coauthor.closed).toEqual([[4001, 'document moved']]);
+    await manager.closeUnder(file('f.tex'));
+    expect(other.sent).toEqual([]);
+    expect(other.closed).toEqual([[4001, 'document removed']]);
   }, 30000);
 
   it('deleted: the trashed file has the typing, History stays, the stored state goes; a copy is of the document as it is', async () => {

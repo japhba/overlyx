@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import chokidar, { type FSWatcher } from 'chokidar';
+import * as encoding from 'lib0/encoding';
 import { isProjectKey, splitDocId, itemText, type LyxDocument } from '@overlyx/core';
 import { isMarkdownPath } from '@overlyx/core/md/index.ts';
 import { isHtmlPath } from '@overlyx/core/html/deliverable.ts';
@@ -35,6 +36,20 @@ import { isModel2 } from '@overlyx/core/collab/model.ts';
 import { mergeLyx, mergeApart, pmToLyxBody, writeParagraphs, type Paragraph } from '@overlyx/core';
 import { mergeLines, mergeObjects, boardObjects } from './filemerge.ts';
 import { recordNotice } from './docnotices.ts';
+
+/**
+ * OverLyX WebSocket extension (ws.ts' message types): the document's file was renamed or moved through
+ * the app — its id now (JSON `{ to }`), sent to each of its editors just before the close (4001
+ * "document moved"), so that they open it there (client editor.ts → App's onGone) instead of taking
+ * it for deleted. Editors that do not know the message ignore it.
+ */
+export const MSG_MOVED = 9;
+function movedMessage(to: string): Uint8Array {
+  const enc = encoding.createEncoder();
+  encoding.writeVarUint(enc, MSG_MOVED);
+  encoding.writeVarString(enc, JSON.stringify({ to }));
+  return encoding.toUint8Array(enc);
+}
 
 export type { SourceSpan, DocMeta };
 export { readTextFile, looksLikeDocument };
@@ -1474,13 +1489,13 @@ export class DocManager {
     return !doc.dirty && !doc.saving && !doc.saveError;
   }
 
-  /** Close a document for good (reset, its project closed): what its file could not take is kept as a version. */
-  private async closeDoc(doc: OpenDoc, why: string, reason: string): Promise<void> {
+  /** Close a document for good (reset, its project closed, its file moved — `to`: its id after the move): what its file could not take is kept as a version. */
+  private async closeDoc(doc: OpenDoc, why: string, reason: string, to?: string): Promise<void> {
     if (!await this.settle(doc)) {
       try { doc.snapshot(`edits not written to the file before ${why}`, await doc.textAsync()); }
       catch (e) { console.error(`[docs] ${doc.id}: edits not written to the file before ${why} could not be kept:`, e); }
     }
-    this.drop(doc, reason);
+    this.drop(doc, reason, to);
   }
 
   /**
@@ -1527,9 +1542,14 @@ export class DocManager {
    * a version of the old name) — and they are closed, their editors told as when a file disappears
    * on disk (close code 4001); what could not be written is kept as a version. The caller moves the
    * file right after (nothing is awaited after the last document is closed), then calls filesMoved.
+   * `toAbs`: where a rename moves `abs` — each editor is told its document's new id first (message
+   * MSG_MOVED), so that everyone who has it open follows it, not only who renamed it.
    */
-  async closeUnder(abs: string): Promise<void> {
-    for (const doc of this.openUnder(abs)) await this.closeDoc(doc, 'its file was moved', 'document removed');
+  async closeUnder(abs: string, toAbs?: string): Promise<void> {
+    for (const doc of this.openUnder(abs)) {
+      const to = toAbs === undefined ? undefined : `${doc.project}/${path.relative(projectDir(doc.project), toAbs + doc.absPath.slice(abs.length)).split(path.sep).join('/')}`;
+      await this.closeDoc(doc, 'its file was moved', to === undefined ? 'document removed' : 'document moved', to);
+    }
   }
 
   /**
@@ -1702,9 +1722,13 @@ export class DocManager {
     this.dropStored(doc.id);
   }
 
-  /** Forget an open document without saving it (its file is gone / the project was removed). */
-  private drop(doc: OpenDoc, reason: string): void {
-    for (const c of [...doc.conns.keys()]) { doc.conns.delete(c); try { c.close(4001, reason); } catch { /* ignore */ } }
+  /** Forget an open document without saving it (its file is gone / the project was removed / it moved to `to`). */
+  private drop(doc: OpenDoc, reason: string, to?: string): void {
+    const moved = to === undefined ? null : movedMessage(to);
+    for (const c of [...doc.conns.keys()]) {
+      doc.conns.delete(c);
+      try { if (moved) c.send(moved); c.close(4001, reason); } catch { /* ignore */ }
+    }
     this.forgetDoc(doc);
   }
 

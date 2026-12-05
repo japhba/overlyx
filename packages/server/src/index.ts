@@ -1076,7 +1076,7 @@ api.post('/projects/:project/fileops', needPaths('edit', req => [req.body?.from,
       if (fs.existsSync(to)) { res.status(409).json({ error: 'a file with that name exists' }); return; }
       fs.mkdirSync(path.dirname(to), { recursive: true });
       if (op === 'rename') {
-        await manager.closeUnder(from);   // the renamed file has the typing of the last seconds
+        await manager.closeUnder(from, to);   // the renamed file has the typing of the last seconds; its editors follow it to `to`
         if (fs.existsSync(to) || !fs.existsSync(from)) { res.status(409).json({ error: 'the files changed meanwhile — try again' }); return; }
         fs.renameSync(from, to);
         manager.filesMoved(project, fromRel, toRel); filesMoved(project, fromRel, toRel); lwFilesMoved(project, fromRel, toRel); groupFileMoved(project, fromRel, toRel); foldersMoved(project, path.posix.normalize(fromRel), path.posix.normalize(toRel));

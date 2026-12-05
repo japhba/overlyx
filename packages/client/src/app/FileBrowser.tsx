@@ -92,11 +92,6 @@ const DELIVERABLE_ICON = { deck: '🎞', poster: '🪧', page: '🌐' } as const
  * document of its folder quietly (App's onGone), not to the start screen with an error.
  */
 export const deletedHere = new Set<string>();
-/**
- * Documents renamed or moved here (old id → new id): when the open one is among them its tab follows
- * it to the new name (App's onGone) — it went to another document of the folder, with an error.
- */
-export const movedHere = new Map<string, string>();
 
 /**
  * Where to go when the document `goneId` is gone: the next document of its folder (its group's order,
@@ -333,14 +328,10 @@ export function FileBrowser({ current, onOpen, onShare, refreshKey, project: con
   const tree = useMemo(() => (project ? buildTree(project.files.filter(visible)) : []), [project, showAll]);
 
   /* ---- the VS Code-like context menu (right click on a file, a folder, or the background) */
+  // (the open document renamed or moved, or the folder it is in: the server tells its editors where it went — App's onGone follows)
   const doOp = async (body: { op: 'rename' | 'delete' | 'mkdir' | 'copy'; from?: string; to?: string }) => {
     if (!project) return;
-    // the open document (or the folder it is in) renamed or moved: its tab goes with it
-    const id = body.op === 'rename' && body.from && body.to ? `${project.name}/${body.from}` : null;
-    const shown = current?.replace(/^[a-z]+:/, '');
-    const follows = id && shown && (shown === id || shown.startsWith(id + '/')) ? shown : null;
-    if (follows) movedHere.set(follows, `${project.name}/${body.to}` + follows.slice(id!.length));
-    try { await api.fileOp(project.name, body); if (body.to) reveal(body.to); await load(); } catch (e) { if (follows) movedHere.delete(follows); await uiAlert('Could Not Complete', String((e as Error).message)); }
+    try { await api.fileOp(project.name, body); if (body.to) reveal(body.to); await load(); } catch (e) { await uiAlert('Could Not Complete', String((e as Error).message)); }
   };
   /** a free name in `dir` for paste / duplicate: name.ext, name copy.ext, name copy 2.ext … */
   const freeName = (dir: string, base: string) => {

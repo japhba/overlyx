@@ -288,9 +288,10 @@ blend.
   has the typing of the last seconds), and what the store keeps under its name — History, public
   PDF link, publishing target, last build and its directory, each person's folds, notices
   (`db.ts DOC_TABLES`) — follows a rename (`filesMoved`); a copy is made of the document as it is
-  (`saveUnder`). The tab of whoever renamed it opens it under the new name (`FileBrowser.tsx
-  movedHere`, read by App's `onGone`); a co-author who has it open goes on to another document of
-  its folder, as after a deletion (the close carries no new name). A large deletion keeps the previous content as a
+  (`saveUnder`). Every editor that has a renamed or moved document open — whoever renamed it and
+  each co-author — is told its new id just before the close (WebSocket message 9, `MSG_MOVED`, close
+  reason "document moved") and opens it there (App's `onGone`); after a deletion the tab goes on to
+  another document of its folder. A large deletion keeps the previous content as a
   version; the writer refuses to replace a document with something that is not a LyX document.
   Damaged files (an unterminated inset, unknown tokens, latin-1 bytes) open and are written back
   structurally complete.
