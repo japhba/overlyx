@@ -206,6 +206,11 @@ html[data-ui="modern"] .menubar-title .mt-project { font-size: 12px; color: var(
 html[data-ui="modern"] .menubar-title .mt-project::before { content: ''; display: inline-block; width: 3px; height: 3px; margin: 0 10px 2px 0; border-radius: 50%; background: var(--m-line-strong); vertical-align: middle; }
 html[data-ui="modern"] .menubar-title .save-state { font-size: 12px; color: var(--m-muted); white-space: nowrap; }
 html[data-ui="modern"] .menubar-title .save-state.saved { color: var(--m-muted); }
+/* short of room (a tablet held upright: the pane switch and the actions take most of the header) the file's name gives
+   way last — the project's name first, then the save state's words (its ✓ stays); the name was cut to one letter */
+html[data-ui="modern"] .menubar-title .mt-name { flex: 0 1 auto; min-width: min(5.5em, 60%); }
+html[data-ui="modern"] .menubar-title .mt-project { flex: 0 1000 auto; min-width: 0; }
+html[data-ui="modern"] .menubar-title .save-state { flex: 0 100 auto; min-width: 1.6em; overflow: hidden; text-overflow: ellipsis; }
 html[data-ui="modern"] .menubar-title .save-state.offline { color: var(--warn-fg); background: var(--warn-bg); padding: 0 8px; border-radius: 4px; }
 html[data-ui="modern"] .menubar:has(> .menubar-title) .menubar-menus { grid-area: menus; display: flex; align-items: center; min-width: 0; }
 html[data-ui="modern"] .menubar-menus { display: flex; align-items: center; }
