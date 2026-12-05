@@ -237,13 +237,15 @@ const smallJson = express.json({ limit: '5mb' }), textJson = express.json({ limi
 // (and a spoken comment's recording, ai.ts SPEECH_MAX_AUDIO)
 api.use((req, res, next) => ((req.method === 'PUT' && /^\/projects\/[^/]+\/text\//.test(req.path)) || (req.method === 'POST' && req.path === '/ai/transcribe') ? textJson : smallJson)(req, res, next));
 // a request body that could not be read (too large, not JSON) is logged with who sent it where — it
-// used to reach Express's default handler and the person only saw "Could not save"
-api.use((err: { type?: string; status?: number; message?: string }, req: express.Request, res: express.Response, next: express.NextFunction) => {
+// used to reach Express's default handler and the person only saw "Could not save"; registered here for
+// the parsers above and again after the routes for their own (an upload over 100 MB read "413 Payload Too Large")
+const unreadableBody = (err: { type?: string; status?: number; message?: string; limit?: number }, req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (!err || typeof err.type !== 'string' || !err.type.startsWith('entity.')) { next(err); return; }
   const status = err.status ?? 400;
   console.warn(`[http] ${req.user?.username ?? '?'} ${req.method} ${req.originalUrl.slice(0, 200)}: ${status} ${err.message ?? err.type}`);
-  res.status(status).json({ error: status === 413 ? 'This is too large to send to the server' : 'The request could not be read' });
-});
+  res.status(status).json({ error: status === 413 ? `This is too large to send to the server${typeof err.limit === 'number' ? ` (at most ${formatBytes(err.limit)} at a time)` : ''}` : 'The request could not be read' });
+};
+api.use(unreadableBody);
 api.use(feedbackRoutes());
 // Google fonts a markdown document names, served to the editor from here (googlefonts.ts)
 api.use(googleFontRoutes());
@@ -2071,6 +2073,7 @@ app.get(['/pdf/:token', '/pdf/:token/:name'], async (req, res) => {
 app.get('/api/version', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ commit: appCommit, version: appVersion }); });
 // whether documents open on this server (selfcheck.ts) — scripts/docs-check.sh waits for it after a deploy
 app.get('/api/health', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ commit: appCommit, ...selfCheckState() }); });
+api.use(unreadableBody);
 app.use('/api', api);
 
 /* ------------------------------------------------------------------ static */
