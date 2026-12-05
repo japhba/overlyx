@@ -163,8 +163,8 @@ export function changeDepth(delta: 1 | -1): Command {
  * Tab / Shift+Tab as list indent (LyX site.bind: Tab falls through cell-forward to
  * depth-increment). Claimed in list paragraphs, nested continuation paragraphs, and a paragraph
  * that can nest under the list item above it (Tab puts a paragraph or an image after a list into
- * that item), so the key keeps its browser meaning in ordinary text — but once claimed the key is
- * consumed even if no depth change is possible, so focus never tabs out of the editor mid-list.
+ * that item) — consumed there even if no depth change is possible; elsewhere the keymap's Tab goes
+ * on (keymap.ts: it never leaves the text but after Esc).
  */
 export function listIndent(delta: 1 | -1): Command {
   return (state, dispatch) => {

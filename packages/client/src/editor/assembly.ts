@@ -19,7 +19,7 @@ import { dropCursor } from 'prosemirror-dropcursor';
 import { tableEditing } from 'prosemirror-tables';
 import { ySyncPluginKey } from './collab';
 import { unquote, paramMap, projectOfDoc, docDirOf } from '@overlyx/core';
-import { lyxKeymap, chordPlugin } from './keymap';
+import { lyxKeymap, chordPlugin, escapeTabPlugin } from './keymap';
 import { numberingPlugin } from './plugins/numbering';
 import { foldPlugin } from './plugins/fold';
 import { listDragPlugin } from './plugins/listdrag';
@@ -139,6 +139,7 @@ export function assemblePlugins(o: AssemblyOptions): Plugin[] {
   installLinks();   // ⌘K and the link bubble inside formulas, ⌘/Ctrl+click on their links
   return [
     ...o.sync,
+    escapeTabPlugin(),      // Esc, then Tab: out of the text (before anything that takes an Escape)
     undoGroupsPlugin(),     // undo steps per word / kind of edit, not per half-second of activity
     // AI preview / ghost text come first: their Tab / Escape must win over the LyX bindings and table navigation
     aiRewritePlugin(),

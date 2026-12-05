@@ -802,6 +802,8 @@ export const HELP_ROWS: [string, string][] = [
     ['- ␣, 1. ␣, # ␣ at a paragraph start', 'Bullet list, numbered list, heading (markdown-style, like Google Docs; Backspace puts the marker back)'],
     ['! ␣, !! ␣, !!! ␣ … at a paragraph start', 'Unnumbered headings, at the same levels as #, ##, ### …; Backspace restores the marker'],
     ['Alt+Shift+→ / ←', 'Increase / decrease list depth'],
+    ['Tab / Shift+Tab', 'Table: next / previous cell; list: deeper / shallower; heading: one level down / up with its subsections; TeX code: a tab — the keyboard stays in the text'],
+    ['Esc, then Tab', 'Leave the text for the toolbars and panes (Shift+Tab: backwards)'],
     ['Alt+↑ / ↓', 'Move paragraph up / down'],
     ['Alt+A l/r/c/j, i', 'Paragraph alignment; toggle indent'],
     ['Alt+S t/s/n/l/h', 'Font size tiny/small/normal/large/huge'],

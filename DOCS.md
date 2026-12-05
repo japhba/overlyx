@@ -2844,7 +2844,13 @@ blend.
   sub-items — under the plain paragraph they carry the list on. A paragraph nested in an item moves
   out one level per Backspace, then joins as usual. Tab / Shift+Tab nest and unnest (`listIndent`) — Tab also on a paragraph right after
   a list item, which puts it (or the image in it) into that item; Alt+Enter always starts a plain
-  paragraph. **What is nested in an item starts at the item's text**: non-list paragraphs at depth *n*
+  paragraph. **Tab never leaves the text** (LyX's chain, `keymap.ts`): the next / previous table
+  cell, a tab character in TeX code and listings (Shift+Tab takes one back), in a heading the section
+  one level down / up with its sub-headings (outline-in / -out), the list depth as above — and
+  anywhere else nothing, with one line in the status bar the first time. It used to fall through
+  to the browser, whose Tab took the keyboard to a toolbar button and lost the words typed next.
+  Keyboard users leave the text with **Esc, then Tab** (or Shift+Tab), as in CodeMirror
+  (`escapeTabPlugin`, first among the plugins: it sees every Escape, whatever the Escape then does). **What is nested in an item starts at the item's text**: non-list paragraphs at depth *n*
   sit at 2*n* + 0.4em (the item's label box), on layout pages at `--ol-leftmargin` × *n* (beamer's
   `\leftmargini`); an image in an item or nested in one is not centred like a figure of its own but
   starts there too (as LaTeX and markdown renderers put it), unless its paragraph has an alignment.

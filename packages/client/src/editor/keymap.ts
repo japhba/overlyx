@@ -22,6 +22,9 @@ import { openLinkBox } from './links';
 import { recordUsage } from '../usage';
 import { moveListItem } from './listmove';
 import { EMOJI_KEY, emojiKeyboardCommand } from './emoji/open';
+import { shiftSection } from './outline';
+import { sectionLevel } from './layouts';
+import { inRawText } from './rawtext';
 
 export interface UiActions {
   save(): void;
@@ -228,10 +231,11 @@ export function lyxKeymap(): Plugin {
     // LyX M-Up "outline-up; paragraph-move-up": a list item moves with its sub-items (listmove.ts), else the paragraph
     'Alt-ArrowUp': chainCommands(moveListItem(-1), moveParagraph(-1)),
     'Alt-ArrowDown': chainCommands(moveListItem(1), moveParagraph(1)),
-    // LyX site.bind Tab: completion-accept (the ghost suggestion, handled in ai/complete.ts);
-    // cell-forward; depth-increment. Outside tables and lists the browser keeps the key.
-    Tab: chainCommands(goToNextCell(1), listIndent(1)),
-    'Shift-Tab': chainCommands(goToNextCell(-1), listIndent(-1)),
+    // LyX site.bind Tab: completion-accept (the ghost suggestion, handled in ai/complete.ts and
+    // typedtex.ts); cell-forward; tab-insert; outline-in; depth-increment — and else nothing: the
+    // keyboard stays in the text (Esc, then Tab leaves it: escapeTabPlugin)
+    Tab: tabKey(chainCommands(goToNextCell(1), tabInsert, outlineShift(1), listIndent(1), tabStays)),
+    'Shift-Tab': tabKey(chainCommands(goToNextCell(-1), tabDelete, outlineShift(-1), listIndent(-1), tabStays)),
     // ⌘K / Ctrl+K: a link over the selection, as in Google Docs (editor/links.ts; LyX's Ctrl+K deleted to the
     // end of the paragraph). ⌘J / Ctrl+J: rewrite with AI, when that is switched on (Tools ▸ AI)
     'Mod-k': (_state, _dispatch, view) => { if (view) openLinkBox(view); return true; },
@@ -298,6 +302,73 @@ export function lyxKeymap(): Plugin {
   for (const k of Object.keys(bindings)) if (TRACED_KEY.test(k)) bindings[k] = traced(k, bindings[k]);
   return keymap(bindings);
 }
+
+/**
+ * Tab in the text keeps the keyboard there — the browser's Tab took it to a toolbar button and the
+ * words typed next were lost. Keyboard users leave the text with Esc, then Tab (or Shift+Tab), as
+ * in CodeMirror: an Escape the editor sees lets the next Tab through to the browser, whatever the
+ * Escape itself did (left an inset, closed a completion, nothing).
+ */
+let escaped: EditorView | null = null;
+export function escapeTabPlugin(): Plugin {
+  return new Plugin({
+    props: {
+      // first among the plugins, so that it sees the Escape that an AI suggestion or a completion then takes
+      handleKeyDown(view, ev) {
+        if (ev.key === 'Escape') escaped = view;
+        else if (ev.key !== 'Tab' && ev.key !== 'Shift') escaped = null;
+        return false;
+      },
+      handleDOMEvents: { mousedown: () => { escaped = null; return false; }, blur: () => { escaped = null; return false; } },
+    },
+  });
+}
+const tabKey = (cmd: Command): Command => (state, dispatch, view) => {
+  if (view && escaped === view) { escaped = null; return false; }
+  return cmd(state, dispatch, view);
+};
+
+/** LyX tab-insert (where the text is code — TeX code, listings, code paragraphs): a tab; with several paragraphs selected, one at the start of each */
+const tabInsert: Command = (state, dispatch) => {
+  if (!inRawText(state)) return false;
+  if (!dispatch) return true;
+  const { $from, $to } = state.selection;
+  if ($from.sameParent($to)) { dispatch(state.tr.insertText('\t').scrollIntoView()); return true; }
+  const tr = state.tr;
+  state.doc.nodesBetween($from.pos, $to.pos, (n, pos) => { if (n.isTextblock) { tr.insertText('\t', tr.mapping.map(pos + 1)); return false; } return true; });
+  dispatch(tr.scrollIntoView());
+  return true;
+};
+/** LyX tab-delete: a tab or up to four spaces before the cursor; with a selection, at the start of each paragraph */
+const tabDelete: Command = (state, dispatch) => {
+  if (!inRawText(state)) return false;
+  const { $from, $to, empty } = state.selection;
+  const tr = state.tr;
+  const unindent = (start: number, text: string) => {
+    const n = text.startsWith('\t') ? 1 : /^ {1,4}/.exec(text)?.[0].length ?? 0;
+    if (n) tr.delete(tr.mapping.map(start), tr.mapping.map(start + n));
+  };
+  if (empty) {
+    const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+    const n = before.endsWith('\t') ? 1 : / {1,4}$/.exec(before)?.[0].length ?? 0;
+    if (n) tr.delete($from.pos - n, $from.pos);
+  } else state.doc.nodesBetween($from.pos, $to.pos, (n, pos) => { if (n.isTextblock) { unindent(pos + 1, n.textBetween(0, n.content.size, undefined, '\ufffc')); return false; } return true; });
+  if (tr.docChanged) dispatch?.(tr.scrollIntoView());
+  return true;
+};
+/** LyX outline-in / outline-out: Tab in a heading of the main text takes its section one level down (Shift+Tab: up), sub-headings with it */
+const outlineShift = (delta: 1 | -1): Command => (state, dispatch) => {
+  const $from = state.selection.$from;
+  if ($from.depth !== 1 || sectionLevel(String($from.parent.attrs.layout)) === null) return false;
+  shiftSection(delta, $from.pos, editorContext.meta?.layouts)(state, dispatch);
+  return true;   // at the end of the ladder (Part, Subparagraph): nothing, still the heading's key
+};
+/** nothing to do with Tab here: it stays in the text, and says once how to leave it */
+let tabHinted = false;
+const tabStays: Command = (_state, dispatch) => {
+  if (dispatch && !tabHinted) { tabHinted = true; editorContext.notify?.('Tab does not indent here — Esc, then Tab, leaves the text'); }
+  return true;
+};
 
 /** LyX: Shift+arrow beside an atom (formula, graphic …) selects it whole as one chunk. */
 const shiftOverAtom = (dir: -1 | 1): Command => (state, dispatch) => {
