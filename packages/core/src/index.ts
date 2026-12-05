@@ -25,7 +25,7 @@ export * from './comments.ts';
 export * from './math/index.ts';
 export { checkTexHealth, repairTex, type HealthIssue } from './tex/health.ts';
 export { lintTex, maskOpaque, type LintIssue } from './tex/lint.ts';
-export { texLogErrors, texLogUndefined, type TexLogError } from './tex/log.ts';
+export { texLogErrors, texLogUndefined, runawayLine, type TexLogError } from './tex/log.ts';
 export { texHeadings, headingPlainText, type TexHeading } from './tex/headings.ts';
 export { graphicsSearchDirs } from './tex/graphicspath.ts';
 export * from './figuredraft.ts';

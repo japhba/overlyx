@@ -39,7 +39,7 @@ export const EMPTY_PDF: PdfState = { url: null, log: '', busy: false, ok: null, 
 const PHASE: Record<string, string> = { queued: 'waiting for a free build slot', exporting: 'exporting LaTeX', compiling: 'running latexmk' };
 
 
-export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, syncTarget, onForward, onInverse, onErrorLine, errorDoc, onErrorDoc, onPublicLink, onClose }: {
+export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, syncTarget, onForward, onInverse, onErrorLine, errorDoc, onErrorDoc, onErrorRunaway, onPublicLink, onClose }: {
   docId: string; state: PdfState;
   /** when the document's .tex file was last written (server time): a later save makes the PDF outdated */
   savedAt: number;
@@ -50,6 +50,8 @@ export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, 
   onErrorLine?: (line: number) => void;
   /** the other document of the project a file named by an error is (a chapter \input by the master …), if any — and showing a line of it */
   errorDoc?: (file: string) => string | null; onErrorDoc?: (doc: string, line: number) => void;
+  /** an error TeX could not place, with the beginning of the argument that ran away (a `}` missing): shown where it begins */
+  onErrorRunaway?: (runaway: string) => void;
   /** the owner: a public address for this PDF (opens the Share dialog) */
   onPublicLink?: () => void;
   /** hide the pane */
@@ -146,11 +148,13 @@ export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, 
               {errors.map(e => {
                 const here = !!onErrorLine && e.line > 0 && e.file.split('/').pop() === builtName;
                 const other = !here && !!onErrorDoc && e.line > 0 && e.file ? errorDoc?.(e.file) ?? null : null;
+                const ran = !here && !other && e.line === 0 && !!e.runaway && !!onErrorRunaway;
                 return (
-                  <button type="button" class="log-error" key={e.file + e.line + e.message} disabled={!here && !other} data-log-error={e.line || undefined}
-                    title={here ? 'Show this line in the document' : other ? `Open ${e.file.replace(/^\.\//, '')} at this line` : e.file ? `In ${e.file}, not a document of this project` : 'TeX did not say where'}
-                    onClick={() => { if (here) onErrorLine?.(e.line); else if (other) onErrorDoc?.(other, e.line); }}>
+                  <button type="button" class="log-error" key={e.file + e.line + e.message} disabled={!here && !other && !ran} data-log-error={e.line || undefined}
+                    title={here ? 'Show this line in the document' : other ? `Open ${e.file.replace(/^\.\//, '')} at this line` : ran ? 'Show where this argument begins — a } is missing after it' : e.file ? `In ${e.file}, not a document of this project` : 'TeX did not say where'}
+                    onClick={() => { if (here) onErrorLine?.(e.line); else if (other) onErrorDoc?.(other, e.line); else if (ran) onErrorRunaway?.(e.runaway!); }}>
                     {e.file && <span class="where">{e.file.split('/').pop()}:{e.line}</span>}<span class="msg">{e.message}</span>{e.at && <span class="at">at «{e.at}»</span>}
+                    {e.runaway && !e.at && <span class="at">— the argument began «{e.runaway.length > 60 ? e.runaway.slice(0, 60) + '…' : e.runaway}»</span>}
                   </button>
                 );
               })}

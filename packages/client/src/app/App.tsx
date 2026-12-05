@@ -118,7 +118,7 @@ import * as T from '../editor/tablecommands';
 import type { PresenceUser } from '../editor/editor';
 import { setQuery, findNext, replaceCurrent, replaceAll, findKey } from '../editor/plugins/find';
 import { undo as historyUndo, redo as historyRedo } from '../editor/collab';
-import { schema, unquote, projectOfDoc, docPathOf, docDirOf, projectShortName, spacingStretch, spacingValue, splitDocId, isProjectKey, splitProjectKey } from '@overlyx/core';
+import { schema, unquote, projectOfDoc, docPathOf, docDirOf, projectShortName, spacingStretch, spacingValue, splitDocId, isProjectKey, splitProjectKey, runawayLine } from '@overlyx/core';
 
 /** Save a file made in this browser (an end-to-end encrypted document's .tex or PDF): a Blob or a blob: URL. */
 function saveLocal(what: Blob | string, name: string): void {
@@ -2312,6 +2312,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         {isLyxDoc && pdfMounted && (
           <div class="pdf-pane" data-pane="pdf" style={paneStyle('pdf')}>
             {isArticle ? <ArticlePage key={docId} docId={docId!} savedAt={save.savedAt} view={view} selTick={selTick} syncSeq={pageSync} ruler={showRuler} onClose={() => showPane('pdf', false)} /> : <PdfPanel key={docId} docId={docId} state={pdf} savedAt={save.savedAt} onBuild={build} onCancel={cancelBuild} onShowTex={showTex} syncTarget={syncTarget} onForward={() => { void syncToPdf(); }} onInverse={(pg, x, y) => { void syncFromPdf(pg, x, y); }} onErrorLine={line => { void showBuiltLine(line); }} errorDoc={file => { const d = logFileDoc(file); return d && d !== docId ? d : null; }} onErrorDoc={showLineOf}
+                onErrorRunaway={ran => { void builtTex().then(tex => { const l = tex ? runawayLine(tex, ran) : -1; if (l >= 0) void showBuiltLine(l + 1); else notify('Where that argument begins is not in this document', 'error'); }); }}
               onPublicLink={shareProject ? () => setShareFor(shareProject) : undefined} onClose={() => showPane('pdf', false)} />}
           </div>
         )}

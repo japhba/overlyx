@@ -209,6 +209,8 @@ export function buildDir(docId: string): string {
   return d;
 }
 
+/** how long latexmk may run (ms) */
+const LATEXMK_TIMEOUT_MS = 420000;
 /** a project's build: its own memory and process limits (sandbox.ts) */
 export const BUILD_CGROUP = { memoryMB: 2500, tasks: 512 };
 /** how much a build may write into its directory */
@@ -598,7 +600,7 @@ async function buildViaLatexmk(job: BuildJob): Promise<BuildResult> {
     }
   }
   const proc = run('latexmk', args, {
-    cwd: exp.dir, env: texEnv, timeoutMs: 420000, nice: true,
+    cwd: exp.dir, env: texEnv, timeoutMs: LATEXMK_TIMEOUT_MS, nice: true,
     sandbox,
     onLine: (l) => { job.progress = l.slice(0, 200); },
   });
@@ -635,6 +637,9 @@ async function buildViaLatexmk(job: BuildJob): Promise<BuildResult> {
   }
   const havePdf = isRegularFileAt(pdf);
   const ok = !realErrors && havePdf;
+  // stopped at the time limit: said first, in TeX's own error form (the pane lists it on top) — the log
+  // of a TeX caught in a loop says nothing, and "[timeout]" stood at the very end of latexmk's output
+  if (r.out.includes('\n[timeout]')) log = `! The build was stopped after ${Math.round(LATEXMK_TIMEOUT_MS / 60000)} minutes: TeX did not finish. Usually an endless loop — a macro that calls itself, a \\loop or \\whiledo that never ends, a TikZ or pgfplots picture too big to compute; look at what changed last.\n\n` + log;
   if (masterRel) log = `(built master document ${masterRel})\n` + log;
   const res: BuildResult = { ok, log, pdfPath: havePdf ? pdf : undefined, texPath: exp.main, warnings, tex: exp.tex };
   // a child document built through its master: its row names its own copy in the build directory as
@@ -735,7 +740,7 @@ export function errorLocations(log: string): { file: string; line: number; messa
 
 /** The first errors of a failed build's log, one line each ("paper.tex:42: Undefined control sequence. — at «\\foo»"), most useful first (core texLogErrors). */
 export function buildErrors(log: string, max = 5): string[] {
-  const out = texLogErrors(log, max).map(e => `${e.file ? `${path.basename(e.file)}:${e.line}: ` : ''}${e.message}${e.at ? ` — at «${e.at}»` : ''}`);
+  const out = texLogErrors(log, max).map(e => `${e.file ? `${path.basename(e.file)}:${e.line}: ` : ''}${e.message}${e.at ? ` — at «${e.at}»` : e.runaway ? ` — the argument began «${e.runaway.slice(0, 60)}»` : ''}`);
   if (!out.length && /Fatal error|Emergency stop|export failed|build failed/.test(log)) out.push((/.*(Fatal error|Emergency stop|export failed|build failed).*/.exec(log)?.[0] ?? 'the build failed').slice(0, 200));
   return out;
 }
