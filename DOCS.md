@@ -3236,9 +3236,14 @@ blend.
   `--total-scale-factor` so it follows every zoom and pinch, laid out anew at the scale a zoom settles on;
   released past three screens from the view; a rebuilt PDF's page gets its own once it is drawn): a drag
   selects, Ctrl/⌘+C copies — ligatures as letters, a hyphenated line end as "bench-" and a line break, as
-  pdf.js gives them. Within a line the selection's letters sit where the browser's fallback font puts
-  them, stretched to the line's width (pdf.js's method): a word's box is within ~1 px of the PDF's at Fit
-  width, up to ~4 px at 200 %. A double-click stays inverse search (no word is selected), the links lie
+  pdf.js gives them. Every word sits on its glyphs (`app/pdfwords.ts`): pdf.js gives a TeX line as one
+  text item, which its layer sets in a fallback font stretched to the line (a word up to ~4.6 px beside its
+  place at 200 %); the first drawing of a page records where pdf.js draws each glyph (`fillText` under
+  the text transform, the advance measured at 1000 px), and each item's span is replaced by a span per
+  word and per space between, each at its own left and stretched to its own width — the item's words found
+  among its glyphs one to one, or at the largest gaps where a ligature is one glyph. A word's box then
+  matches the PDF's word box within 0.15 px at every zoom; items drawn otherwise (Type 3 fonts, rotated
+  text) keep pdf.js's span. A double-click stays inverse search (no word is selected), the links lie
   above the text, and there is no text layer where the only pointer is a finger. **Find in the PDF**
   (`app/pdffind.ts`): Ctrl/⌘+F once the PDF was pressed on (with the keyboard in an editor it stays the
   editor's find), or the toolbar's *Find*, opens a find row under the PDF's toolbar; every page's text comes

@@ -56,6 +56,7 @@ import { showContextMenu } from '../editor/contextmenu';
 import { relativeLink } from '@overlyx/core/projectKey.ts';
 import { openProjectPath, resolveInDocument } from '../openpath';
 import { pageText, normalizeQuery, findIn, matchParts, type PageText } from './pdffind';
+import { recordGlyphs, wordBoxes, type Glyph } from './pdfwords';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
 
@@ -139,7 +140,67 @@ interface FindMatch { page: number; start: number; end: number; y: number }
 interface FindMark { x: number; y: number; w: number; h: number; cur: boolean }
 
 /** a page's text layer: for which document it was made, at which scale it was last laid out */
-interface TextState { doc: PDFDocumentProxy; layer: pdfjs.TextLayer; div: HTMLDivElement; scale: number; ready: boolean }
+interface TextState { doc: PDFDocumentProxy; layer: pdfjs.TextLayer; div: HTMLDivElement; scale: number; ready: boolean;
+  /** per text item (in the order of the text content's items with a string): its text nodes and the parts of its string they hold */
+  segs?: TextSeg[][] }
+/** a piece of a text item's string in the layer: the text node and [start, end) of the item's string it holds */
+interface TextSeg { node: Text; start: number; end: number }
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+/** the width of `text` in `family` at 100 px (the layer's spans are stretched from their font's own width) */
+const width100 = (text: string, family: string): number => {
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return 0;
+  measureCtx.font = `100px ${family}`;
+  return measureCtx.measureText(text).width;
+};
+
+/**
+ * The text layer's spans placed on the glyphs (pdfwords.ts): each item whose words the drawn glyphs
+ * place exactly is replaced by a span per word and per space between — each at its own left, stretched
+ * to its own width — instead of one span per line in a fallback font stretched to the line. Items that
+ * cannot be matched keep pdf.js's span. Returns every item's text nodes (Find marks its matches on them).
+ */
+function placeWords(layer: pdfjs.TextLayer, items: { str: string; fontName: string; transform: number[]; width: number }[], vp: { width: number; height: number; convertToViewportPoint(x: number, y: number): number[] }, glyphs: readonly Glyph[] | null): TextSeg[][] {
+  return items.map((it, i) => {
+    const span = layer.textDivs[i] as HTMLElement | undefined;
+    const own = span?.firstChild;
+    const whole: TextSeg[] = own && own.nodeType === 3 ? [{ node: own as Text, start: 0, end: it.str.length }] : [];
+    const t = it.transform;
+    if (!glyphs || !span?.parentNode || !it.str.trim() || Math.abs(t[1]) > 1e-6 || Math.abs(t[2]) > 1e-6) return whole;
+    const [x, y] = vp.convertToViewportPoint(t[4], t[5]);
+    const boxes = wordBoxes({ str: it.str, font: it.fontName, x, y, w: it.width }, glyphs);
+    if (!boxes) return whole;
+    // the pieces: the words, the spaces between (from one word's end to the next's start), and any space before the first or after the last
+    const pieces: { from: number; to: number; left: number; right: number }[] = [];
+    if (boxes[0].from > 0) pieces.push({ from: 0, to: boxes[0].from, left: boxes[0].left, right: boxes[0].left });
+    boxes.forEach((b, k) => {
+      pieces.push(b);
+      const next = boxes[k + 1];
+      if (next) pieces.push({ from: b.to, to: next.from, left: b.right, right: next.left });
+      else if (b.to < it.str.length) pieces.push({ from: b.to, to: it.str.length, left: b.right, right: b.right });
+    });
+    const fontH = Math.hypot(t[2], t[3]), family = span.style.fontFamily, top = span.style.top;
+    const segs: TextSeg[] = [];
+    for (const p of pieces) {
+      const text = it.str.slice(p.from, p.to);
+      const el = document.createElement('span');
+      el.setAttribute('role', 'presentation');
+      el.dir = span.dir;
+      el.textContent = text;
+      el.style.left = `${(100 * p.left / vp.width).toFixed(4)}%`;
+      el.style.top = top;
+      el.style.fontFamily = family;
+      el.style.setProperty('--font-height', span.style.getPropertyValue('--font-height'));
+      const natural = width100(text, family) * fontH / 100;
+      el.style.setProperty('--scale-x', String(natural > 0 ? Math.max(0.001, (p.right - p.left) / natural) : 0.001));
+      span.parentNode.insertBefore(el, span);
+      segs.push({ node: el.firstChild as Text, start: p.from, end: p.to });
+    }
+    span.remove();
+    return segs;
+  });
+}
 
 /** what is painted on a page (pt from its top-left), from a small drawing of it; null when nothing is */
 async function measureContent(page: PDFPageProxy): Promise<Box | null> {
@@ -198,6 +259,8 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
   /** per page, the element its text layer goes into, and the layer */
   const textHosts = useRef(new Map<number, HTMLDivElement>());
   const texts = useRef(new Map<number, TextState>());
+  /** per page, the glyphs its drawing put down (pdfwords.ts), for the document they were drawn from */
+  const glyphsOf = useRef(new Map<number, { doc: PDFDocumentProxy; glyphs: Glyph[] }>());
   /** a text layer was laid out (Find's marks are measured on them) */
   const [textsVer, setTextsVer] = useState(0);
   /** Find in the PDF: the bar, its query, the matches found so far (`done`: every page searched), the current one */
@@ -647,7 +710,9 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
         if (disposed || texts.current.get(n) !== cur) return;
         const div = document.createElement('div');
         div.className = 'textLayer';
-        const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent({ includeMarkedContent: true }), container: div, viewport: page.getViewport({ scale }) });
+        const content = await page.getTextContent({ includeMarkedContent: true });
+        if (disposed || texts.current.get(n) !== cur) return;
+        const layer = new pdfjs.TextLayer({ textContentSource: content, container: div, viewport: page.getViewport({ scale }) });
         // (its size: the sheet's, whatever the zoom — pdf.js sizes it by CSS variables of its own viewer)
         div.style.width = div.style.height = '';
         entry = { doc, layer, div, scale, ready: false };
@@ -655,6 +720,9 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
         texts.current.set(n, entry);
         await layer.render();
         if (texts.current.get(n) !== entry) return;
+        // every word where its glyphs were drawn (the glyphs of this document's drawing of the page)
+        const g = glyphsOf.current.get(n);
+        entry.segs = placeWords(layer, content.items.filter((x): x is typeof x & { str: string } => 'str' in x) as never, page.getViewport({ scale: 1 }), g?.doc === doc ? g.glyphs : null);
         entry.ready = true;
         host.replaceChildren(div);
         setTextsVer(v => v + 1);
@@ -681,11 +749,14 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
         const off = document.createElement('canvas');
         off.width = Math.ceil(viewport.width); off.height = Math.ceil(viewport.height);
         // recordImages: where the raster images went (pdf.js keeps them on the page, as fractions of the canvas), for the dark pages' photographs
+        // the first drawing of this page of this document records where its glyphs go (the text layer's words are placed on them)
+        const rec = canSelect && glyphsOf.current.get(n)?.doc !== doc ? recordGlyphs(off.getContext('2d', { alpha: false, willReadFrequently: true })!, viewport.scale) : null;
         const task = page.render({ canvas: off, viewport, recordImages: true });
         claim.task = task;
         // dark pages: where the included figures went (the drawing commands, from the worker alongside the rendering)
         const ops = darkRef.current.colours ? page.getOperatorList().catch(() => null) : null;
-        await task.promise;
+        try { await task.promise; } finally { rec?.stop(); }
+        if (rec) glyphsOf.current.set(n, { doc, glyphs: rec.glyphs });
         const figures = ops ? formRects(await ops, viewport.transform, off.width, off.height) : [];
         if (disposed || rendered.current.get(n)?.task !== task) return;
         claim.task = null;
@@ -791,11 +862,13 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
       const sr = sheet.getBoundingClientRect(), k = sr.width / (pages[m.page - 1]?.width || 1);
       const list = next.get(m.page) ?? [];
       for (const part of matchParts(pt, m.start, m.end)) {
-        const node = t.layer.textDivs[part.item]?.firstChild;
-        if (!node || node.nodeType !== 3) continue;
-        const r = document.createRange();
-        try { r.setStart(node, Math.min(part.from, node.textContent!.length)); r.setEnd(node, Math.min(part.to, node.textContent!.length)); } catch { continue; }
-        for (const b of r.getClientRects()) if (b.width > 0) list.push({ x: (b.left - sr.left) / k, y: (b.top - sr.top) / k, w: b.width / k, h: b.height / k, cur: i === found.cur });
+        for (const seg of t.segs?.[part.item] ?? []) {
+          const a = Math.max(part.from, seg.start), z = Math.min(part.to, seg.end);
+          if (a >= z || !seg.node.isConnected) continue;
+          const r = document.createRange();
+          try { r.setStart(seg.node, a - seg.start); r.setEnd(seg.node, z - seg.start); } catch { continue; }
+          for (const b of r.getClientRects()) if (b.width > 0) list.push({ x: (b.left - sr.left) / k, y: (b.top - sr.top) / k, w: b.width / k, h: b.height / k, cur: i === found.cur });
+        }
       }
       next.set(m.page, list);
     });
