@@ -155,7 +155,9 @@ let lastPost = 0;
 /** this screen's state to the others: at most every POST_MS (a moving scroll, a stroke's tool) */
 const POST_MS = 150;
 function publish(): void {
-  if (!project || !es) return;
+  // (only once this screen's stream is open — the server knows the screen from then on, and its first
+  // message, `peers`, publishes the state; before, every POST was a 404 "not connected" in the console)
+  if (!project || !es || es.readyState !== EventSource.OPEN) return;
   clearTimeout(postTimer);
   const wait = lastPost + POST_MS - Date.now();
   if (wait > 0) { postTimer = setTimeout(publish, wait); return; }
