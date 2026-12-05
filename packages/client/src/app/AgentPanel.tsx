@@ -359,7 +359,7 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
     void api.agentThreads(project).then(r => {
       setThreads(r.threads);
       const want = stored('ol.agent.sel:' + project);
-      const row = want ? r.threads.find(t => t.id === want) : null;
+      const row = want ? r.threads.find(t => t.id === want && !t.private) : null;
       if (row) openThread(row);
     }).catch(() => { /* no access yet */ });
   }, [project, status?.authenticated]);
@@ -651,8 +651,13 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
       {loginBox && <div class="agent-signin">{loginBox}</div>}
       {!sel ? (
         <div class="agent-scroll agent-threads" ref={scrollRef} onScroll={onScroll}>
-          {threads.map(t => (
-            <div key={t.id} class="row" data-agent-thread onClick={() => openThread(t)}>
+          {threads.map(t => (t.private
+            // someone else's thread over all their projects: it can hold what their agent read elsewhere
+            ? <div key={t.id} class="row private" data-agent-thread data-agent-private aria-disabled="true">
+                <div class="title">{t.user.name ?? 'Another editor'}’s thread</div>
+                <div class="meta">Covers all of {t.user.name ? `${t.user.name}’s` : 'their'} projects — private to them · {new Date(t.updatedAt).toLocaleDateString()}</div>
+              </div>
+            : <div key={t.id} class="row" data-agent-thread onClick={() => openThread(t)}>
               <div class="title">{t.title ?? 'New thread'}</div>
               <div class="meta">{t.mine ? 'you' : t.user.name ?? 'someone'} · {new Date(t.updatedAt).toLocaleDateString()}{t.provider && t.provider !== 'chatgpt' || t.model ? ` · ${modelName(t.provider, t.model) || PROVIDER_LABEL[t.provider ?? 'chatgpt']}` : ''}</div>
             </div>
@@ -689,8 +694,8 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
               </select>
             )}
             <label data-agent-scope-label title={scope === 'project'
-                ? 'The agent reads only this project: its overlyx tools refuse every other one, and its commands only ever see this project’s files'
-                : 'The agent may read all your projects, and those shared with you, through its overlyx tools (to look something up in another paper, say); its commands only ever see this project’s files. Projects you cannot open are never within its reach'}>
+                ? 'The agent reads only this project: its overlyx tools refuse every other one, and its commands only ever see this project’s files. The project’s other editors can read such a thread'
+                : 'The agent may read all your projects, and those shared with you, through its overlyx tools (to look something up in another paper, say); its commands only ever see this project’s files. Projects you cannot open are never within its reach. Such a thread is yours alone: the project’s other editors see only that it exists — also after you limit it to this project'}>
               Reads
               <select class="agent-select" data-agent-scope value={scope}
                 onChange={e => {

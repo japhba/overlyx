@@ -2505,6 +2505,7 @@ html .dialog .settings-page h2.settings-title { margin: 0 0 4px; padding: 0; fon
 .agent-signin .wait { color: var(--ui-muted); }
 .agent-threads .row { border: 1px solid var(--ui-border); border-radius: 8px; padding: 7px 9px; cursor: pointer; }
 .agent-threads .row:hover { background: var(--ui-hover); }
+.agent-threads .row.private { cursor: default; background: none; color: var(--ui-muted); }
 .agent-threads .row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-threads .row .meta { color: var(--ui-muted); font-size: 11.5px; margin-top: 2px; }
 .agent-threads .new { align-self: stretch; }

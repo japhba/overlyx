@@ -3668,7 +3668,15 @@ blend.
   they select as one unit, and copying puts their LaTeX source on
   the clipboard (`app/richcopy.ts`) — so equations round-trip between the transcript, the
   editor (LaTeX paste) and the composer, and a paste into a formula sheds `$…$`/`\[…\]`. Threads belong to the
-  project: every editor sees them and can read transcripts, only the creator drives one.
+  project: every editor sees them, only the creator drives one. A thread whose agent reads all its
+  creator's projects (the default Reads choice) — or did before it was limited to this one
+  (`agent_threads.wide`) — can hold what it read in those other projects, in its transcript and in its
+  title: it is its creator's alone (`agent.ts privateThread`). The project's other editors see it listed
+  as "<Name>'s thread — covers all of <Name>'s projects, private to them", without its title; its
+  transcript route answers them 403 `private-thread`. The events stream carries only the requester's own
+  threads (one engine host per account), MCP tools never list or read panel threads, and the threads'
+  transcripts and working copies live outside the project (not in its zip, search or history). Threads
+  limited to their project from the start stay readable by every editor.
   A transcript is one `thread/read` with its turns, or — codex ≥ 0.17x keeps paginated threads, for which
   that read is deprecated and can fail ("invalid paginated history lineage") — the thread's metadata with
   its turns paged in by `thread/turns/list` (`agent.ts readThread`). A thread codex has no record of any

@@ -7,8 +7,10 @@
  * codex's workspace-write sandbox with the copy as its only writable root) and edit files the way
  * coding agents do; their document changes reach the live documents as tracked changes, word by
  * word. Every thread is recorded in agent_threads (db.ts) so access follows
- * the project's sharing: any editor of the project sees its threads and may read transcripts,
- * only the thread's creator drives it.
+ * the project's sharing: any editor of the project sees its threads and may read the transcripts of
+ * those limited to the project; a thread that reads (or once read) all its creator's projects is its
+ * creator's alone (privateThread) — others see that it exists and whose it is. Only the thread's
+ * creator drives it.
  *
  * What the agent can read (threadSandbox): its commands see the thread's working copy and the
  * system's files, nothing else on disk — no other project, of this user or anyone. The user's other
@@ -250,6 +252,21 @@ function threadKey(tid: string): string {
 /** The panel's "Reads" choice for a thread: 'project' (only its own project) or 'all' (every project its user can open — the default). */
 export type ThreadScope = 'all' | 'project';
 const scopeOf = (v: unknown): ThreadScope => (v === 'project' ? 'project' : 'all');
+
+/**
+ * A thread whose agent reads all its creator's projects — or did before it was limited to this one
+ * (`wide`) — can carry what it found in their other projects: in its transcript and in its title (the
+ * first message, or the name the engine gave it). It is its creator's alone: other editors of the
+ * project see that it exists and whose it is, nothing of it (the routes below). A thread limited to its
+ * project from its start stays readable by the project's editors. Threads from before this rule follow
+ * it by their scope (all: private); whether a thread now limited to its project once read more was not
+ * recorded before `wide`.
+ */
+const privateThread = (row: { scope: string | null; wide?: number | null }) => scopeOf(row.scope) === 'all' || !!row.wide;
+/** a thread's scope from now on; one that leaves 'all' stays private (`wide`, the old value is read before the update) */
+function setThreadScope(tid: string, scope: ThreadScope): void {
+  db.prepare('UPDATE agent_threads SET scope = ?, wide = CASE WHEN scope IS NULL THEN 1 ELSE wide END WHERE thread_id = ?').run(scope === 'project' ? 'project' : null, tid);
+}
 
 /**
  * What the Agent panel's agent reaches through the MCP tools in the thread behind `key` (its
@@ -960,7 +977,7 @@ async function composeInput(text: string, ctx: TurnContext | undefined, user: Se
 
 /* ------------------------------------------------------------------ routes */
 
-interface ThreadRow { thread_id: string; project: string; user_id: number; title: string | null; created_at: number; updated_at: number; scope: string | null; mcp_key: string | null; provider: string | null; model: string | null }
+interface ThreadRow { thread_id: string; project: string; user_id: number; title: string | null; created_at: number; updated_at: number; scope: string | null; mcp_key: string | null; provider: string | null; model: string | null; wide: number | null }
 const threadRow = (tid: string) => db.prepare('SELECT * FROM agent_threads WHERE thread_id = ?').get(tid) as ThreadRow | undefined;
 
 /** codex has no readable record of a thread any more: its rollout is gone, or its saved history is not one this codex can follow */
@@ -1116,9 +1133,13 @@ export function agentRoutes(): express.Router {
 
   r.get('/projects/:project/agent/threads', (req, res) => {
     if (!needRole(req, res, 'edit')) return;
-    const rows = db.prepare(`SELECT t.thread_id, t.title, t.user_id, t.created_at, t.updated_at, t.provider, t.model, u.display_name AS name FROM agent_threads t
+    const rows = db.prepare(`SELECT t.thread_id, t.title, t.user_id, t.created_at, t.updated_at, t.provider, t.model, t.scope, t.wide, u.display_name AS name FROM agent_threads t
       LEFT JOIN users u ON u.id = t.user_id WHERE t.project = ? ORDER BY t.updated_at DESC LIMIT 100`).all(String(req.params.project)) as any[];
-    res.json({ threads: rows.map(t => ({ id: t.thread_id, title: t.title, user: { id: t.user_id, name: t.name }, mine: t.user_id === req.user!.id, createdAt: t.created_at, updatedAt: t.updated_at, provider: providerOfRow(t), model: t.model ?? null })) });
+    // someone else's thread over all their projects: that it exists and whose it is, not its title (privateThread)
+    res.json({ threads: rows.map(t => {
+      const mine = t.user_id === req.user!.id, hidden = !mine && privateThread(t);
+      return { id: t.thread_id, title: hidden ? null : t.title, user: { id: t.user_id, name: t.name }, mine, createdAt: t.created_at, updatedAt: t.updated_at, provider: providerOfRow(t), model: t.model ?? null, ...(hidden ? { private: true } : {}) };
+    }) });
   });
 
   r.post('/projects/:project/agent/threads', (req, res) => { void (async () => {
@@ -1166,6 +1187,7 @@ export function agentRoutes(): express.Router {
     if (!needRole(req, res, 'edit')) return;
     const row = threadRow(String(req.params.tid));
     if (!row || row.project !== String(req.params.project)) { res.status(404).json({ error: 'no such thread in this project' }); return; }
+    if (row.user_id !== req.user!.id && privateThread(row)) { res.status(403).json({ error: 'This thread reads all of its creator’s projects, so only they can open it.', code: 'private-thread' }); return; }
     try {
       const h = hostOf(row); await h.ensure();       // transcripts are read through their owner's engine
       const out = await readThread((m, p) => h.request(m, p), row.thread_id);
@@ -1186,7 +1208,7 @@ export function agentRoutes(): express.Router {
       const h = hostOf(row); await h.ensure();
       // the panel's Reads choice, sent with every message: it holds for this turn on
       const scope = req.body?.scope === undefined ? scopeOf(row.scope) : scopeOf(req.body.scope);
-      if (scope !== scopeOf(row.scope)) db.prepare('UPDATE agent_threads SET scope = ? WHERE thread_id = ?').run(scope === 'project' ? 'project' : null, row.thread_id);
+      if (scope !== scopeOf(row.scope)) setThreadScope(row.thread_id, scope);
       // cwd: the thread's working copy, mirrored from the live project now (older threads: the
       // project's directory itself — a thread started before the project moved follows it)
       const native = isNativeThread(row.created_at);
@@ -1229,7 +1251,7 @@ export function agentRoutes(): express.Router {
     if (!row || row.project !== String(req.params.project)) { res.status(404).json({ error: 'no such thread in this project' }); return; }
     if (row.user_id !== req.user!.id) { res.status(403).json({ error: "Only the thread's creator can change what its agent reads" }); return; }
     const scope = scopeOf(req.body?.scope);
-    db.prepare('UPDATE agent_threads SET scope = ? WHERE thread_id = ?').run(scope === 'project' ? 'project' : null, row.thread_id);
+    setThreadScope(row.thread_id, scope);
     res.json({ ok: true, scope });
   });
 

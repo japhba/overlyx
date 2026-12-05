@@ -367,6 +367,9 @@ try { db.exec('ALTER TABLE agent_threads ADD COLUMN mcp_key TEXT'); } catch { /*
 // model it was started with or last switched to
 try { db.exec('ALTER TABLE agent_threads ADD COLUMN provider TEXT'); } catch { /* column exists */ }
 try { db.exec('ALTER TABLE agent_threads ADD COLUMN model TEXT'); } catch { /* column exists */ }
+// wide: 1 once the thread's agent has been limited to its project after reading all its creator's
+// projects (scope NULL) — its transcript stays its creator's alone (agent.ts privateThread)
+try { db.exec('ALTER TABLE agent_threads ADD COLUMN wide INTEGER'); } catch { /* column exists */ }
 
 // The starter projects each account got (access.ts ensureStarterProjects): one row per account and
 // template, kept when the project is deleted, so a starter is created exactly once.

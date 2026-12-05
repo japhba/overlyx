@@ -192,15 +192,45 @@ describe('threads and turns', () => {
     expect((await post(`/projects/owner%2Fp/agent/threads/${tid}/steer`, { turnId: 'turn-1', text: 'go right' }, 'bob')).status).toBe(403);
   });
 
-  it('the transcript can be read back — by the creator and by another editor of the project', async () => {
+  it('the transcript can be read back by the creator (another editor: only threads limited to the project, below)', async () => {
     const own = await get(`/projects/owner%2Fp/agent/threads/${tid}`);
     expect(own.status).toBe(200);
     expect(own.body.mine).toBe(true);
     const items = own.body.thread.turns.flatMap((t: any) => t.items);
     expect(items.some((i: any) => i.type === 'agentMessage' && i.text.includes('hello agent'))).toBe(true);
-    const bobs = await get(`/projects/owner%2Fp/agent/threads/${tid}`, 'bob');
+  });
+
+  it('a thread over all its creator\'s projects is theirs alone: another editor sees that it exists and whose, not its title, transcript or events', async () => {
+    // (this thread was started with the default scope: all the owner's projects)
+    const listed = (await get('/projects/owner%2Fp/agent/threads', 'bob')).body.threads.find((t: any) => t.id === tid);
+    expect(listed).toMatchObject({ id: tid, title: null, private: true, mine: false, user: { id: owner.id, name: 'Owner' } });
+    expect((await get('/projects/owner%2Fp/agent/threads', 'owner')).body.threads.find((t: any) => t.id === tid)).toMatchObject({ title: 'hello agent', mine: true });
+    expect((await get('/projects/owner%2Fp/agent/threads/' + tid, 'bob'))).toMatchObject({ status: 403, body: { code: 'private-thread' } });
+    expect((await post(`/projects/owner%2Fp/agent/threads/${tid}/turn`, { text: 'let me in' }, 'bob')).status).toBe(403);
+    // bob's events stream hears nothing of the owner's turn (it carries only bob's own threads)
+    const bobs = collectEvents('bob', () => false, 2500);
+    const owners = collectEvents('owner', evs => evs.some(e => e.method === 'turn/completed'));
+    await sleep(150);
+    await post(`/projects/owner%2Fp/agent/threads/${tid}/turn`, { text: 'secret from elsewhere' });
+    expect((await owners).some(e => e.method === 'item/agentMessage/delta')).toBe(true);
+    expect(JSON.stringify(await bobs)).not.toContain('secret from elsewhere');
+    expect((await bobs).every(e => e.kind === 'status')).toBe(true);
+  });
+
+  it('a thread limited to the project stays shared — unless it read all projects before', async () => {
+    const shared = (await post('/projects/owner%2Fp/agent/threads', { scope: 'project' })).body.id as string;
+    await post(`/projects/owner%2Fp/agent/threads/${shared}/turn`, { text: 'only this project', scope: 'project' });
+    const bobs = await get(`/projects/owner%2Fp/agent/threads/${shared}`, 'bob');
     expect(bobs.status).toBe(200);
     expect(bobs.body.mine).toBe(false);
+    expect((await get('/projects/owner%2Fp/agent/threads', 'bob')).body.threads.find((t: any) => t.id === shared)).toMatchObject({ title: 'only this project', mine: false });
+    // widened, it is private at once; limited again, it stays private (its transcript may hold what it read elsewhere)
+    await post(`/projects/owner%2Fp/agent/threads/${shared}/scope`, { scope: 'all' });
+    expect((await get(`/projects/owner%2Fp/agent/threads/${shared}`, 'bob')).status).toBe(403);
+    await post(`/projects/owner%2Fp/agent/threads/${shared}/scope`, { scope: 'project' });
+    expect((await get(`/projects/owner%2Fp/agent/threads/${shared}`, 'bob')).status).toBe(403);
+    expect((await get('/projects/owner%2Fp/agent/threads', 'bob')).body.threads.find((t: any) => t.id === shared)).toMatchObject({ title: null, private: true });
+    expect((await get(`/projects/owner%2Fp/agent/threads/${shared}`, 'owner')).status).toBe(200);
   });
 
   it('a file written in the working copy reaches the project without asking', async () => {

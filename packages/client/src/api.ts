@@ -160,7 +160,7 @@ export interface AgentStatus {
 export interface AgentLogin { loginId: string; verificationUrl: string; userCode: string }
 /** one run of the off-site backup or its restore check, as its status file has it */
 export interface BackupRun { ok: boolean; started: string; finished: string; snapshot?: string; added?: string; files?: string; note?: string }
-export interface AgentThreadInfo { id: string; title: string | null; user: { id: number; name: string | null }; mine: boolean; createdAt: number; updatedAt: number; provider?: AgentProvider; model?: string | null }
+export interface AgentThreadInfo { id: string; title: string | null; user: { id: number; name: string | null }; mine: boolean; createdAt: number; updatedAt: number; provider?: AgentProvider; model?: string | null; /** someone else's thread over all their projects: listed, never opened (server agent.ts privateThread) */ private?: boolean }
 export interface AgentChange { path: string; kind: string; diff: string }
 /** one entry of a thread's transcript (codex's ThreadItem, loosely typed — we render known kinds) */
 export interface AgentItem {
