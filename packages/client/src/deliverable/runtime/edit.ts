@@ -1376,11 +1376,12 @@ export function report(): void {
   if (state.version === null) return;
   // the original of a changed object, faintly where it was (review.ts)
   showGhost(selected.length === 1 && !editing ? selected[0] : null);
-  // the other objects on the selection's slide, where they are: the editor's quick menu keeps off them (QuickBar.tsx)
+  // the other objects on the selection's slide, where they are: the editor's quick menu keeps off them (QuickBar.tsx) —
+  // not off a line's or a connector's box, which is mostly empty
   const s = selected.length ? slideOf(selected[0]) : null;
   const around: Rect[] = [];
   if (s) for (const k of s.children) {
-    if (around.length >= 100 || !pathOf(k) || selected.some(e => e === k || k.contains(e) || e.contains(k))) continue;
+    if (around.length >= 100 || !pathOf(k) || selected.some(e => e === k || k.contains(e) || e.contains(k)) || kindOf(k) === 'line') continue;
     const r = docRect(k);
     if (r.w > 0 && r.h > 0) around.push(r);
   }
