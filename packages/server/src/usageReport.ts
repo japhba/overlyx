@@ -172,7 +172,7 @@ export function summarise(rows: UsageRow[], o: { since: number; until: number; t
       interactionDetails.add(label, r.session); interactionContexts.add(r.place!, r.session);
       if (isReliabilityDurationBucket(r.dt)) interactionDurations.add(String(r.dt), r.session);
       trail.push({ at: r.at, label });
-      const problem = ['failed', 'denied', 'missing', 'conflict', 'invalid', 'offline'].includes(interaction.outcome)
+      const problem = ['failed', 'denied', 'missing', 'conflict', 'invalid', 'offline', 'unavailable'].includes(interaction.outcome)
         || interaction.outcome === 'unchanged' && ['backspace', 'delete', 'cut'].includes(interaction.action);
       const repeated = ['click', 'backspace', 'delete'].includes(interaction.action) && trail.filter(t => t.label === label && r.at - t.at <= REPEAT_WINDOW_MS).length >= REPEAT_MIN;
       if (problem || repeated) trails.add(prefix + trail.map(t => t.label).join(' → '), r.session);

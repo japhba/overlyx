@@ -571,7 +571,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
   });
 
   // a clone of an OverLyX project in the workspace: kept in step with the server (host/sync.ts)
-  setupSync(context, (e, area) => telemetry.report(e, area), (outcome, ms) => telemetry.track('extension-sync', outcome, ms));
+  setupSync(context, (e, area) => telemetry.report(e, area), (outcome, ms, where) => telemetry.track('extension-sync', outcome, ms, where));
 
   timing('activate: done');
   return { registry, bridgeBase: () => bridge.base, checkForUpdates: (opts) => updater.check(opts ?? { interactive: true }) };

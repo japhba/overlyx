@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileP = promisify(execFile);
-const VERSION = '0.8.12';
+const VERSION = '0.8.13';
 const DEFAULT_HOST = 'https://overlyx.app';
 
 const HELP = `OverLyX CLI ${VERSION}
@@ -1431,6 +1431,13 @@ class SyncHttpError extends Error {
 }
 
 /**
+ * Answers that say the server is out of reach for now, like no answer at all: its address (a proxy in
+ * front of it) answers that it does not — overlyx.app restarting for an update (Caddy's 502 for the
+ * ~20 s of every deploy), or busy (503). Called errors, a deploy showed every synced clone as failed.
+ */
+const GATEWAY = new Set([502, 503, 504]);
+
+/**
  * The sync of one clone. `opts`: dir, host, project, remote, auth {username, token}, client (a name
  * for this computer), app ('vscode' | 'cli': what runs it, told to the server), isBusy(rel) → true
  * while an editor holds unsaved changes of the file, onStatus(status), log(line).
@@ -1471,7 +1478,11 @@ export class SyncEngine {
     const text = await res.text();
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-    if (!res.ok) throw new SyncHttpError(res.status, body?.error ?? (text.trim() || `${res.status} ${res.statusText}`));
+    if (!res.ok) {
+      const said = body?.error ?? (text.trim() || `${res.status} ${res.statusText}`);
+      // (its proxy answering for it — Caddy's empty 502 while overlyx.app restarts for an update)
+      throw new SyncHttpError(res.status, GATEWAY.has(res.status) && !body?.error ? `${new URL(this.o.host).host} is not answering just now (${res.status} ${res.statusText}) — restarting for an update?` : said);
+    }
     return body;
   }
 
@@ -1924,15 +1935,16 @@ export class SyncEngine {
 
   /**
    * A round that failed, in the status — whoever started it (watch, a save's poke, the minute's tick,
-   * Sync Now): the server out of reach is `offline`, a sign-in it no longer takes `signin`, anything
-   * else (its answer, git here) `error`. Only watch()'s own rounds said so before: a round a save
+   * Sync Now): the server out of reach (no answer, or its proxy's: GATEWAY) is `offline`, a sign-in it
+   * no longer takes `signin`, anything else (its answer, git here) `error`; `http` says which answer
+   * (0: none; null: the failure was here — git, the file system). Only watch()'s own rounds said so before: a round a save
    * started that failed left the status at "syncing" — in a quiet project for good, and the "not in
    * step for ten minutes" notice, which waits for an offline or error status, never came.
    */
   noteFailure(e) {
     if (this.stopped) return;
     const http = e instanceof SyncHttpError ? e.status : null;
-    this.setStatus({ state: http === 0 ? 'offline' : http === 401 ? 'signin' : 'error', message: String(e?.message ?? e).trim() });
+    this.setStatus({ state: http === 0 || GATEWAY.has(http) ? 'offline' : http === 401 ? 'signin' : 'error', http, message: String(e?.message ?? e).trim() });
   }
 
   async round() {

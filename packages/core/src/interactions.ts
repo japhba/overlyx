@@ -5,7 +5,9 @@ export const INTERACTION_ACTIONS = ['click', 'double-click', 'context-menu', 'dr
   'api-meta', 'api-source', 'api-build', 'api-bibliography', 'api-google', 'api-agent',
   'canvas-style', 'canvas-attr', 'canvas-text', 'canvas-edit', 'canvas-remove', 'canvas-insert', 'canvas-move', 'canvas-duplicate', 'canvas-reorder',
   'extension-activate', 'extension-command', 'extension-open', 'extension-close', 'extension-save', 'extension-edit', 'extension-build', 'extension-sync', 'extension-agent', 'extension-update'] as const;
-export const INTERACTION_OUTCOMES = ['attempt', 'changed', 'unchanged', 'removed', 'emptied', 'success', 'failed', 'denied', 'missing', 'conflict', 'invalid', 'offline', 'online', 'cancelled'] as const;
+/** `unavailable`: the server's address answered for it that it is not answering (a proxy's 502/503/504 — restarting for
+ *  an update, ~20 s per deploy on overlyx.app); `failed` (5xx) is then the server's own error, `offline` no answer at all. */
+export const INTERACTION_OUTCOMES = ['attempt', 'changed', 'unchanged', 'removed', 'emptied', 'success', 'failed', 'denied', 'missing', 'conflict', 'invalid', 'offline', 'online', 'cancelled', 'unavailable'] as const;
 export const INTERACTION_TARGETS = ['ui', 'text', 'math', 'table', 'note', 'comment', 'greyedout', 'inset', 'figure', 'toolbar', 'menu', 'dialog', 'form', 'files', 'tabs', 'sidebar', 'source', 'pdf', 'canvas', 'home', 'api'] as const;
 const FIELDS = {
   selection: ['none', 'caret', 'range', 'node'],
@@ -51,7 +53,8 @@ export function apiInteraction(method: string, url: string): InteractionAction |
   return method === 'GET' ? 'api-read' : 'api-write';
 }
 export function requestOutcome(status: number): InteractionOutcome {
-  return status === 0 ? 'offline' : status < 400 ? 'success' : status === 401 || status === 403 ? 'denied' : status === 404 ? 'missing' : status === 409 ? 'conflict' : status < 500 ? 'invalid' : 'failed';
+  return status === 0 ? 'offline' : status < 400 ? 'success' : status === 401 || status === 403 ? 'denied' : status === 404 ? 'missing' : status === 409 ? 'conflict' : status < 500 ? 'invalid'
+    : status === 502 || status === 503 || status === 504 ? 'unavailable' : 'failed';
 }
 
 export function canvasInteraction(type: unknown): InteractionAction | null {

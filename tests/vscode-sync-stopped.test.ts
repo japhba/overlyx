@@ -149,12 +149,12 @@ it('counts what the sync did and when it went out of step and came back, never o
   status({ state: 'idle', message: '' });
   expect(events).toEqual([]);
 
-  status({ state: 'offline', message: 'cannot reach https://overlyx.app' });
+  status({ state: 'offline', http: 0, message: 'cannot reach https://overlyx.app' });
   for (let i = 0; i < 4; i++) {                                   // retries that fail: the same spell
     e.inner.mockRejectedValueOnce(new Error('cannot reach https://overlyx.app'));
     status({ state: 'syncing' });
     await e.round().catch(() => undefined);
-    status({ state: i % 2 ? 'error' : 'offline', message: 'cannot reach https://overlyx.app' });
+    status({ state: 'offline', http: 0, message: 'cannot reach https://overlyx.app' });
   }
   await vi.advanceTimersByTimeAsync(40_000);
   await round();
@@ -164,4 +164,43 @@ it('counts what the sync did and when it went out of step and came back, never o
   events.length = 0;
   status({ state: 'signin', message: '401 Unauthorized' });         // the sign-in stopped working
   expect(events.map(x => x[0])).toEqual(['denied']);
+});
+
+/**
+ * Why a folder went out of step, in the statistics' fixed words: the 88 "extension-sync failed" of
+ * the week to 5 Dec 2026 were the deploys' restarts (Caddy's 502 for ~20 s), which could not be told
+ * from a sync that does not work. Now the server's answer is classed as core requestOutcome does
+ * ('api') and a failure on this computer is 'files'; a spell counts once per cause, not per retry.
+ */
+it('says why a folder is out of step — a restart, no connection, the server\'s error, a failure here — once per cause', async () => {
+  const dir = path.join(root, 'paper');
+  fs.mkdirSync(path.join(dir, '.git', 'overlyx-sync'), { recursive: true });
+  mock.targets.set(dir, { host: 'https://overlyx.app', project: 'example/paper', remote: 'origin' });
+  mock.folders = [{ uri: { scheme: 'file', fsPath: dir } }];
+  const ctx = { globalState: memento(), workspaceState: memento(), subscriptions: [] };
+  contexts.push(ctx);
+  const events: string[] = [];
+  setupSync(ctx as never, e => { throw e; }, (outcome, _ms, where) => events.push(`${where ?? 'ui'}: ${outcome}`));
+  await vi.waitFor(() => expect(mock.engines[0]?.watch).toHaveBeenCalledOnce());
+  const e = mock.engines[0];
+  const status = (patch: Record<string, unknown>) => { e.status = { ...e.status, ...patch }; e.o.onStatus(e.status); };
+
+  status({ state: 'idle', message: '' });
+  for (let i = 0; i < 4; i++) {                                   // a deploy: the long poll cut, then retries for ~20 s
+    status({ state: 'syncing' });
+    status({ state: 'offline', http: 502, message: 'overlyx.app is not answering just now (502 Bad Gateway) — restarting for an update?' });
+  }
+  await vi.advanceTimersByTimeAsync(20_000);
+  status({ state: 'idle', message: '' });
+  expect(events).toEqual(['ui: online', 'api: unavailable', 'ui: online']);
+
+  events.length = 0;
+  status({ state: 'offline', http: 0, message: 'cannot reach https://overlyx.app: fetch failed' });
+  status({ state: 'offline', http: 0, message: 'cannot reach https://overlyx.app: fetch failed' });
+  status({ state: 'error', http: 500, message: 'something broke' });             // back, but the server fails
+  status({ state: 'error', http: 403, message: 'no access to this project' });
+  status({ state: 'error', http: null, message: 'EACCES: permission denied' });   // git or the file system here
+  status({ state: 'error', http: null, message: 'EACCES: permission denied' });
+  status({ state: 'idle', message: '' });
+  expect(events).toEqual(['api: offline', 'api: failed', 'api: denied', 'files: failed', 'ui: online']);
 });

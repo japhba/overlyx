@@ -358,6 +358,49 @@ describe('what the status says', () => {
     expect(e.status.state).toBe('offline');
     e.stop();
   });
+
+  /**
+   * overlyx.app is behind Caddy: for the ~20 s of every deploy's restart Caddy answers 502 with an
+   * empty body. That is the server out of reach, not an error — the week to 5 Dec 2026 counted 88
+   * "extension-sync failed", one per synced clone per restart. `http` says which answer it was (the
+   * statistics' class), null when the failure was on this computer.
+   */
+  it('a server restarting behind its proxy (502) is out of reach, not an error; its own error and a failure here are errors', async () => {
+    const p = await project('restart', { 'a.txt': 'a\n' });
+    const upstream = new URL(host);
+    let answer: 'pass' | 'down' | 'broken' = 'pass';
+    const proxy = http.createServer((req, res) => {
+      if (answer === 'down') { res.writeHead(502); res.end(); return; }   // (Caddy: the upstream refused the connection)
+      if (answer === 'broken') { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'something broke' })); return; }
+      const up = http.request({ host: upstream.hostname, port: upstream.port, path: req.url, method: req.method, headers: req.headers }, r => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res); });
+      req.pipe(up);
+    });
+    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+    const e = new SyncEngine({ dir: p.clone, host: `http://127.0.0.1:${(proxy.address() as { port: number }).port}`, project: p.key, remote: 'origin', auth, client: 'a laptop', app: 'vscode' });
+    try {
+      await e.sync();
+      expect(e.status.state).toBe('idle');
+      answer = 'down';
+      writeFileSync(join(p.clone, 'a.txt'), 'a, saved during the restart\n');
+      await expect(e.sync()).rejects.toThrow(/not answering just now \(502 Bad Gateway\)/);
+      expect(e.status).toMatchObject({ state: 'offline', http: 502 });
+      answer = 'broken';
+      await expect(e.sync()).rejects.toThrow(/something broke/);
+      expect(e.status).toMatchObject({ state: 'error', http: 500 });
+      answer = 'pass';
+      await e.sync();                                               // back: what was saved meanwhile goes up
+      expect(e.status.state).toBe('idle');
+      expect(p.server('a.txt')).toBe('a, saved during the restart\n');
+      rmSync(join(p.clone, '.git', 'overlyx-sync', 'state.json'));   // a failure here: not an answer of the server
+      mkdirSync(join(p.clone, '.git', 'overlyx-sync', 'state.json'));
+      await expect(e.sync()).rejects.toThrow();
+      expect(e.status).toMatchObject({ state: 'error', http: null });
+    } finally {
+      e.stop();
+      proxy.closeAllConnections();
+      await new Promise<void>(resolve => proxy.close(() => resolve()));
+    }
+  });
 });
 
 describe('a file larger than the sync carries (20 MB)', () => {

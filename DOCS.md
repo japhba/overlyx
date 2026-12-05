@@ -621,7 +621,10 @@ blend.
   offline, an error, paused by git, another branch or an older checkout — not "synced by another
   window", the engine's `status.cause` `lock`, and not the user's own Pause) is said once in a
   notification (*Sync Now* / *Show Log*), not only by the status bar; back in step, a status bar
-  message says so, and the next spell may notify again (test `vscode-sync-stopped`). A clone *inside* a workspace
+  message says so, and the next spell may notify again (test `vscode-sync-stopped`). Offline is no
+  answer and also a proxy's 502/503/504 (`GATEWAY`: Caddy answers so for the ~20 s of each deploy's
+  restart — shown as an error, every deploy made every synced clone look broken until 5 Dec 2026);
+  an error is any other answer, or git or the file system here (`status.http` null). A clone *inside* a workspace
   folder is synced too, without being added to the workspace (14 Oct 2026; a paper in a subdirectory
   or submodule of its code's repository): `nestedClones` searches each folder that is not a clone
   itself breadth first, three levels down, at most 2000 directories (hidden ones, `node_modules`,
@@ -963,9 +966,13 @@ blend.
   outcomes add fixed categories and duration buckets. The sync of a folder is counted by its changes
   of state and its work, not by its rounds (one runs every minute and after every change on either
   side; counted per round they were 83 % of a week's events, 28 Nov 2026): `online` when it starts or
-  comes back in step (with how long it was out), `offline` / `failed` once when a spell out of step
-  begins, `denied` when the sign-in stops working, `changed` for a round that moved files, `conflict`
-  for one with conflicts. Older extension builds still send `extension-sync success` per round: the
+  comes back in step (with how long it was out), why it went out of step once per cause — the
+  server's answer as `api: …` by core `requestOutcome` (`offline` no answer, `unavailable` its
+  proxy's 502–504: overlyx.app restarting for a deploy, ~20 s; `failed` the server's own error;
+  `denied` / `missing` / `invalid` a refused request) or `files: failed` (git or the file system on
+  that computer) —, `denied` when the sign-in stops working, `changed` for a round that moved files,
+  `conflict` for one with conflicts. (Until 5 Dec 2026 every answer but none was `failed`: a week's
+  88 were the deploys' restarts.) Older extension builds still send `extension-sync success` per round: the
   receiver drops exactly that event (`usageReport.ts PER_ROUND_SYNC`) and the report leaves out the
   rows stored before. Events pass through VS Code's
   `TelemetryLogger` with built-in common properties disabled; they require telemetry level **All**

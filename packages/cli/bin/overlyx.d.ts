@@ -17,6 +17,8 @@ export interface SyncStatus {
   /** why a paused engine waits: another engine syncs the clone (it is in step), another branch, git busy, an older checkout */
   cause?: 'lock' | 'branch' | 'git' | 'checkout' | null;
   message: string;
+  /** offline / error: the HTTP status of the answer that failed the round (0: no answer; 502–504: the server's proxy — restarting), null: the failure was on this computer (git, the file system) */
+  http?: number | null;
   lastSync: number;
   conflicts: (SyncChanges['conflicts'][number] & { at: number })[];
   waiting: string[];

@@ -42,6 +42,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { webFileAddress } from '@overlyx/core';
+import { requestOutcome, type InteractionOutcome, type InteractionTarget } from '@overlyx/core/interactions.ts';
 import { syncEngineFor, syncTarget, syncCredentials, knownSyncHosts, describeChanges, signInWithBrowser, signedInHosts, signOutOf, remoteProjects, cloneProject, enclosingRepo, addProjectSubmodule, ignoreInRepo, type SyncEngine, type SyncStatus, type SyncTarget, type SyncChanges, type SyncAuth } from '../../../cli/bin/overlyx.js';
 
 interface FolderSync {
@@ -65,19 +66,30 @@ interface FolderSync {
   /** since when the sync has not been in step (offline, an error, paused by git or a branch), and whether that was said */
   stoppedSince?: number | null;
   stopNoted?: boolean;
-  /** the state the usage statistics were last told of (in step, or not: offline or an error) — one event per change of it */
-  counted?: 'in' | 'out' | null;
+  /** the state the usage statistics were last told of — in step, or out of it and why (SyncFailure) — one event per change of it */
+  counted?: 'in' | SyncFailure | null;
 }
 
 /**
  * What the anonymous usage statistics learn of a folder's sync: its changes of state — in step
- * (`online`: started, or back, with how long it was not), the server out of reach (`offline`), an
- * error (`failed`), the sign-in refused (`denied`) — and the rounds that did something: files sent or
- * received (`changed`, with how long the round took), a change on both sides (`conflict`). Never a
- * round that found nothing: one runs every minute and after every change on either side, and counted
- * one by one (as "success", until 28 Nov 2026) they were 83,000 of a week's 100,000 events.
+ * (`online`: started, or back, with how long it was not), out of step and why (SyncFailure), the
+ * sign-in refused (`denied`) — and the rounds that did something: files sent or received (`changed`,
+ * with how long the round took), a change on both sides (`conflict`). Never a round that found
+ * nothing: one runs every minute and after every change on either side, and counted one by one (as
+ * "success", until 28 Nov 2026) they were 83,000 of a week's 100,000 events.
  */
-export type SyncEvent = 'online' | 'offline' | 'failed' | 'denied' | 'changed' | 'conflict';
+export type SyncEvent = InteractionOutcome;
+
+/**
+ * Why a folder is out of step, in the statistics' fixed words (nothing of a file or a message): the
+ * server's answer (`api`, by core requestOutcome: `offline` no answer, `unavailable` its proxy's
+ * 502–504 — restarting for an update —, `failed` its own error, `denied` / `missing` / `invalid` a
+ * refused request) or this computer (`files`: git or the file system — `failed`). Until 5 Dec 2026
+ * every answer but none was `failed`: the week's 88 were the deploys' restarts (Caddy's 502), which
+ * the statistics could not tell from a sync that does not work.
+ */
+type SyncFailure = `${'api' | 'files'}:${InteractionOutcome}`;
+const failureOf = (s: SyncStatus): SyncFailure => typeof s.http === 'number' ? `api:${requestOutcome(s.http)}` : s.state === 'offline' ? 'api:offline' : 'files:failed';
 
 const DEFAULT_HOST = 'https://overlyx.app';
 const hostName = (h: string) => new URL(h).host;
@@ -154,7 +166,7 @@ export async function nestedClones(root: string): Promise<string[]> {
   return found;
 }
 
-export function setupSync(context: vscode.ExtensionContext, report: (e: unknown, area: string) => void, track?: (outcome: SyncEvent, durationMs?: number) => void): void {
+export function setupSync(context: vscode.ExtensionContext, report: (e: unknown, area: string) => void, track?: (outcome: SyncEvent, durationMs?: number, where?: InteractionTarget) => void): void {
   const out = vscode.window.createOutputChannel('OverLyX Sync');
   const syncs = new Map<string, FolderSync>();
   const config = () => vscode.workspace.getConfiguration('overlyx');
@@ -209,17 +221,23 @@ export function setupSync(context: vscode.ExtensionContext, report: (e: unknown,
    * A spell out of step: offline, an error, paused by git or another branch — not "another window
    * syncs this clone" (it is in step there), not the user's own Pause (no engine then). It starts at
    * the first such status and ends at the next round in step; `stopNotice` says it once it lasts.
-   * The usage statistics hear of its start and end once (SyncEvent), not of the rounds in between.
+   * The usage statistics hear of its start and end once (SyncEvent), and of a change of its cause
+   * (SyncFailure: a restart that ends in an error), not of the rounds in between.
    */
   function noteStopped(f: FolderSync, s: SyncStatus): void {
     if (s.state === 'offline' || s.state === 'error' || (s.state === 'paused' && s.cause !== 'lock')) {
       f.stoppedSince ??= Date.now();
       // (paused by git or a branch is the user's own doing: not counted)
-      if (s.state !== 'paused' && f.counted !== 'out') { f.counted = 'out'; track?.(s.state === 'offline' ? 'offline' : 'failed'); }
+      const why = s.state === 'paused' ? null : failureOf(s);
+      if (why && f.counted !== why) {
+        f.counted = why;
+        const [where, outcome] = why.split(':') as [InteractionTarget, InteractionOutcome];
+        track?.(outcome, undefined, where);
+      }
       return;
     }
     if (s.state !== 'idle' && !(s.state === 'paused' && s.cause === 'lock')) return;
-    if (s.state === 'idle' && f.counted !== 'in') { track?.('online', f.counted === 'out' && f.stoppedSince ? Date.now() - f.stoppedSince : undefined); f.counted = 'in'; }
+    if (s.state === 'idle' && f.counted !== 'in') { track?.('online', f.counted && f.stoppedSince ? Date.now() - f.stoppedSince : undefined); f.counted = 'in'; }
     if (f.stopNoted) vscode.window.setStatusBarMessage(`$(check) OverLyX: ${f.target.project} is in step again`, 8000);
     f.stoppedSince = null; f.stopNoted = false;
   }

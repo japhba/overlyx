@@ -9,7 +9,7 @@
  */
 import * as vscode from 'vscode';
 import crypto from 'node:crypto';
-import { makeInteractionDetail, type InteractionAction, type InteractionOutcome } from '@overlyx/core/interactions.ts';
+import { makeInteractionDetail, type InteractionAction, type InteractionOutcome, type InteractionTarget } from '@overlyx/core/interactions.ts';
 import { reliabilityDurationBucket } from '@overlyx/core/reliability.ts';
 import { sanitizeUsageEvents, validUsageSession, type SafeUsageEvent } from '@overlyx/core/usagePayload.ts';
 import { broadcastUsageStats } from './appearance.ts';
@@ -175,7 +175,8 @@ export class OverlyxTelemetry implements ErrorReporter, vscode.Disposable {
     } catch { return 0; }
   }
 
-  track(action: InteractionAction, outcome: InteractionOutcome, durationMs?: number): void {
+  /** `where`: the side an outcome happened on, when not the interface's own ('api': the server's answer, 'files': this computer's files) */
+  track(action: InteractionAction, outcome: InteractionOutcome, durationMs?: number, where: InteractionTarget = 'ui'): void {
     try {
       if (!this.usageEnabled) return;
       if (!this.usageStarted) {
@@ -184,7 +185,7 @@ export class OverlyxTelemetry implements ErrorReporter, vscode.Disposable {
       }
       const detail = makeInteractionDetail(action, outcome);
       const dt = durationMs === undefined ? null : reliabilityDurationBucket(durationMs);
-      if (detail) this.logger.logUsage('usage', { name: 'interaction', detail, where: 'ui', ago: 0, session: this.usageSession, ...(dt === null ? {} : { dt }) });
+      if (detail) this.logger.logUsage('usage', { name: 'interaction', detail, where, ago: 0, session: this.usageSession, ...(dt === null ? {} : { dt }) });
     } catch { /* Diagnostics must never interrupt editing or saving. */ }
   }
 
