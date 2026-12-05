@@ -23,6 +23,21 @@ export function reloadHeld(): boolean {
   return false;
 }
 
+/**
+ * Something of this page met code of another build than the last it met — a deck's canvas runtime, which
+ * the server serves newest to every frame (deliverable/DeliverableEditor.tsx): OverLyX may have been
+ * deployed since this tab loaded. The check (App.tsx) runs now, not at its next quarter hour.
+ */
+const asked = new Set<() => void>();
+export function checkForUpdateNow(): void {
+  lastCheck = 0;
+  for (const f of asked) f();
+}
+export function onUpdateCheckAsked(f: () => void): () => void {
+  asked.add(f);
+  return () => { asked.delete(f); };
+}
+
 export async function newerVersionAvailable(opts: { minIntervalMs?: number } = {}): Promise<boolean> {
   if (!import.meta.env.PROD) return false;
   const now = Date.now();

@@ -88,7 +88,7 @@ import { createEditor, moveLocalCopies, type EditorHandle, type SaveState } from
 import { refreshMacros } from '../editor/macrodefs';
 import { describeChange } from '../editor/assembly';
 import { useProjectEvents, deletedHere, siblingDocument, SHARE_FOLDER_EVENT } from './FileBrowser';
-import { newerVersionAvailable, reloadHeld } from './update';
+import { newerVersionAvailable, onUpdateCheckAsked, reloadHeld } from './update';
 import { generateLyx } from './SourcePane';
 import { editorContext, viewDocId } from '../editor/context';
 import { parsePlace, showPlace, markPlace, webAppLink, type Place } from '../editor/permalink';
@@ -571,7 +571,8 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
     const onVisible = () => { if (document.visibilityState === 'visible') check(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', check);
-    return () => { alive = false; clearTimeout(t); clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('online', check); };
+    const offAsked = onUpdateCheckAsked(check);
+    return () => { alive = false; clearTimeout(t); clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('online', check); offAsked(); };
   }, [status.connected, updateReady]);
   useEffect(() => {
     if (!updateReady) return;

@@ -8,6 +8,7 @@ import { defineConfig, type Plugin } from 'vite';
 import path from 'node:path';
 import fs from 'node:fs';
 import { finalizeOfflineRuntime } from './offline-manifest';
+import { buildVersion } from '../build-version';
 
 const NM = path.resolve(__dirname, '../../node_modules');
 const OUT = path.resolve(__dirname, process.env.OVERLYX_RUNTIME_OUT ?? 'dist/_ol');
@@ -60,6 +61,8 @@ function enclosed(): Plugin {
 export default defineConfig({
   publicDir: false,
   plugins: [mathjax(), enclosed()],
+  // the build the runtime is (its `ready` says it: the editor of a tab older than it asks for the app's update check)
+  define: { 'import.meta.env.VITE_BUILD_VERSION': JSON.stringify(buildVersion) },
   resolve: { alias: { '@overlyx/core': path.resolve(__dirname, '../core/src') } },
   build: {
     outDir: OUT,

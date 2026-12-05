@@ -1544,6 +1544,11 @@ blend.
     `.dl-canvas` is `touch-action: none` — the iPad zoomed the whole page there). Three fingers: a tap
     or a swipe left undoes, a swipe right redoes (`history`, a "↶ Undo" sign; `triGesture`). The runtime's script is `/_ol/runtime.js?v=<its
     mtime>` (server `runtimeSrc`): cached for an hour, an open browser kept the old one after a deploy.
+    The other way round — a tab left open over a deploy runs its old editor against the newest runtime,
+    which every frame it opens gets — the runtime's `ready` carries its build (`build`, the build time
+    as the app's; none before 5 Dec 2026): one of another build than the last this tab met runs the app's
+    update check at once (app/update.ts `checkForUpdateNow`), which offers the reload, instead of at its
+    next quarter hour. Messages either side does not know are dropped, and new fields are optional.
     The view:
     zoomed in it pans as far as the slide's edges and a margin; a scroll, a finger or a pinch past
     that — or while the whole slide fits — pulls it against Apple's rubber-band resistance, the

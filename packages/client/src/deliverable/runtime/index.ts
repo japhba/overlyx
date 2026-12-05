@@ -553,7 +553,7 @@ function init(): void {
   if (MODE === 'edit' || MODE === 'thumb') {
     addEventListener('message', onMessage);
     const sz = pageSize();
-    post({ ol: 'ready', version: null, kind: state.kind, slides: slideBoxes(), width: sz.width, height: sz.height, docHeight: document.documentElement.scrollHeight, macros: window.__OL?.macros, solo: layoutHooks.solo?.() });
+    post({ ol: 'ready', version: null, kind: state.kind, slides: slideBoxes(), width: sz.width, height: sz.height, docHeight: document.documentElement.scrollHeight, macros: window.__OL?.macros, solo: layoutHooks.solo?.(), build: String(import.meta.env?.VITE_BUILD_VERSION ?? '') || undefined });
   }
   void settle().then(() => {
     slideBoxes();   // (numbers the slides for the renderer's screenshots)

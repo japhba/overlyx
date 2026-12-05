@@ -31,7 +31,7 @@ import type { FromRuntime, ToRuntime, SelItem, SlideBox, Tool, Path, HtmlOp, Del
 import { SlideView, fitScale, viewLevels, viewDetents, levelAt, levelAnchor, VIEW_FIT_NAMES, type ViewFit, type ViewLevels } from './viewport';
 import { pinchFactor, pinchLock, triGesture, type PinchLock } from './gestures';
 import { DetentPinch, stepOnto, type Detent, type Shown } from '../app/zoomdetent';
-import { holdReload } from '../app/update';
+import { holdReload, checkForUpdateNow } from '../app/update';
 import { refusalLabel, refusalTitle } from '../editor/refusal';
 import { zoomPill } from '../app/zoomhud';
 import { CornerButton, PanelIcon } from '../app/CornerButton';
@@ -141,6 +141,13 @@ function savePresenterPrefs(p: { on: boolean; notes: number }): void {
 const PRESENT_HERE_KEY = 'ol.presentHere';
 /** the build of OverLyX running here, told the other screens presenting (presentshare.ts staleness) */
 const BUILD: string = String(import.meta.env?.VITE_BUILD_VERSION ?? '');
+/**
+ * The build of the canvas runtime the frames of this tab had last (protocol `ready`). The server serves its
+ * newest to every frame — Present, Retry, the next deck opened —, so a tab left open over a deploy runs this
+ * editor against a newer runtime; one of another build than the last is the sign: the app's update check now
+ * (app/update.ts; it offers the reload, or does it while the tab is hidden and nothing is half-done).
+ */
+let runtimeBuild = '';
 /** a screen as the Window Management API tells of it */
 interface ScreenArea { availLeft: number; availTop: number; availWidth: number; availHeight: number }
 const CHECKER = 'repeating-conic-gradient(#e3e5e8 0 25%, #ffffff 0 50%) 0 0 / 16px 16px';
@@ -1336,6 +1343,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
             }
             canvasReady.current = true;
             setCanvasState('ready');
+            if (m.build && m.build !== runtimeBuild) { runtimeBuild = m.build; checkForUpdateNow(); }
             setKind(m.kind);
             kindRef.current = m.kind;
             if (m.width) setPageW(m.width);

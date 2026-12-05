@@ -412,8 +412,12 @@ export interface TextLook { fontSize: string; lineHeight: string; fontFamily: st
 export type FromRuntime =
   | { ol: 'exportedSvg'; id: number; svg?: string; error?: string }
   | { ol: 'offlineBoot'; opaque: true }
-  /** `macros`: those of the .tex files the page links (for LyX's formula editor) */
-  | { ol: 'ready'; version: number | null; kind: DeliverableKind; slides: SlideBox[]; width: number; height: number; docHeight: number; macros?: Record<string, MathJaxMacro>; solo?: Solo }
+  /**
+   * `macros`: those of the .tex files the page links (for LyX's formula editor). `build`: the runtime's build
+   * (the server serves the newest to every frame — an editor in a tab older than it is told so; none from a
+   * runtime before 5 Dec 2026)
+   */
+  | { ol: 'ready'; version: number | null; kind: DeliverableKind; slides: SlideBox[]; width: number; height: number; docHeight: number; macros?: Record<string, MathJaxMacro>; solo?: Solo; build?: string }
   | { ol: 'layout'; version: number | null; kind: DeliverableKind; slides: SlideBox[]; width: number; height: number; docHeight: number; solo?: Solo }
   /** `around`: the other objects on the selection's slide (frame px, as the items' rects) — none from an older runtime */
   | { ol: 'selection'; version: number; items: SelItem[]; around?: Rect[] }
