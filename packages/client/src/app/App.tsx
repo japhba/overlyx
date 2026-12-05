@@ -1296,7 +1296,9 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       }
     }
     await h.discardLocal();
-    await uiAlert('Document Replaced', `The document on the server was re-created while this copy was open, so the local copy cannot be merged and will be reloaded.${kept ? '\n\n' + kept : ''}`);
+    // (nothing of this copy's own to lose — a name used again after a rename, a history reset: the document as the server has it, said in the status bar)
+    if (pendingLocal) await uiAlert('Document Replaced', `The document on the server was re-created while this copy was open, so the local copy cannot be merged and will be reloaded.${kept ? '\n\n' + kept : ''}`);
+    else notify('The document was re-created on the server — showing it as it is there now');
     setReloadKey(k => k + 1);
   };
 
