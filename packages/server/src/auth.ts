@@ -10,7 +10,7 @@ import { notifySignup } from './mailer.ts';
 import { tidy } from '@overlyx/core/agentname.ts';
 import { isDriveCallback, finishConnect } from './gdocs/google.ts';
 import type { AccessScope } from './tokenAuth.ts';
-import { sessionGeneration } from './sessiongen.ts';
+import { sessionGeneration, sessionEnded, endSession } from './sessiongen.ts';
 import { addressKey } from './ratelimit.ts';
 
 export interface SessionUser {
@@ -86,20 +86,32 @@ export function toSessionUser(u: UserRow): SessionUser {
   return { id: u.id, username: u.username, name: u.display_name, color: u.color, isAdmin: !!u.is_admin, avatar: u.avatar_url ? `/api/users/${u.id}/avatar` : null, email: u.email, ...(u.is_guest ? { guest: true } : {}) };
 }
 
-export function signSession(u: SessionUser): string {
-  // (`gen`: the account's session generation — a password change moves it on and signs older cookies out, sessiongen.ts)
+/** a new session's id: one browser's sign-in, kept by every renewal of its cookie (sessiongen.ts endSession) */
+const newSessionId = () => crypto.randomBytes(16).toString('base64url');
+/** the session each signed-in user object came with (not a field of the user: that goes to the browser in /api/auth/me) */
+const sessions = new WeakMap<SessionUser, string>();
+/** the session (sid) a request's or a socket's user came in with; none for a cookie from before session ids */
+export function sessionOf(u: SessionUser | null | undefined): string | undefined { return u ? sessions.get(u) : undefined; }
+
+export function signSession(u: SessionUser, sid = newSessionId()): string {
+  // (`gen`: the account's session generation — a password change moves it on and signs older cookies out, sessiongen.ts;
+  // `sid`: this browser's session — signing out there ends it alone)
   const gen = sessionGeneration(u.id);
-  return jwt.sign({ sub: String(u.id), username: u.username, ...(gen ? { gen } : {}) }, JWT_SECRET, { expiresIn: `${config.sessionDays}d` });
+  return jwt.sign({ sub: String(u.id), username: u.username, ...(gen ? { gen } : {}), sid }, JWT_SECRET, { expiresIn: `${config.sessionDays}d` });
 }
 
-/** the account of a valid session cookie, and when the cookie was issued (seconds since the epoch) */
-function verifySession(token: string | undefined): { user: SessionUser; issuedAt: number } | null {
+/** the account of a valid session cookie, when the cookie was issued (seconds since the epoch), and its session */
+function verifySession(token: string | undefined): { user: SessionUser; issuedAt: number; sid?: string } | null {
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as { sub: string; gen?: number; iat?: number };
+    const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as { sub: string; gen?: number; iat?: number; sid?: unknown };
+    const sid = typeof payload.sid === 'string' ? payload.sid : undefined;
+    if (sid && sessionEnded(sid)) return null;
     const row = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(payload.sub)) as UserRow | undefined;
     if (!row || (payload.gen ?? 0) !== sessionGeneration(row.id)) return null;
-    return { user: toSessionUser(row), issuedAt: payload.iat ?? 0 };
+    const user = toSessionUser(row);
+    if (sid) sessions.set(user, sid);
+    return { user, issuedAt: payload.iat ?? 0, sid };
   } catch {
     return null;
   }
@@ -128,14 +140,20 @@ const RENEW_AFTER_S = 24 * 3600;
  * `sessionDays` from now, once a day on the app's own requests (`/api/…`, never a static file a cache
  * could keep) — so a session ends `sessionDays` after it was last used, not after the sign-in (until
  * 28 Nov 2026 everybody was signed out mid-work a month after signing in, however much they used it).
- * A password change still ends it: the renewed cookie carries the same session generation. A
- * guest's is not renewed: a guest lasts `sessionDays` from coming in, when access.ts pruneGuests
- * deletes it at the next start (renewed, it was deleted mid-work at the first deploy after a month).
+ * A password change still ends it: the renewed cookie carries the same session generation — and the
+ * same session id, so that signing out ends the renewed cookie and every copy of the old one alike (a
+ * cookie from before session ids gets one at its next request). A guest's is not renewed: a guest
+ * lasts `sessionDays` from coming in, when access.ts pruneGuests deletes it at the next start
+ * (renewed, it was deleted mid-work at the first deploy after a month).
  */
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
   const session = req.headers.cookie ? verifySession(parseCookie(req.headers.cookie).ol_session) : null;
   req.user = session?.user;
-  if (session && !session.user.guest && req.path.startsWith('/api/') && Date.now() / 1000 - session.issuedAt > RENEW_AFTER_S) setSessionCookie(req, res, session.user);
+  if (session && !session.user.guest && req.path.startsWith('/api/') && (!session.sid || Date.now() / 1000 - session.issuedAt > RENEW_AFTER_S)) {
+    const sid = session.sid ?? newSessionId();
+    sessions.set(session.user, sid);
+    setSessionCookie(req, res, session.user, sid);
+  }
   next();
 }
 
@@ -144,8 +162,9 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   next();
 }
 
-export function setSessionCookie(req: Request, res: Response, u: SessionUser): void {
-  res.cookie('ol_session', signSession(u), {
+/** `sid`: the session it renews (else a new one: a sign-in) */
+export function setSessionCookie(req: Request, res: Response, u: SessionUser, sid?: string): void {
+  res.cookie('ol_session', signSession(u, sid), {
     httpOnly: true, sameSite: 'lax', secure: config.publicUrl.startsWith('https') || req.secure,
     maxAge: config.sessionDays * 24 * 3600 * 1000, path: '/',
   });
@@ -205,7 +224,11 @@ export function authRouter(hooks: AuthHooks = {}): Router {
     } catch (e) { next(e); }
   });
 
-  r.post('/logout', (_req, res) => {
+  r.post('/logout', (req, res) => {
+    // this browser's session ends on the server too: a copy of its cookie signs nobody in any more
+    // (sessiongen.ts endSession — the account's other browsers stay signed in)
+    const sid = sessionOf(req.user);
+    if (req.user && sid) endSession(req.user.id, sid, Date.now() + config.sessionDays * 24 * 3600 * 1000);
     res.clearCookie('ol_session', { path: '/' });
     res.json({ ok: true });
   });

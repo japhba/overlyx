@@ -21,7 +21,7 @@ import { listMcpTokens, deleteMcpToken } from './mcpTokens.ts';
 import { cliDownloadRoutes } from './cliDownload.ts';
 import { cliLoginRoutes } from './cliLogin.ts';
 import { userSettings, setUserSettings, userKeys, setUserKeys, docFolds, setDocFolds, docPlace, setDocPlace, markDocOpened, lastOpenedByProject, lastFileByProject, openedFilesByProject } from './userSettings.ts';
-import { authMiddleware, authRouter, requireAuth, createUser, createGuest, generatePassword, setSessionCookie, toSessionUser, type SessionUser } from './auth.ts';
+import { authMiddleware, authRouter, requireAuth, createUser, createGuest, generatePassword, setSessionCookie, toSessionUser, sessionOf, type SessionUser } from './auth.ts';
 import { attachWebSocket, originAllowed } from './ws.ts';
 import { manager, docWorkers, projectChangedListeners, graphicsChangedListeners, DocumentPaused } from './docs.ts';
 import { writeRescuedEdits } from './rescue.ts';
@@ -528,7 +528,7 @@ api.get('/projects/:project/events', needReach, (req, res) => {
   graphicsChangedListeners.add(graphics);
   projectSettingsListeners.add(settings);
   req.on('close', cleanup);
-  req.on('close', holdOpen(req.user!.id, () => res.destroy()));   // ends when the session is signed out (sessiongen.ts)
+  req.on('close', holdOpen(req.user!.id, () => res.destroy(), sessionOf(req.user)));   // ends when the session is signed out (sessiongen.ts)
 });
 
 /** Tandem: the account's screens in the project tell each other what they show (tandem.ts) */

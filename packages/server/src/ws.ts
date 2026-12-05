@@ -10,7 +10,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { manager, type OpenDoc } from './docs.ts';
-import { userFromCookieHeader, type SessionUser } from './auth.ts';
+import { userFromCookieHeader, sessionOf, type SessionUser } from './auth.ts';
 import { roleAt, logAccess } from './access.ts';
 import { canonicalDocId } from './namespaces.ts';
 import { splitDocId, sanitizeAwarenessState, MAX_AWARENESS_STATE_JSON } from '@overlyx/core';
@@ -219,7 +219,7 @@ async function handleConnection(conn: WebSocket, docId: string, user: SessionUse
   // 'error': with no listener yet — its document still opening — that took the whole server down
   conn.on('error', () => { /* the socket closes; 'close' tidies up */ });
   // the session it came in with is signed out (a password change, sessiongen.ts): closed like a kick — it reconnects, if its browser has the new cookie
-  conn.on('close', holdOpen(user.id, () => { try { conn.close(4003, 'signed out'); } catch { /* ignore */ } }));
+  conn.on('close', holdOpen(user.id, () => { try { conn.close(4003, 'signed out'); } catch { /* ignore */ } }, sessionOf(user)));
   const early: (ArrayBuffer | Buffer)[] = [];
   const keep = (data: ArrayBuffer | Buffer) => { early.push(data); };
   conn.on('message', keep);

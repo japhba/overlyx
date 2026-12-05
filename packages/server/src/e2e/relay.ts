@@ -18,7 +18,7 @@ import type { Duplex } from 'node:stream';
 import type { WebSocket, WebSocketServer } from 'ws';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import type { SessionUser } from '../auth.ts';
+import { sessionOf, type SessionUser } from '../auth.ts';
 import { roleFor, atLeast } from '../access.ts';
 import { canonicalProject } from '../namespaces.ts';
 import { assertRoom, ProjectFullError } from '../projectsize.ts';
@@ -161,7 +161,7 @@ function connect(ws: WebSocket, project: string, doc: string, user: SessionUser,
   }, HEARTBEAT_MS);
   ws.on('pong', () => { alive = true; });
   // its session signed out (a password change, sessiongen.ts): closed, to reconnect with the browser's new cookie
-  const release = holdOpen(user.id, () => { try { ws.close(4003, 'signed out'); } catch { /* ignore */ } });
+  const release = holdOpen(user.id, () => { try { ws.close(4003, 'signed out'); } catch { /* ignore */ } }, sessionOf(user));
   const close = () => {
     release();
     clearInterval(timer);

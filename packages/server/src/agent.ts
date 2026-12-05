@@ -56,7 +56,7 @@ import {
 import type { AccessScope } from './tokenAuth.ts';
 import { projectOfDoc, type PMJSON } from '@overlyx/core';
 import { agentAuthorName } from '@overlyx/core/agentname.ts';
-import type { SessionUser } from './auth.ts';
+import { sessionOf, type SessionUser } from './auth.ts';
 import {
   keyHints, keyOf, setKey, removeKey, forgetKeys, keyProviderModels, isAgentProvider, isKeyProvider, KeyError, PROVIDER_NAMES,
   type AgentProvider, type ProviderModel,
@@ -1300,7 +1300,7 @@ export function agentRoutes(): express.Router {
     for (const h of hs) h.subscribers.add(sub);
     const hb = setInterval(() => res.write(': hb\n\n'), 20000);
     req.on('close', () => { clearInterval(hb); for (const h of hs) h.subscribers.delete(sub); });
-    req.on('close', holdOpen(req.user!.id, () => res.destroy()));   // ends when the session is signed out (sessiongen.ts)
+    req.on('close', holdOpen(req.user!.id, () => res.destroy(), sessionOf(req.user)));   // ends when the session is signed out (sessiongen.ts)
   });
 
   return r;
