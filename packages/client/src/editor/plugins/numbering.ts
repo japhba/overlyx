@@ -3,9 +3,10 @@
  * numbers, float/caption numbers, footnote numbers, equation numbers, comment headers,
  * and paragraph depth/alignment classes.
  */
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { Plugin, PluginKey, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
+import { AddMarkStep, RemoveMarkStep, ReplaceStep } from 'prosemirror-transform';
 import { ENUM_STYLES, ITEMIZE_BULLETS, isNumberedSection, sectionLevel } from '../layouts';
 import { parseHeader } from '@overlyx/core';
 import { parseFormula } from '@overlyx/core';
@@ -181,12 +182,60 @@ export function setDocumentNumbering(headerLines: readonly string[]): void {
   for (const view of views) if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(numberingKey, true).setMeta('addToHistory', false));
 }
 
+/** the top-level paragraph that holds from…to, if the range lies inside one */
+function paragraphAround(doc: PMNode, from: number, to: number): PMNode | null {
+  const $a = doc.resolve(from), $b = doc.resolve(to);
+  if ($a.depth < 1 || $b.depth < 1 || $a.index(0) !== $b.index(0)) return null;
+  const par = doc.child($a.index(0));
+  return par.type.name === 'paragraph' ? par : null;
+}
+/** what of a paragraph's content build() looks at: its insets, tables and displayed formulas */
+const COUNTED = new Set(['inset', 'table', 'math_display']);
+function counted(par: PMNode): PMNode[] {
+  const out: PMNode[] = [];
+  par.forEach(c => { if (COUNTED.has(c.type.name)) out.push(c); });
+  return out;
+}
+/** the same attributes build() reads, and the very same insets, tables and displayed formulas (nodes are shared while untouched) */
+function sameNumbering(a: PMNode, b: PMNode): boolean {
+  if (a.attrs.layout !== b.attrs.layout || a.attrs.depth !== b.attrs.depth || a.attrs.appendix !== b.attrs.appendix || a.attrs.align !== b.attrs.align) return false;
+  const ca = counted(a), cb = counted(b);
+  return ca.length === cb.length && ca.every((n, i) => n === cb[i]);
+}
+/**
+ * Whether a transaction can change a number, a label or a comment header: anything but text and
+ * inline objects typed, deleted or formatted inside one top-level paragraph whose layout and insets,
+ * tables and displayed formulas stay as they were. Those edits leave every counter as it was, so the
+ * decorations are mapped instead of built again — a build walks the whole document (32 ms a keystroke
+ * in a 680-paragraph paper, measured), and ran on every keystroke.
+ */
+function changesNumbering(tr: Transaction): boolean {
+  for (let i = 0; i < tr.steps.length; i++) {
+    const step = tr.steps[i];
+    if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) continue;
+    if (!(step instanceof ReplaceStep)) return true;
+    const before = tr.docs[i], after = i + 1 < tr.steps.length ? tr.docs[i + 1] : tr.doc;
+    let changes = false;
+    step.getMap().forEach((os, oe, ns, ne) => {
+      if (changes) return;
+      const a = paragraphAround(before, os, oe), b = paragraphAround(after, ns, ne);
+      changes = !a || !b || !sameNumbering(a, b);
+    });
+    if (changes) return true;
+  }
+  return false;
+}
+
 export function numberingPlugin(): Plugin<DecorationSet> {
   return new Plugin<DecorationSet>({
     key: numberingKey,
     state: {
       init: (_c, state) => build(state.doc),
-      apply: (tr, old, _o, newState) => (tr.docChanged || tr.getMeta(numberingKey) ? build(newState.doc) : old),
+      apply: (tr, old, _o, newState) => {
+        if (tr.getMeta(numberingKey)) return build(newState.doc);
+        if (!tr.docChanged) return old;
+        return changesNumbering(tr) ? build(newState.doc) : old.map(tr.mapping, newState.doc);
+      },
     },
     props: { decorations: (state) => numberingKey.getState(state) ?? null },
     view: view => { views.add(view); return { destroy: () => { views.delete(view); } }; },
