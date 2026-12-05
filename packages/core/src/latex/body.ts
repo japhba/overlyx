@@ -393,13 +393,15 @@ export function latexParagraphs(ctx: ExportContext, text: TextInfo, os: TexStrea
       continue;
     }
     const style = styleOf(ctx, par, rp);
-    // title handling
-    if (style.inTitle) {
+    // title handling — of the main text only: a title block opened in an inset's text (a note's
+    // commented-out \author lines) would be closed outside it, in the main text (LyX keeps these
+    // flags in run parameters that insets get a copy of)
+    if (text.isMainText && style.inTitle) {
       if (!ctx.haveMaketitle && !ctx.needMaketitle) {
         ctx.needMaketitle = true;
         if (ctx.dc.titleLatexType === 'Environment') os.write(`\\begin{${ctx.dc.titleLatexName}}\n`);
       }
-    } else if (ctx.needMaketitle && !ctx.haveMaketitle && !style.inPreamble && !rp.inTitle) {
+    } else if (text.isMainText && ctx.needMaketitle && !ctx.haveMaketitle && !style.inPreamble && !rp.inTitle) {
       if (ctx.dc.titleLatexType === 'Environment') os.write(`\\end{${ctx.dc.titleLatexName}}\n`);
       else os.write(`\\${ctx.dc.titleLatexName}\n`);
       ctx.haveMaketitle = true;

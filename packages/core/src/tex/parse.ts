@@ -201,8 +201,11 @@ interface TextCtx {
   rawDepth: number;
 }
 
-/** bracket: the text of an optional argument, which the first `]` outside braces closes (as in TeX) */
-interface Stop { close?: boolean; env?: string; item?: boolean; cell?: boolean; itemStart?: number; endgroup?: boolean; bracket?: boolean }
+/**
+ * bracket: the text of an optional argument, which the first `]` outside braces closes (as in TeX);
+ * rawArg: inside an unknown command's argument, where braces are the command's syntax (key={a, b})
+ */
+interface Stop { close?: boolean; env?: string; item?: boolean; cell?: boolean; itemStart?: number; endgroup?: boolean; bracket?: boolean; rawArg?: boolean }
 type StopReason = 'eof' | 'close' | 'end' | 'item' | 'amp' | 'newrow' | 'endgroup' | 'bracket';
 
 const cloneState = (st: State): State => ({ font: { ...st.font }, change: st.change ? { ...st.change } : undefined });
@@ -634,11 +637,14 @@ class BodyParser {
           const align = ctx.align;
           const start = { par: ctx.cur, pars: ctx.pars.length, items: ctx.cur?.items.length ?? 0, tail: tailText(ctx.cur) };
           this.groupDepth++;
-          const r = this.parseText(s, ctx, cloneState(st), { ...stop, close: true, item: false, endgroup: false });
+          const inner = cloneState(st);
+          const r = this.parseText(s, ctx, inner, { ...stop, close: true, item: false, endgroup: false });
           this.groupDepth--;
           ctx.align = align;
           if (script) this.pushERT(ctx, st, '}');
-          else if (r === 'close') this.keepGroupOfRaw(ctx, st, start);
+          // (in an unknown command's argument every group keeps its braces, but one that declares a
+          // font — {\small …}, whose braces the writer writes itself)
+          else if (r === 'close') this.keepGroupOfRaw(ctx, st, start, !!stop.rawArg && sameFont(inner.font, st.font));
           if (r === 'close' || r === 'eof') continue;
           return r;   // \end / \item / cell separator inside a group: propagate
         }
@@ -698,7 +704,7 @@ class BodyParser {
    * A group of text and modelled fonts only (`{\small …}`) is the fonts' business: the writer groups
    * them itself.
    */
-  private keepGroupOfRaw(ctx: TextCtx, st: State, start: { par: Paragraph | null; pars: number; items: number; tail: string | null }): void {
+  private keepGroupOfRaw(ctx: TextCtx, st: State, start: { par: Paragraph | null; pars: number; items: number; tail: string | null }, always = false): void {
     // the paragraphs the group's content went into: from the one it began in (a group may hold
     // paragraph breaks and environments: {\setlength…  …  }, \twocolumn[{… \begin{abstract}…}])
     const i0 = start.par ? ctx.pars.lastIndexOf(start.par) : start.pars;
@@ -714,9 +720,13 @@ class BodyParser {
     }
     const from = start.par ? start.items : 0;
     const content = [p.items.slice(from), ...ctx.pars.slice(i0 + 1).map(q => q.items)].flat();
-    if (!content.some(it => it.kind === 'inset' && it.inset.type === 'Text' && it.inset.name === 'ERT' && /\\[A-Za-z@]/.test(ertText(it.inset.paragraphs)))) return;
-    // what the group began with may have been appended to the item before it: split it off
+    // what the group began with may have been appended to the item before it (split off below)
     const before = p.items[from - 1];
+    if (always) {
+      // but not the writer's own {*} {[} {]}: it writes the character so again
+      const grown = before?.kind === 'text' && start.tail !== null ? before.text.slice(start.tail.length) : '';
+      if (content.every(it => it.kind === 'text') && /^[*[\]]$/.test(grown + content.map(it => (it as { text: string }).text).join(''))) return;
+    } else if (!content.some(it => it.kind === 'inset' && it.inset.type === 'Text' && it.inset.name === 'ERT' && /\\[A-Za-z@]/.test(ertText(it.inset.paragraphs)))) return;
     if (before && start.tail !== null) {
       const now = itemText(before) ?? '';
       if (now.length > start.tail.length) {
@@ -1550,7 +1560,7 @@ class BodyParser {
         const align = ctx.align, open = ctx.openBrackets;
         ctx.openBrackets = 0;
         ctx.rawDepth++;
-        const r = this.parseText(s, ctx, cloneState(st), { ...stop, close: false, item: false, endgroup: false, bracket: true });
+        const r = this.parseText(s, ctx, cloneState(st), { ...stop, close: false, item: false, endgroup: false, bracket: true, rawArg: false });
         ctx.rawDepth--;
         ctx.align = align;
         ctx.openBrackets = open;
@@ -1565,7 +1575,7 @@ class BodyParser {
         this.pushERT(ctx, st, '{');
         const align = ctx.align;
         ctx.rawDepth++;
-        const r = this.parseText(s, ctx, cloneState(st), { ...stop, close: true, item: false, endgroup: false });
+        const r = this.parseText(s, ctx, cloneState(st), { ...stop, close: true, item: false, endgroup: false, rawArg: true });
         ctx.rawDepth--;
         ctx.align = align;
         this.pushERT(ctx, st, '}');
@@ -1832,8 +1842,10 @@ class BodyParser {
     // paragraph (\column{…}) with the content after it, as for the command form
     if (env === 'column' && ctx.envLayout?.startsWith('Columns') && this.dc.styles.has('Column')) { this.handleColumnEnv(s, ctx, st); return; }
     // environments from the layout files
+    // — not a title-block one inside raw LaTeX (elsarticle's \begin{frontmatter}, an unknown
+    // environment): the writer would open the title block (\begin{frontmatter}, \maketitle) again around it
     const style = this.envStyles.get(env);
-    if (style) { this.handleEnvLayout(s, ctx, st, env, style); return; }
+    if (style && !(ctx.rawDepth && style.inTitle)) { this.handleEnvLayout(s, ctx, st, env, style); return; }
     const il = this.envInsets.get(env);
     if (il) {
       const { name, arg } = insetNameOf(il);

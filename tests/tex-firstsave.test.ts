@@ -261,6 +261,29 @@ Further sentences follow here.
 \\end{document}
 `;
 
+/** An Elsevier article: the title block is the class's frontmatter environment, with \affiliation keys in braces. */
+const ELSARTICLE = `\\documentclass[preprint,12pt]{elsarticle}
+\\usepackage{amssymb}
+\\journal{Example Journal}
+\\begin{document}
+\\begin{frontmatter}
+\\title{A Title of Some Length}
+\\author[a]{First Author}
+\\affiliation[a]{organization={Department of Things, Some University},city={Town},country={Country}}
+\\begin{abstract}
+The abstract describes the results briefly.
+\\end{abstract}
+\\begin{keyword}
+first \\sep second
+\\end{keyword}
+\\end{frontmatter}
+
+\\section{Introduction}
+Body text with several words.
+
+\\end{document}
+`;
+
 const CHILD = `%% overlyx-settings: {"textclass":"article"}
 \\begin{center}
 \\begin{tabular}{llr}
@@ -296,6 +319,7 @@ const CASES: Case[] = [
   { name: 'hand-written paper', text: HANDWRITTEN },
   { name: 'child of tables', text: CHILD },
   { name: 'two-column title block', text: TITLEBLOCK },
+  { name: 'Elsevier frontmatter', text: ELSARTICLE },
 ];
 
 function tools(c: Case) {

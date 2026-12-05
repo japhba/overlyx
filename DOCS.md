@@ -5827,8 +5827,11 @@ invisible to LaTeX itself:
   raw LaTeX (shown like LyX's ERT) with its arguments still editable as text; LyX-specific
   spellings (`\SpecialChar`, protected spaces, …) are written as their LaTeX equivalents. Inside
   such raw LaTeX (an environment OverLyX does not know, like `titlepage`; an unknown command's
-  argument) an alignment declaration (`\centering`), an alignment environment and a heading stay
-  raw too, and what is declared inside ends with it — as it does in a group that holds raw LaTeX:
+  argument) an alignment declaration (`\centering`), an alignment environment, a heading and a
+  title-block layout (elsarticle's `\begin{frontmatter}` holding `\begin{abstract}`: the writer would
+  open the title block again around it) stay raw too, braces inside an unknown command's argument
+  are its syntax and stay as written (`\affiliation{organization={Dept, University}}`; a group that
+  declares a font is the writer's), and what is declared inside ends with it — as it does in a group that holds raw LaTeX:
   its braces (or `\begingroup`/`\endgroup`) stay, as raw LaTeX, so `{\mymacro} text` and
   `{\setlength{…}{…} …}` keep their scope, also across paragraphs where neither brace is in an
   aligned, nested or environment paragraph (`{\VERYHuge … \par}`). An unknown command's optional

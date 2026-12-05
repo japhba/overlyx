@@ -134,4 +134,31 @@ describe('the author\'s LaTeX is written back as it was', () => {
     r = roundTrip(doc('\\mybox[width=0.5\\linewidth]{Text}'));
     expect(r.body).toBe('\\mybox[width=0.5\\linewidth]{Text}');
   });
+
+  it('braces inside an unknown command\'s argument stay: \\affiliation{organization={Dept, University}}, \\captionsetup{font={small,it}}', () => {
+    const r = roundTrip(doc('\\affiliation[a]{organization={Department of Things, Some University},city={Town}}\n\n\\mycmd{The {TeX} book} and \\captionsetup{font={small,it}}.'));
+    expect(r.body).toContain('\\affiliation[a]{organization={Department of Things, Some University},city={Town}}');
+    expect(r.body).toContain('\\mycmd{The {TeX} book} and \\captionsetup{font={small,it}}.');
+  });
+
+  it('a title environment kept as raw LaTeX (elsarticle\'s frontmatter) is not opened a second time around the abstract', () => {
+    const src = doc('\\begin{frontmatter}\n\\title{A Title}\n\\author[a]{First Author}\n\\affiliation[a]{organization={Some University, Dept},city={Town}}\n\\begin{abstract}\nThe abstract text.\n\\end{abstract}\n\\begin{keyword}\none \\sep two\n\\end{keyword}\n\\end{frontmatter}\n\n\\section{Introduction}\nBody text.', '', 'elsarticle');
+    const r = roundTrip(src);
+    expect(r.body.match(/\\begin\{frontmatter\}/g)).toHaveLength(1);
+    expect(r.body.match(/\\end\{frontmatter\}/g)).toHaveLength(1);
+    expect(r.body).toMatch(/\\begin\{abstract\}\s*The abstract text\.\s*\\end\{abstract\}\s*\\begin\{keyword\}/);
+    expect(r.body).toContain('organization={Some University, Dept}');
+    expect(r.body.indexOf('\\end{frontmatter}')).toBeLessThan(r.body.indexOf('\\section{Introduction}'));
+  });
+
+  it('title commands inside a note do not open a title block that the main text then closes', () => {
+    const r = roundTrip(doc('%% @note\n%% \\author{Second Author}\n%% @end\n\n\\begin{frontmatter}\n\\title{T}\n\\end{frontmatter}\n\nText.', '', 'elsarticle'));
+    const live = r.body.split('\n').filter(l => !l.startsWith('%'));
+    expect(live.filter(l => /\\begin\{frontmatter\}/.test(l))).toHaveLength(live.filter(l => /\\end\{frontmatter\}/.test(l)).length);
+    expect(r.body).toContain('%% \\author{Second Author}');
+    // nor does a note inside the title block (REVTeX's abstract) get the \maketitle, commented out
+    const t = roundTrip(doc('\\title{T}\n\\author{A}\n\\begin{abstract}\nShort.\n\\begin{description}\n\\item [{Usage}] Some purposes.%\n%% @note collapsed\n%% a remark\n%% @end\n\n\\end{description}\n\\end{abstract}\n\\maketitle\n\nText.', '', 'revtex4-1'));
+    expect(t.body.split('\n').filter(l => l.includes('\\maketitle'))).toEqual(['\\maketitle']);
+    expect(t.body.indexOf('\\maketitle')).toBeGreaterThan(t.body.indexOf('\\end{abstract}'));
+  });
 });
