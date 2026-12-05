@@ -6,13 +6,15 @@ export interface ReferenceTarget { key: string; title: string; kind: string; nod
 export interface ReferenceOptions { tuple?: 'list' | 'range'; caps?: boolean; targets?: ReferenceTarget[]; reserved?: string[] }
 
 /** Numbered objects can be referenced before the author has created a label. */
-export function referenceTargets(doc: PMNode, layouts: { name: string; isNumbered?: boolean; tocLevel?: number }[] = []): ReferenceTarget[] {
+export function referenceTargets(doc: PMNode, layouts: { name: string; isNumbered?: boolean; tocLevel?: number; labelType?: string }[] = []): ReferenceTarget[] {
   const out: ReferenceTarget[] = [];
   doc.descendants((node, pos) => {
     let kind = '', at = pos + node.nodeSize - 1;
     if (node.type.name === 'paragraph') {
       const layout = layouts.find(l => l.name === node.attrs.layout);
       if ((layout?.tocLevel !== undefined && layout.tocLevel >= -2 && layout.tocLevel < 10) || /^(Part|Chapter|Section|Subsection|Subsubsection)$/.test(node.attrs.layout)) kind = 'section';
+      // a numbered list's item (Enumerate, or a layout of its kind: LabelType Enumerate) is numbered too — by its list, not as a theorem
+      else if (layout?.labelType === 'Enumerate' || node.attrs.layout === 'Enumerate') kind = 'list item';
       else if (layout?.isNumbered || /^(Theorem|Lemma|Proposition|Corollary|Definition|Example)/.test(node.attrs.layout)) kind = 'theorem';
     } else if (node.type.name === 'inset' && ['Float', 'Wrap'].includes(node.attrs.name)) {
       kind = String(node.attrs.arg || 'figure');
@@ -57,7 +59,7 @@ export function referenceTransaction(state: EditorState, names: string, kind: st
     state.doc.descendants((node, at) => { if (node === target.node) { pos = at; return false; } return true; });
     if (pos < 0) throw new Error('The target changed while this dialog was open; select it again');
     if (target.label) { resolved.push(target.label); continue; }
-    const prefix = ({ section: 'sec', figure: 'fig', table: 'tab', equation: 'eq', theorem: 'thm' } as Record<string, string>)[target.kind] ?? 'obj';
+    const prefix = ({ section: 'sec', figure: 'fig', table: 'tab', equation: 'eq', theorem: 'thm', 'list item': 'item' } as Record<string, string>)[target.kind] ?? 'obj';
     const stem = prefix + ':' + (target.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'target');
     let label = stem, i = 2;
     while (reserved.has(label)) label = stem + '-' + i++;
