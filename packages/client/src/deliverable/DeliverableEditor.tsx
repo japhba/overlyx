@@ -1467,7 +1467,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         // (a click in the slide list: with Shift or Ctrl/⌘ it selects several — slideselection.ts)
         // (before the canvas has told its slides: the slide to show once it has — backTo, as the one looked at last)
         case 'goto': if (fromRail && !slidesRef.current.length) { backTo.current = m.slide; break; }
-          if (fromRail) { railKeys.current = true; slideList.pick(m.slide, m.shift ? 'range' : m.ctrl ? 'toggle' : 'one'); if (m.open) slideList.open(); break; } setCurrent(m.slide); toCanvas({ ol: 'scrollTo', slide: m.slide, smooth: false }); toRail({ ol: 'current', slide: m.slide }); break;
+          // (a click in the slide list selects slides, not what was selected on the canvas: Delete, Enter, Ctrl+D are the list's — railKey)
+          if (fromRail) { railKeys.current = true; if (selRef.current.length) toCanvas({ ol: 'select', paths: [] }); slideList.pick(m.slide, m.shift ? 'range' : m.ctrl ? 'toggle' : 'one'); if (m.open) slideList.open(); break; } setCurrent(m.slide); toCanvas({ ol: 'scrollTo', slide: m.slide, smooth: false }); toRail({ ol: 'current', slide: m.slide }); break;
         case 'slidesDrop': if (fromRail) slideList.drop(m.from, m.to); break;
         case 'pasteSlides': if (fromCanvas) void slideList.paste(m.html); break;
         case 'ops': {
