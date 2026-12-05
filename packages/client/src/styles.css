@@ -717,7 +717,7 @@ html.lyx-list-dragging, html.lyx-list-dragging * { cursor: grabbing !important; 
 
 /* ------------------------------------------------------------ insets */
 .lyx-inset { display: inline; position: relative; }
-.lyx-inset > .inset-box { display: inline-block; vertical-align: baseline; border: 1px solid var(--inset-border); border-radius: 3px; padding: 1px 4px 1px 2px; margin: 1px 1px; max-width: 100%; background: var(--page-bg); }
+.lyx-inset > .inset-box { display: inline-block; vertical-align: baseline; border: 1px solid var(--inset-border); border-radius: 3px; padding: 1px 4px 1px 2px; margin: 1px 1px; max-width: 100%; background: var(--page-bg); text-indent: 0; }   /* (an inline box is a block of its own: the paragraph's first-line indent put a blank before its label) */
 .lyx-inset > .inset-box > .inset-content { display: inline; }
 .lyx-inset > .inset-box > .inset-content > .lyx-par { display: block; text-indent: 0; }
 .lyx-inset > .inset-box > .inset-content > .lyx-par:first-child { display: inline; }
@@ -747,6 +747,8 @@ html[data-theme="dark"][data-dark-pages] .lyx-inset-note-note > .inset-box > .in
 .lyx-inset-note-greyedout > .inset-box > .inset-label { color: var(--muted2); }
 .lyx-inset-ert > .inset-box { font-family: "DejaVu Sans Mono", monospace; font-size: 0.85em; background: var(--code-bg); border-color: var(--ui-border); color: var(--fg2); }
 .lyx-inset-ert > .inset-box > .inset-label { background: #8c8c8c; }
+/* collapsed, it reads as its code (\twocolumn[, % a comment …) in the box's own quiet type, not a "TeX Code" pill each */
+.lyx-inset-ert > .inset-box > .inset-label[data-code] { font: inherit; background: transparent; color: inherit; padding: 0 1px; margin-right: 0; vertical-align: baseline; letter-spacing: 0; white-space: pre; }
 .lyx-inset-ert > .inset-box > .inset-content > .lyx-par { white-space: pre-wrap; }
 .lyx-inset-foot > .inset-box { font-size: 0.9em; background: var(--inset-foot-bg); }
 .lyx-inset-foot > .inset-box > .inset-label { background: #6a6aa8; }
@@ -780,6 +782,21 @@ html[data-theme="dark"][data-dark-pages] .lyx-inset-note-note > .inset-box > .in
 .lyx-inset-flex-path.open > .inset-box > .inset-label { display: none; }
 .lyx-inset-flex-path > .inset-box > .inset-content { font-family: var(--editor-mono-font, "DejaVu Sans Mono"), monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lyx-inset-argument > .inset-box { background: var(--chip-bg); }
+/* A conference package's title block (core layouts.ts PACKAGE_INSETS: \icmltitle, \icmlauthor{name}{keys},
+   \icmlaffiliation{key}{text}, \icmlcorrespondingauthor{name}{email}) reads as what it is in Modern — the
+   title, the authors, their affiliations — not as labelled boxes: the title as a document's title, a
+   name with its keys raised small as the PDF marks them, an address after its key. Classic keeps LyX's boxes. */
+:root[data-ui="modern"] .lyx-inset-flex:is(.lyx-inset-flex-icml-title, .lyx-inset-flex-icml-author, .lyx-inset-flex-icml-affiliation, .lyx-inset-flex-icml-corresponding-author) > .inset-box { background: none; border-color: transparent; padding: 0 1px; margin: 0; }
+:root[data-ui="modern"] .lyx-inset-flex:is(.lyx-inset-flex-icml-title, .lyx-inset-flex-icml-author, .lyx-inset-flex-icml-affiliation, .lyx-inset-flex-icml-corresponding-author) > .inset-box > .inset-label,
+:root[data-ui="modern"] .lyx-inset-argument[data-owner^="inset:ICML "] > .inset-box > .inset-label { display: none; }
+:root[data-ui="modern"] .lyx-inset-flex:is(.lyx-inset-flex-icml-title, .lyx-inset-flex-icml-author, .lyx-inset-flex-icml-affiliation, .lyx-inset-flex-icml-corresponding-author) > .inset-box:hover { border-color: var(--purple-border); }
+:root[data-ui="modern"] .lyx-inset-flex-icml-title > .inset-box { display: block; text-align: center; font-size: 1.45em; font-weight: 700; line-height: 1.25; margin: 0.3em 0 0.5em; }
+:root[data-ui="modern"] .lyx-inset-flex-icml-author > .inset-box { font-weight: 600; }
+:root[data-ui="modern"] .lyx-inset-flex-icml-affiliation > .inset-box, :root[data-ui="modern"] .lyx-inset-flex-icml-corresponding-author > .inset-box { font-size: 0.9em; }
+:root[data-ui="modern"] .lyx-inset-argument[data-owner^="inset:ICML "] > .inset-box { background: none; border-color: transparent; padding: 0; margin: 0 1px; font-size: 0.68em; font-weight: 400; vertical-align: 0.6em; color: var(--fg2); }
+:root[data-ui="modern"] .lyx-inset-argument[data-owner="inset:ICML Corresponding Author"] > .inset-box { font-size: 1em; vertical-align: baseline; font-family: "DejaVu Sans Mono", monospace; }
+:root[data-ui="modern"] .lyx-inset-argument[data-owner="inset:ICML Corresponding Author"] > .inset-box::before { content: "<"; }
+:root[data-ui="modern"] .lyx-inset-argument[data-owner="inset:ICML Corresponding Author"] > .inset-box::after { content: ">"; }
 .lyx-inset-index > .inset-box { background: var(--err-bg); }
 .lyx-inset-listings > .inset-box { display: block; font-family: "DejaVu Sans Mono", monospace; font-size: 0.85em; background: var(--code-bg); white-space: pre-wrap; }
 .lyx-inset-listings > .inset-box > .inset-content, .lyx-inset-listings > .inset-box > .inset-content > .lyx-par:first-child { display: block; }

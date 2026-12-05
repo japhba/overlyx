@@ -108,7 +108,10 @@ export class InsetView implements NodeView {
     this.dom.dataset.arg = arg;
     // a float as wide as the page (figure*; an article's `<figure class="wide">`)
     if (name === 'Float' && String(a.params ?? '').includes('wide true')) this.dom.dataset.wide = ''; else delete this.dom.dataset.wide;
-    this.label.textContent = insetLabel(name, arg, JSON.parse(a.params || '[]'));
+    // a collapsed TeX-code box shows its code's start (LyX's InsetCollapsible::getNewLabel), not the same word on every box
+    const code = name === 'ERT' && status === 'collapsed' ? codePreview(this.node) : '';
+    this.label.textContent = code || insetLabel(name, arg, JSON.parse(a.params || '[]'));
+    if (code) this.label.dataset.code = ''; else delete this.label.dataset.code;
     if (name === 'Argument') {
       // whose argument: the paragraph's layout, or the inset whose first paragraph holds it (LyX's label)
       const setOwner = () => {
@@ -254,4 +257,11 @@ export class InsetView implements NodeView {
     if (m.type === 'selection') return false;
     return !this.contentDOM.contains((m as MutationRecord).target);
   }
+}
+
+/** the first characters of a TeX-code inset's code, "…" when there is more (empty: none) */
+export function codePreview(node: PMNode, max = 28): string {
+  const first = node.firstChild?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+  if (!first) return '';
+  return first.length > max ? first.slice(0, max - 1).trimEnd() + '…' : first + (node.childCount > 1 && node.textContent.trim() !== node.firstChild!.textContent.trim() ? ' …' : '');
 }
