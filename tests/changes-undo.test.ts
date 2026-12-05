@@ -36,6 +36,7 @@ describe('undo and redo while suggesting', () => {
     ['Backspace', 8, 8, v => press(v, 'Backspace')],
     ['a selection deleted across a paragraph break', 9, 17, v => press(v, 'Backspace')],
     ['Enter', 8, 8, v => press(v, 'Enter')],
+    ['Backspace at the start of a paragraph', 16, 16, v => press(v, 'Backspace')],
   ];
   for (const [what, from, to, edit] of cases) {
     it(`${what}: undo gives the text back as it was, redo the suggestion`, () => {

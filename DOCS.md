@@ -5058,7 +5058,9 @@ Google fonts (`\olfont`), which the server would have to put into the build; XeT
   LyX's `Paragraph::eraseChar`): one's own suggested text goes, everything else — a co-author's
   suggestion included — is struck through. The keys (Backspace, Delete, Ctrl/⌥+Backspace and
   +Delete: `trackedDeleteRange`) put the caret before what they struck through (after it for
-  Delete), so the next press goes on; `tests/changes-delete-keys.test.ts`. A paragraph's `endChange`
+  Delete), so the next press goes on — at a paragraph's edge the break between it and its neighbour
+  too (`trackedBreakDelete`: one's own suggested break goes, one already struck through is stepped
+  over); `tests/changes-delete-keys.test.ts`. A paragraph's `endChange`
   is the change of the break at its end: splitting it (Enter, Alt+Enter, pasted paragraphs —
   `commands.ts` `splitParagraph`, LyX's `Text::breakParagraph`) gives it to the second half and the
   new break none (the typist's insertion while suggesting); `tests/changes-paragraph-split.test.ts`.

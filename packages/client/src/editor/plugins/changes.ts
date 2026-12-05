@@ -388,7 +388,38 @@ export function trackedDeleteRange(from: number, to: number, dir: -1 | 1): Comma
   };
 }
 
-/** Backspace/Delete while suggesting: the selection, or the character / inline node beside the caret (trackedDeleteRange). */
+/**
+ * Backspace at the start of a paragraph / Delete at the end of one, while suggesting: the paragraph
+ * break between it and its neighbour, as trackedDeleteRange takes a character — the typist's own
+ * suggested break goes (the paragraphs join), one already struck through is stepped over, any other
+ * is struck through; the caret ends before the break (Backspace) or after it (Delete), so the next
+ * press goes on to the text beyond. (Left to the general rule, the caret stayed where it was:
+ * Backspace struck the break through and then did nothing, press after press.) False where the
+ * neighbour is no paragraph (a table, the edge of an inset): the general handling as before.
+ */
+function trackedBreakDelete(state: EditorState, dir: -1 | 1, dispatch?: (tr: Transaction) => void): boolean {
+  const $c = state.selection.$from, d = $c.depth;
+  if (d < 1 || $c.parent.type !== schema.nodes.paragraph || inComment(state.doc, $c.pos)) return false;
+  const index = $c.index(d - 1) + dir;
+  if (index < 0 || index >= $c.node(d - 1).childCount) return false;
+  const other = $c.node(d - 1).child(index);
+  if (other.type !== schema.nodes.paragraph) return false;
+  const first = dir < 0 ? other : $c.parent;
+  const firstPos = dir < 0 ? $c.before(d) - other.nodeSize : $c.before(d);
+  const between = firstPos + first.nodeSize;
+  if (!dispatch) return true;
+  const tr = state.tr;
+  const ch = first.attrs.endChange ? JSON.parse(first.attrs.endChange) : null;
+  if (ch?.type === 'inserted' && ch.author === editorContext.changeAuthorId) tr.join(between);
+  else {
+    if (ch?.type !== 'deleted') tr.setNodeMarkup(firstPos, undefined, { ...first.attrs, endChange: JSON.stringify(changeMark('deleted').attrs) });
+    tr.setSelection(TextSelection.create(tr.doc, dir < 0 ? between - 1 : between + 1));
+  }
+  dispatch(tr.setMeta('lyx-changes', true).scrollIntoView());
+  return true;
+}
+
+/** Backspace/Delete while suggesting: the selection, the character / inline node beside the caret (trackedDeleteRange), or the paragraph break there (trackedBreakDelete). */
 export function trackedDelete(dir: -1 | 1): Command {
   return (state, dispatch, view) => {
     if (!editorContext.trackChanges || editorContext.changeAuthorId === undefined) return false;
@@ -398,8 +429,8 @@ export function trackedDelete(dir: -1 | 1): Command {
     if (!sel.empty) { from = sel.from; to = sel.to; }
     else {
       const $c = sel.$from;
-      if (dir < 0) { if ($c.parentOffset === 0) return false; from = $c.pos - 1; to = $c.pos; }
-      else { if ($c.parentOffset === $c.parent.content.size) return false; from = $c.pos; to = $c.pos + 1; }
+      if (dir < 0) { if ($c.parentOffset === 0) return trackedBreakDelete(state, dir, dispatch); from = $c.pos - 1; to = $c.pos; }
+      else { if ($c.parentOffset === $c.parent.content.size) return trackedBreakDelete(state, dir, dispatch); from = $c.pos; to = $c.pos + 1; }
       // step over a whole inline node
       const n = dir < 0 ? $c.nodeBefore : $c.nodeAfter;
       if (n && !n.isText) { if (dir < 0) from = $c.pos - n.nodeSize; else to = $c.pos + n.nodeSize; }

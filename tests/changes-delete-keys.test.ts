@@ -80,3 +80,52 @@ describe('keyboard deletions while suggesting', () => {
     v.destroy();
   });
 });
+
+describe('Backspace and Delete at a paragraph break while suggesting', () => {
+  beforeEach(() => { editorContext.trackChanges = true; editorContext.changeAuthorId = 7; });
+  const two = (endChange: string | null = null) => schema.nodes.doc.create(null, [
+    schema.nodes.paragraph.create({ layout: 'Standard', endChange }, [schema.text('one')]),
+    schema.nodes.paragraph.create({ layout: 'Standard' }, [schema.text('two')]),
+  ]);
+  /** each paragraph: its text (struck-through parts in brackets) and its break */
+  const pars = (v: EditorView) => v.state.doc.content.content.map(p => [
+    p.content.content.map(n => (changeOf(n)?.type === 'deleted' ? `[${n.text}]` : n.text)).join(''),
+    p.attrs.endChange ? `${JSON.parse(p.attrs.endChange).type}:${JSON.parse(p.attrs.endChange).author}` : null,
+  ]);
+
+  it('Backspace strikes the break through, the caret before it, and goes on into the paragraph before', () => {
+    const v = editor(two(), 6);
+    expect(press(v, 'Backspace')).toBe(true);
+    expect(pars(v)).toEqual([['one', 'deleted:7'], ['two', null]]);
+    expect(v.state.selection.from).toBe(4);
+    expect(press(v, 'Backspace')).toBe(true);
+    expect(pars(v)).toEqual([['on[e]', 'deleted:7'], ['two', null]]);
+    v.destroy();
+  });
+
+  it('Backspace steps over a break already struck through (somebody else\'s deletion stays theirs)', () => {
+    const v = editor(two(JSON.stringify({ type: 'deleted', author: 3, time: 1700000000 })), 6);
+    expect(press(v, 'Backspace')).toBe(true);
+    expect(pars(v)).toEqual([['one', 'deleted:3'], ['two', null]]);
+    expect(v.state.selection.from).toBe(4);
+    v.destroy();
+  });
+
+  it('Backspace takes the typist\'s own suggested break away: the paragraphs join', () => {
+    const v = editor(two(JSON.stringify({ type: 'inserted', author: 7, time: 1700000000 })), 6);
+    expect(press(v, 'Backspace')).toBe(true);
+    expect(pars(v)).toEqual([['onetwo', null]]);
+    expect(v.state.selection.from).toBe(4);
+    v.destroy();
+  });
+
+  it('Delete strikes the break through, the caret after it, and goes on into the paragraph after', () => {
+    const v = editor(two(), 4);
+    expect(press(v, 'Delete')).toBe(true);
+    expect(pars(v)).toEqual([['one', 'deleted:7'], ['two', null]]);
+    expect(v.state.selection.from).toBe(6);
+    expect(press(v, 'Delete')).toBe(true);
+    expect(pars(v)).toEqual([['one', 'deleted:7'], ['[t]wo', null]]);
+    v.destroy();
+  });
+});
