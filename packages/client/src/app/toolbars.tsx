@@ -173,7 +173,7 @@ export function mathExecutor(getView: () => EditorView | null | undefined): Tool
     const f = activeMathField();
     if (f) { f.execute(cmd, ...args); f.focus(); return; }
     const v = getView();
-    if (v) { C.insertMathFromUi(false)(v); setTimeout(() => activeMathField()?.execute(cmd, ...args), 60); }
+    if (v) C.insertMathFromUi(false, undefined, nf => nf.execute(cmd, ...args))(v);
   };
 }
 

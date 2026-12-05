@@ -15,7 +15,6 @@ import {
   moveParagraph, setLayout, setKnownLayout, setParagraphAttrs, arrowIntoMath, setValueMark, insertHyphens, insertDash, insertQuote, smartQuote, insertMarginal,
  listExitBackspace } from './commands';
 import { editorContext } from './context';
-import { activeMathField } from './lyxmath/field';
 import { ATOMS } from './plugins/dragselect';
 import { trackedDelete, trackedDeleteRange } from './plugins/changes';
 import { openRewrite, rewriteEnabled } from './ai/rewrite';
@@ -151,7 +150,7 @@ export function chordPlugin(): Plugin<string | null> {
             if (k === 'd') { insertMath(true)(view); return true; }
             if (k === 'n') { insertMath(true, 'equation')(view); return true; }
             if (k === 't') { setPrefix('M-m t'); return true; }
-            if (k === 'f') { insertMath(false)(view); setTimeout(() => activeMathField()?.execute('insert', '\\frac{#0}{}'), 30); return true; }
+            if (k === 'f') { insertMath(false, undefined, { then: f => f.execute('insert', '\\frac{#0}{}') })(view); return true; }
             return miss();
           }
           if (prefix === 'M-m t') {

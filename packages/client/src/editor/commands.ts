@@ -11,6 +11,7 @@ import { nextLayout, isHeadingLayout, isListLayout, isEnvironmentLayout } from '
 import { editorContext } from './context';
 import { recordInteraction } from '../usage';
 import { MathInlineView, MathDisplayView, pendingFocus } from './nodeviews/math';
+import type { LyxMathField } from './lyxmath/field';
 import { setValueMarkIn } from './fontsize';
 import { isLayoutDoc, pageAt } from './layout/commands';
 import { placeImage } from './layout/images';
@@ -899,7 +900,11 @@ export const smartQuote: Command = (state, dispatch) => {
 
 /* ------------------------------------------------------------------ math */
 
-export function insertMath(display: boolean, env?: string, opts: { texSpaces?: boolean } = {}): (view: EditorView) => boolean {
+/**
+ * A new formula at the selection (the selected text becomes its content), with the keyboard in it.
+ * `then` runs in its field once it has the keyboard — a fraction, a palette's symbol.
+ */
+export function insertMath(display: boolean, env?: string, opts: { texSpaces?: boolean; then?: (f: LyxMathField) => void } = {}): (view: EditorView) => boolean {
   return (view) => {
     const { state } = view;
     let node: PMNode;
@@ -922,7 +927,7 @@ export function insertMath(display: boolean, env?: string, opts: { texSpaces?: b
     // a selected object stays (keepSelectedObjects): the formula goes after it
     const tr = keepSelectedObjects(state.tr);
     const pos = tr.selection.from;   // the node is inserted where the selection starts
-    pendingFocus.pos = pos; pendingFocus.keys = []; pendingFocus.texSpaces = !!opts.texSpaces;
+    pendingFocus.pos = pos; pendingFocus.then = opts.then; pendingFocus.texSpaces = !!opts.texSpaces;
     tr.replaceSelectionWith(node, false);
     view.dispatch(tr);
     // focus the mathfield (the node view DOM exists right after dispatch; retry on the next frame)
@@ -945,7 +950,7 @@ import { inRawText } from './rawtext';
  * LyX's "leave the formula" — "E = mc^2" typed after the Σ button kept only "E" as math and wrote the
  * rest as text (usability wave 3, a newcomer). Ctrl+M, LyX's key, keeps LyX's Space.
  */
-export const insertMathFromUi = (display: boolean, env?: string) => insertMath(display, env, { texSpaces: true });
+export const insertMathFromUi = (display: boolean, env?: string, then?: (f: LyxMathField) => void) => insertMath(display, env, { texSpaces: true, then });
 
 export { inRawText };
 

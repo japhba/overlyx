@@ -1859,7 +1859,7 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
   const insertInMath = (latex: string) => {
     const active = activeMathField();
     if (active) { active.execute('insert', latex); return; }
-    if (view) { C.insertMath(false)(view); setTimeout(() => activeMathField()?.execute('insert', latex), 60); }
+    if (view) C.insertMath(false, undefined, { then: f => f.execute('insert', latex) })(view);
   };
   const renderDialog = () => {
     if (!dialog) return null;
