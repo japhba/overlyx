@@ -14,6 +14,7 @@ import { pdfStatus, useTicker, AUTO_BUILD_CHOICES, AUTO_BUILD_DELAYS } from './p
 import { getPrefs, setPref, subscribePrefs, type Prefs } from '../prefs';
 import { editorContext } from '../editor/context';
 import { jobActive } from './buildwatch';
+import { texLogErrors } from '@overlyx/core';
 
 export interface PdfState {
   url: string | null; log: string; busy: boolean; ok: boolean | null; warnings: string[]; tex?: string;
@@ -38,13 +39,15 @@ export const EMPTY_PDF: PdfState = { url: null, log: '', busy: false, ok: null, 
 const PHASE: Record<string, string> = { queued: 'waiting for a free build slot', exporting: 'exporting LaTeX', compiling: 'running latexmk' };
 
 
-export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, syncTarget, onForward, onInverse, onPublicLink, onClose }: {
+export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, syncTarget, onForward, onInverse, onErrorLine, onPublicLink, onClose }: {
   docId: string; state: PdfState;
   /** when the document's .tex file was last written (server time): a later save makes the PDF outdated */
   savedAt: number;
   onBuild: () => void; onCancel: () => void; onShowTex: () => void;
   /** SyncTeX: the place to show (forward search), and the double-clicked place (inverse search) */
   syncTarget?: PdfTarget | null; onForward?: () => void; onInverse?: (page: number, x: number, y: number) => void;
+  /** a build error's line (1-based) of the LaTeX the build compiled: shown in the document */
+  onErrorLine?: (line: number) => void;
   /** the owner: a public address for this PDF (opens the Share dialog) */
   onPublicLink?: () => void;
   /** hide the pane */
@@ -83,6 +86,9 @@ export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, 
     </div>
   ) : null;
   const autoLabel = AUTO_BUILD_CHOICES.find(c => c[0] === prefs.autoBuild)?.[1] ?? 'Off';
+  // a failed build's errors, each a way to its line in the document (the built .tex has the document's name)
+  const errors = state.ok === false && state.log ? texLogErrors(state.log, 8) : [];
+  const builtName = (docId.split('/').pop() ?? '').replace(/\.[^.]+$/, '') + '.tex';
 
   return (
     <div class="pdf-panel" data-pdf-pane>
@@ -127,7 +133,22 @@ export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, 
         toolbar={onForward && <button class="small-btn" onClick={onForward} title="Show the cursor's place in the PDF (SyncTeX forward search, Ctrl+Alt+J)" data-pdf-sync>⇄ Sync</button>} />
         : <div class="pdf-empty">{progress}{state.busy ? 'Building the PDF in the background — you can keep editing.' : state.ok === false ? 'The build failed — see the log.' : 'No PDF yet — click “View PDF” (Ctrl+R).'}</div>}
       {showLog && (
-        <div class="log">{state.warnings.length ? 'Exporter warnings:\n' + state.warnings.join('\n') + '\n\n' : ''}{state.log || '(no log)'}</div>
+        <div class="log">
+          {errors.length > 0 && (
+            <div class="log-errors" data-log-errors>
+              {errors.map(e => {
+                const here = !!onErrorLine && e.line > 0 && e.file.split('/').pop() === builtName;
+                return (
+                  <button type="button" class="log-error" key={e.file + e.line + e.message} disabled={!here} data-log-error={e.line || undefined}
+                    title={here ? 'Show this line in the document' : e.file ? `In ${e.file}, not in this document` : 'TeX did not say where'} onClick={() => onErrorLine?.(e.line)}>
+                    {e.file && <span class="where">{e.file.split('/').pop()}:{e.line}</span>}<span class="msg">{e.message}</span>{e.at && <span class="at">at «{e.at}»</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {state.warnings.length ? 'Exporter warnings:\n' + state.warnings.join('\n') + '\n\n' : ''}{state.log || '(no log)'}
+        </div>
       )}
     </div>
   );

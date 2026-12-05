@@ -1,0 +1,34 @@
+/**
+ * The errors of a LaTeX build's log — latexmk runs with `-file-line-error`, so an error reads
+ * `./paper.tex:42: Undefined control sequence.`, with TeX's context line `l.42 … \foo` after it; an
+ * error TeX could not place reads `! …`. Each error once (the log holds the terminal transcript and
+ * the .log file), most useful first. The server words them for agents and git (export.ts
+ * buildErrors); the PDF pane lists them, each a way to its line (app/PdfPanel.tsx).
+ */
+export interface TexLogError {
+  /** the file as the log names it ('' when TeX did not say) */
+  file: string;
+  /** 1-based; 0 when not known */
+  line: number;
+  message: string;
+  /** where on the line TeX stopped: the end of its `l.42 …` context line */
+  at: string;
+}
+
+const PLACED = /^(.+?\.(?:tex|sty|cls|bbl|bib)):(\d+): (.*)$/;
+
+export function texLogErrors(log: string, max = 5): TexLogError[] {
+  const out: TexLogError[] = [];
+  const lines = log.split('\n');
+  for (let i = 0; i < lines.length && out.length < max; i++) {
+    const fl = PLACED.exec(lines[i]);
+    const m = fl ? { file: fl[1], line: Number(fl[2]), message: fl[3].trim() } : lines[i].startsWith('! ') ? { file: '', line: 0, message: lines[i].slice(2).trim() } : null;
+    if (!m) continue;
+    let at = '';
+    for (let j = i + 1; j < Math.min(lines.length, i + 8); j++) { const c = /^l\.\d+ (.*)$/.exec(lines[j]); if (c) { at = c[1].trim().slice(-60); break; } }
+    const same = out.findIndex(e => e.file.split('/').pop() === m.file.split('/').pop() && e.line === m.line && e.message === m.message);
+    if (same < 0) out.push({ ...m, at });
+    else if (at && !out[same].at) out[same].at = at;
+  }
+  return out;
+}

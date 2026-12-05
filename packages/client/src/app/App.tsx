@@ -1459,16 +1459,21 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     try {
       const r = await api.synctexEdit(docId, page, x, y);
       if (!r.line) { notify('SyncTeX: nothing is known about this place in the PDF', 'error'); return; }
-      const tex = await builtTex();
-      if (!tex) return;
-      const blocks = docBlocks(view);
-      const hit = locateSourceLine(tex, r.line - 1, blocks);
-      if (!hit) { notify(`SyncTeX: line ${r.line} of the LaTeX source was not found in the document`, 'error'); return; }
-      const b = blocks[hit.index];
-      const pos = Math.min(b.kind === 'math' ? b.pos : blockPos(b, hit.offset), view.state.doc.content.size);
-      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))).scrollIntoView());
-      view.focus();
+      await showBuiltLine(r.line, 'SyncTeX: line');
     } catch (e) { notify('SyncTeX: ' + (e as Error).message, 'error'); }
+  };
+  /** line `line` (1-based) of the LaTeX the last build compiled, in the editor: the caret there (inverse search, a build error's line) */
+  const showBuiltLine = async (line: number, what = 'Line') => {
+    if (!view) return;
+    const tex = await builtTex();
+    if (!tex) return;
+    const blocks = docBlocks(view);
+    const hit = locateSourceLine(tex, line - 1, blocks);
+    if (!hit) { notify(`${what} ${line} of the LaTeX source was not found in the document`, 'error'); return; }
+    const b = blocks[hit.index];
+    const pos = Math.min(b.kind === 'math' ? b.pos : blockPos(b, hit.offset), view.state.doc.content.size);
+    view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))).scrollIntoView());
+    view.focus();
   };
   // the Pages view: on in the document's editor, and the pages of each new PDF placed in it
   useEffect(() => { if (masterView) setPagesView(masterView, pagesOn && isLyxDoc); }, [masterView, pagesOn, isLyxDoc]);
@@ -2259,7 +2264,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         {isLyxDoc && <SourcePane key={docId!} fill style={paneStyle('tex')} target={sourceTarget} tick={docTick} selTick={selTick} mathField={mathField} onNotify={notify} onClose={() => showPane('tex', false)} />}
         {isLyxDoc && pdfMounted && (
           <div class="pdf-pane" data-pane="pdf" style={paneStyle('pdf')}>
-            {isArticle ? <ArticlePage key={docId} docId={docId!} savedAt={save.savedAt} view={view} selTick={selTick} syncSeq={pageSync} ruler={showRuler} onClose={() => showPane('pdf', false)} /> : <PdfPanel key={docId} docId={docId} state={pdf} savedAt={save.savedAt} onBuild={build} onCancel={cancelBuild} onShowTex={showTex} syncTarget={syncTarget} onForward={() => { void syncToPdf(); }} onInverse={(pg, x, y) => { void syncFromPdf(pg, x, y); }}
+            {isArticle ? <ArticlePage key={docId} docId={docId!} savedAt={save.savedAt} view={view} selTick={selTick} syncSeq={pageSync} ruler={showRuler} onClose={() => showPane('pdf', false)} /> : <PdfPanel key={docId} docId={docId} state={pdf} savedAt={save.savedAt} onBuild={build} onCancel={cancelBuild} onShowTex={showTex} syncTarget={syncTarget} onForward={() => { void syncToPdf(); }} onInverse={(pg, x, y) => { void syncFromPdf(pg, x, y); }} onErrorLine={line => { void showBuiltLine(line); }}
               onPublicLink={shareProject ? () => setShareFor(shareProject) : undefined} onClose={() => showPane('pdf', false)} />}
           </div>
         )}

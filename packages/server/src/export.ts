@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
-import { headerValue, layoutCheck, MANAGED_BEGIN, MANAGED_END, pageBreaks, parsePdfWords, type LayoutCheck, type PageBreaks } from '@overlyx/core';
+import { headerValue, layoutCheck, MANAGED_BEGIN, MANAGED_END, pageBreaks, parsePdfWords, texLogErrors, type LayoutCheck, type PageBreaks } from '@overlyx/core';
 import { config } from './config.ts';
 import { db, DOC_TABLES } from './db.ts';
 import { buildDirPath } from './namespaces.ts';
@@ -717,24 +717,9 @@ export function errorLocations(log: string): { file: string; line: number; messa
   return out;
 }
 
-/** The first errors of a failed build's log, one line each ("paper.tex:42: Undefined control sequence. \\foo"), most useful first. */
+/** The first errors of a failed build's log, one line each ("paper.tex:42: Undefined control sequence. — at «\\foo»"), most useful first (core texLogErrors). */
 export function buildErrors(log: string, max = 5): string[] {
-  const out: string[] = [];
-  const lines = log.split('\n');
-  for (let i = 0; i < lines.length && out.length < max; i++) {
-    const fl = /^(.+?\.(?:tex|sty|cls|bbl|bib)):(\d+): (.*)$/.exec(lines[i]);
-    const m = fl ? [fl[1], fl[2], fl[3]] : lines[i].startsWith('! ') ? ['', '', lines[i].slice(2)] : null;
-    if (!m) continue;
-    // TeX's "l.42 \foo" context line tells where on the line it stopped
-    let ctx = '';
-    for (let j = i + 1; j < Math.min(lines.length, i + 8); j++) { const c = /^l\.\d+ (.*)$/.exec(lines[j]); if (c) { ctx = c[1].trim().slice(-60); break; } }
-    const where = m[0] ? `${path.basename(m[0])}:${m[1]}: ` : '';
-    const head = `${where}${m[2].trim()}`, line = `${head}${ctx ? ` — at «${ctx}»` : ''}`;
-    // the log holds an error twice (the terminal transcript and the .log file): once, with its context
-    const k = out.findIndex(e => e === head || e.startsWith(head + ' — at «'));
-    if (k < 0) out.push(line);
-    else if (ctx && out[k] === head) out[k] = line;
-  }
+  const out = texLogErrors(log, max).map(e => `${e.file ? `${path.basename(e.file)}:${e.line}: ` : ''}${e.message}${e.at ? ` — at «${e.at}»` : ''}`);
   if (!out.length && /Fatal error|Emergency stop|export failed|build failed/.test(log)) out.push((/.*(Fatal error|Emergency stop|export failed|build failed).*/.exec(log)?.[0] ?? 'the build failed').slice(0, 200));
   return out;
 }

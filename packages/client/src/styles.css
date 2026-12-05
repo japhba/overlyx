@@ -1666,6 +1666,14 @@ html.ol-inking, html.ol-inking * { -webkit-user-select: none !important; user-se
 .pdf-panel { display: flex; flex-direction: column; height: 100%; position: relative; }
 .pdf-panel iframe { flex: 1; border: 0; background: var(--muted2); }
 .pdf-panel .log { font-family: monospace; font-size: 11px; white-space: pre-wrap; max-height: 40%; overflow: auto; background: var(--surface2); border-top: 1px solid var(--ui-border); padding: 6px; color: var(--err); }
+/* a failed build's errors at the top of the log (core texLogErrors): each goes to its line in the document */
+.pdf-panel .log-errors { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; white-space: normal; font-family: var(--ui-font); font-size: 12px; }
+.pdf-panel .log-error { display: block; text-align: left; padding: 3px 6px; border: 1px solid transparent; border-radius: 3px; background: none; color: var(--ui-fg); font: inherit; cursor: pointer; }
+.pdf-panel .log-error:not(:disabled):hover { border-color: var(--err); background: var(--err-bg); }
+.pdf-panel .log-error:disabled { cursor: default; opacity: 1; }
+.pdf-panel .log-error .where { color: var(--err); font-family: monospace; margin-right: 8px; text-decoration: underline; }
+.pdf-panel .log-error:disabled .where { text-decoration: none; }
+.pdf-panel .log-error .at { color: var(--ui-muted, #777); font-family: monospace; margin-left: 8px; }
 .pdf-panel .bar { display: flex; gap: 6px; padding: 4px 6px; align-items: center; border-bottom: 1px solid var(--ui-border); min-height: 29px; background: var(--surface2); }
 .pdf-panel .bar .pdf-bar-fill { flex: 1; }
 .pdf-panel .bar .small-btn { white-space: nowrap; flex-shrink: 0; }
