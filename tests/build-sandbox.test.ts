@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bwrapArgs, hiddenFiles, makeSandbox, sandboxKind, seatbeltProfile } from '../packages/vscode/src/host/buildSandbox.ts';
+import { bwrapArgs, hiddenFiles, makeSandbox, sandboxKind, seatbeltProfile, SEATBELT_CANDIDATES } from '../packages/vscode/src/host/buildSandbox.ts';
 
 const root = realpathSync(mkdtempSync(join(process.env.OVERLYX_SCRATCH ?? tmpdir(), 'overlyx-build-sandbox-')));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -24,6 +24,31 @@ describe('the macOS profile', () => {
     // paths travel as parameters: a quote in a folder's name cannot change the profile
     expect(params).toEqual(['-DW0=/Users/ada/paper', '-DW1=/Users/ada/Library/texlive/2025/texmf-var', '-DR0=/Users/ada/texmf']);
     expect(profile).not.toContain('param "G');
+  });
+
+  /**
+   * The profile as shipped, to the byte: it was never run on a Mac (scripts/check-mac-sandbox.mts is
+   * how it is tried there), so it changes only on purpose — the candidate rules are tried beside it,
+   * appended, and move in only after a Mac run.
+   */
+  it('is, as shipped, exactly this — candidates are only appended, and only when asked for', () => {
+    const f = { read: ['/Users/ada/texmf'], write: ['/Users/ada/paper', '/Users/ada/Library/texlive/2025/texmf-var'], git: ['/Users/ada/paper/.git'] };
+    const shipped = [
+      '(version 1)',
+      '(allow default)',
+      '(deny network*)',
+      '(deny file-read-data (require-all (require-any (subpath "/Users") (subpath "/Volumes")) (require-not (require-any (subpath (param "R0")) (subpath (param "W0")) (subpath (param "W1"))))))',
+      '(deny file-write* (require-not (require-any (subpath "/dev") (subpath (param "W0")) (subpath (param "W1")))))',
+      '(deny file-write* (require-any (subpath (param "G0"))))',
+    ].join('\n');
+    expect(seatbeltProfile(f)).toEqual({ profile: shipped, params: ['-DW0=/Users/ada/paper', '-DW1=/Users/ada/Library/texlive/2025/texmf-var', '-DR0=/Users/ada/texmf', '-DG0=/Users/ada/paper/.git'] });
+    const rules = Object.values(SEATBELT_CANDIDATES).flatMap(c => c.rules);
+    expect(rules.length).toBeGreaterThanOrEqual(6);
+    expect(seatbeltProfile(f, rules).profile).toBe(shipped + '\n' + rules.join('\n'));
+    expect(rules.every(r => r.startsWith('(deny '))).toBe(true);   // (after allow default, a deny holds whatever is above it: SBPL's last match decides)
+    const sb = makeSandbox({ writable: [root], readable: [] }, 'latexmk', 'seatbelt')!;
+    expect(sb.wrap('true', [], root).args[1]).not.toContain('appleevent');
+    expect(makeSandbox({ writable: [root], readable: [] }, 'latexmk', 'seatbelt', SEATBELT_CANDIDATES.appleevents.rules)!.wrap('true', [], root).args[1].split('\n').at(-1)).toBe('(deny appleevent-send)');
   });
 
   it('denies writing the clone\'s .git, inside a written folder', () => {

@@ -150,8 +150,35 @@ export function sandboxFolders(spec: SandboxSpec, tex: Folders, tmp: string): Fo
   return { read, write, git };
 }
 
-/** The Seatbelt profile (paths as parameters: no quoting of names in the profile). */
-export function seatbeltProfile(f: Folders): { profile: string; params: string[] } {
+/**
+ * Rules proposed for the macOS profile, NOT shipped. An allow-default Seatbelt profile leaves ways
+ * out that are neither files nor the network: LaunchServices starts what `open` names (a .command,
+ * an .app) outside the sandbox, AppleEvents make other applications act, launchd runs a submitted
+ * job, cfprefsd writes preferences on the build's behalf, the pasteboard hands over the clipboard
+ * (which the PDF could carry to the server), and a new nested `.git` is a repository VS Code's git
+ * opens (review of 5 Dec 2026, findings 5 and 7). None was ever run on a Mac:
+ * scripts/check-mac-sandbox.mts runs every probe and build under the shipped profile and with each
+ * candidate on its own, and a candidate moves into seatbeltProfile's fixed lines only after a Mac
+ * run shows that it stops its escape and breaks no build. All are denials after `(allow default)`:
+ * in SBPL the last matching rule decides, so they hold whatever the lines above them allow.
+ */
+export const SEATBELT_CANDIDATES: Record<string, { rules: readonly string[]; why: string }> = {
+  launchservices: {
+    rules: ['(deny mach-lookup (global-name-regex #"^com\\.apple\\.coreservices\\.launch") (global-name-regex #"^com\\.apple\\.lsd\\.") (global-name "com.apple.coreservices.quarantine-resolver"))'],
+    why: 'open(1) / NSWorkspace: launchservicesd, lsd, the quarantine resolver — what they start runs outside the sandbox',
+  },
+  appleevents: { rules: ['(deny appleevent-send)'], why: 'osascript and AppleEvents: another application acts for the build' },
+  jobs: { rules: ['(deny job-creation)'], why: 'launchctl submit / load: launchd runs the job outside the sandbox' },
+  prefs: { rules: ['(deny user-preference-write)'], why: 'defaults write: cfprefsd writes ~/Library/Preferences for the build' },
+  pasteboard: { rules: ['(deny mach-lookup (global-name-regex #"^com\\.apple\\.pasteboard\\."))'], why: 'pbpaste: the clipboard could go into the PDF, which is synced' },
+  'nested-git': { rules: ['(deny file-write* (regex #"/\\.git(/|$)"))'], why: 'a new sub/.git: a repository VS Code\'s git opens, with a config whose fsmonitor it runs' },
+};
+
+/**
+ * The Seatbelt profile (paths as parameters: no quoting of names in the profile). `extra`: rules
+ * appended — candidates being tried (scripts/check-mac-sandbox.mts); builds pass none.
+ */
+export function seatbeltProfile(f: Folders, extra: readonly string[] = []): { profile: string; params: string[] } {
   const params: string[] = [];
   const refs = (list: string[], prefix: string) => list.map((p, i) => { params.push(`-D${prefix}${i}=${p}`); return `(subpath (param "${prefix}${i}"))`; }).join(' ');
   const w = refs(f.write, 'W'), r = refs(f.read, 'R'), g = refs(f.git ?? [], 'G');
@@ -162,6 +189,7 @@ export function seatbeltProfile(f: Folders): { profile: string; params: string[]
     `(deny file-read-data (require-all (require-any (subpath "/Users") (subpath "/Volumes")) (require-not (require-any ${r} ${w}))))`,
     `(deny file-write* (require-not (require-any (subpath "/dev") ${w})))`,
     ...(g ? [`(deny file-write* (require-any ${g}))`] : []),
+    ...extra,
   ].join('\n');
   return { profile, params };
 }
@@ -214,8 +242,8 @@ export function hiddenFiles(output: string, cwd: string, readable: (p: string) =
   return [...found].slice(0, 8);
 }
 
-/** The sandbox for one build, or null when this computer has none. */
-export function makeSandbox(spec: SandboxSpec, latexmk: string, kind: SandboxKind | null = sandboxKind()): Sandbox | null {
+/** The sandbox for one build, or null when this computer has none (`seatbeltExtra`: seatbeltProfile's). */
+export function makeSandbox(spec: SandboxSpec, latexmk: string, kind: SandboxKind | null = sandboxKind(), seatbeltExtra: readonly string[] = []): Sandbox | null {
   if (!kind) return null;
   const tmp = real(buildTmp(spec.writable[0] ?? ''))!;
   const f = sandboxFolders(spec, texFolders(latexmk), tmp);
@@ -228,7 +256,7 @@ export function makeSandbox(spec: SandboxSpec, latexmk: string, kind: SandboxKin
     blocked: (output, cwd) => hiddenFiles(output, cwd, readable),
     wrap(command, args, cwd): WrappedCommand {
       if (kind === 'seatbelt') {
-        const { profile, params } = seatbeltProfile(f);
+        const { profile, params } = seatbeltProfile(f, seatbeltExtra);
         return { command: '/usr/bin/sandbox-exec', args: ['-p', profile, ...params, '--', command, ...args], env: { TMPDIR: tmp } };
       }
       return { command: 'bwrap', args: [...bwrapArgs(f, cwd, tmp), '--', command, ...args], env: {} };

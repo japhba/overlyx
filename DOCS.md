@@ -684,6 +684,21 @@ blend.
   (`openin_any = a`) could read any file into the PDF beside the document, which the sync uploads.
   macOS: `sandbox-exec` (allow default; deny `network*`, `file-read-data` under /Users and /Volumes
   outside the allowed folders, `file-write*` outside the written ones; paths as `-D` parameters).
+  That profile was written on Linux and has not yet run on a Mac; **`npx tsx
+  scripts/check-mac-sandbox.mts`** on a Mac (5–10 min, no root, a report without names or home
+  paths to paste back) tries it: ~30 probes run as a build runs (`makeSandbox(...).wrap`) — ways out
+  that are neither files nor the network (`open` of a .command or an .app: LaunchServices starts it
+  outside the sandbox; an AppleEvent; `launchctl submit`/`setenv`; `defaults write` through cfprefsd;
+  `at`; `pbpaste`), a local listener and DNS, reads and writes outside the project, the clone's
+  `.git` and a new nested `.git` — and six real builds through `host/build.ts` (pdfLaTeX, XeLaTeX and
+  LuaLaTeX with fontspec and a system font — Core Text needs Mach services —, BibTeX, biber, a
+  latexmkrc), each under no sandbox (the control), the shipped profile, each rule of
+  `SEATBELT_CANDIDATES` alone and all together, and a no-Mach diagnostic, with the system log's
+  sandbox denials per cell. The candidates (deny LaunchServices' Mach names, `appleevent-send`,
+  `job-creation`, `user-preference-write`, the pasteboard, writes to any `/.git` path) are appended
+  only by that script; one ships after a Mac run shows it stops its escape and breaks no build
+  (`tests/build-sandbox.test.ts` pins the shipped text; `tests/check-mac-sandbox.test.ts` the script's
+  machinery, run here without a sandbox: `--dry-run`).
   Linux: bubblewrap (`--unshare-all`, the system folders read-only, `/tmp` a lasting private folder,
   home absent but for the allowed folders). Without one (Windows, no bwrap, or a bwrap that may not
   give a build its own /proc and /dev — a container: the probe, `sandboxKind`, runs it as a build
