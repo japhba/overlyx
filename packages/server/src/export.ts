@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { headerValue, layoutCheck, MANAGED_BEGIN, MANAGED_END, pageBreaks, parsePdfWords, type LayoutCheck, type PageBreaks } from '@overlyx/core';
 import { config } from './config.ts';
-import { db } from './db.ts';
+import { db, DOC_TABLES } from './db.ts';
 import { buildDirPath } from './namespaces.ts';
 import { manager, DocManager } from './docs.ts';
 import { projectDir, resolveProjectPath, findMaster, childDocuments } from './projects.ts';
@@ -179,13 +179,15 @@ async function runJob(job: BuildJob): Promise<void> {
   console.log(`[build] ${job.docId} ${job.status} in ${Math.round((Date.now() - t0) / 1000)} s${why}`);
 }
 
-/** Forget the build products and versions of a project's documents (the project was deleted). */
+/** Forget everything kept under a project's documents (the project was deleted): every table keyed by a document (db.ts DOC_TABLES), the build products. */
 export function cleanupProjectData(project: string): void {
   try { removeSandboxHome(project); } catch { /* ignore */ }
   const ids = new Set<string>();
-  for (const t of ['builds', 'versions', 'pdf_links', 'pdf_publish', 'user_doc_state']) {
-    for (const r of db.prepare(`SELECT DISTINCT doc_id FROM ${t} WHERE substr(doc_id, 1, ?) = ?`).all(project.length + 1, project + '/') as { doc_id: string }[]) ids.add(r.doc_id);
-    db.prepare(`DELETE FROM ${t} WHERE substr(doc_id, 1, ?) = ?`).run(project.length + 1, project + '/');
+  const under = [project.length + 1, project + '/'] as const;
+  db.prepare('DELETE FROM doc_notices_seen WHERE notice_id IN (SELECT id FROM doc_notices WHERE substr(doc_id, 1, ?) = ?)').run(...under);
+  for (const [t, c] of DOC_TABLES) {
+    for (const r of db.prepare(`SELECT DISTINCT ${c} AS id FROM ${t} WHERE substr(${c}, 1, ?) = ?`).all(...under) as { id: string }[]) ids.add(r.id);
+    db.prepare(`DELETE FROM ${t} WHERE substr(${c}, 1, ?) = ?`).run(...under);
   }
   for (const id of ids) {
     for (const d of [buildDirPath(id), texExportDir(id)]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ } }
