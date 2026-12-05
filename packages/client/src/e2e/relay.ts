@@ -11,7 +11,7 @@ import * as decoding from 'lib0/decoding';
 import type { Cipher } from './crypto';
 
 export const S_ENTRY = 0, S_SYNCED = 1, S_ACK = 2, S_AWARENESS = 3, S_GONE = 4, S_PING = 5, S_ERROR = 6, S_COMPACTED = 7, S_KEY = 8;
-export const C_UPDATE = 0, C_SNAPSHOT = 1, C_AWARENESS = 2, C_HELLO = 3, C_PONG = 5;
+export const C_UPDATE = 0, C_SNAPSHOT = 1, C_AWARENESS = 2, C_HELLO = 3, C_PONG = 5, C_PING = 6;
 export const KIND_SNAPSHOT = 1;
 
 export interface RelayHandlers {
@@ -24,6 +24,8 @@ export interface RelayHandlers {
   gone?(clientId: number): void;
   error?(message: string): void;
   close(code: number, reason: string): void;
+  /** the server's heartbeat (every 10 s), or its answer to `ping()`: the connection is alive */
+  heartbeat?(): void;
   /** an entry that could not be decrypted (a wrong key, a tampered log): reported, skipped */
   undecryptable?(seq: number): void;
 }
@@ -73,7 +75,7 @@ export class RelayClient {
         break;
       }
       case S_GONE: { const id = decoding.readVarUint(dec); this.inOrder(() => this.h.gone?.(id)); break; }
-      case S_PING: this.raw(new Uint8Array([C_PONG])); break;
+      case S_PING: this.raw(new Uint8Array([C_PONG])); this.h.heartbeat?.(); break;
       case S_ERROR: { const m = decoding.readVarString(dec); this.inOrder(() => this.h.error?.(m)); break; }
       // (at once: what is sent from now on waits for a newer key)
       case S_KEY: this.cipher.noteVersion?.(decoding.readVarUint(dec)); break;
@@ -81,6 +83,9 @@ export class RelayClient {
   }
 
   get open(): boolean { return this.ws.readyState === WebSocket.OPEN; }
+
+  /** ask whether the connection is alive: the server answers with its heartbeat at once (a server from before ignores it) */
+  ping(): void { this.raw(new Uint8Array([C_PING])); }
 
   private raw(msg: Uint8Array): void {
     if (this.ws.readyState === WebSocket.OPEN) { try { this.ws.send(msg); } catch { /* closing */ } }

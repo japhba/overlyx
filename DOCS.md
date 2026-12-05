@@ -4741,9 +4741,12 @@ How it works, in order of what happens when you open a document:
    the status bar switches from *Saving…* to *All changes saved* when that confirmation covers
    everything this browser has sent.
 3. **Offline.** The connection's own evidence says when it is gone (client `editor/connection.ts`,
-   for documents and decks alike): the socket closes, y-websocket's 30 s watchdog finds it silent
+   for documents, decks and whiteboards alike): the socket closes, y-websocket's 30 s watchdog finds it silent
    (the server sends a heartbeat every 10 s), or — when the browser fires its `offline` event — a
-   ping the server answers at once (message 4) gets no answer within 4 s. A socket that answers
+   ping the server answers at once (message 4) gets no answer within 4 s. (An end-to-end encrypted
+   document's socket, `e2e/socket.ts`, passes the relay's heartbeat on and asks the relay for the
+   ping's answer — relay message 6; until 5 Dec 2026 it made up a heartbeat of its own every 10 s,
+   so a dead relay connection was never found by silence.) A socket that answers
    stays open: `navigator.onLine` is wrong behind some VPNs and flips several times a minute on some
    Macs, and until 28 Nov 2026 the event closed a working socket (a full re-sync, the presence
    leaving and joining for the others, "offline" while saving worked). A closed socket reads

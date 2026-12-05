@@ -10,7 +10,8 @@
  *   5 PING · 6 ERROR message · 7 COMPACTED upTo · 8 KEY version (the project key's newest version:
  *   on connecting, and when a member's browser replaced it — the others fetch it before they write)
  * browser → server:
- *   0 UPDATE tag data · 1 SNAPSHOT upTo data · 2 AWARENESS data · 3 HELLO clientId · 5 PONG
+ *   0 UPDATE tag data · 1 SNAPSHOT upTo data · 2 AWARENESS data · 3 HELLO clientId · 5 PONG ·
+ *   6 PING (answered with a PING at once: the editor asks whether the connection is alive)
  */
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -25,7 +26,7 @@ import { holdOpen } from '../sessiongen.ts';
 import { isE2eProject, e2eEnabled, OPAQUE_ID, MANIFEST_DOC, entriesSince, appendUpdate, compact, headSeq, keyVersion, KIND_UPDATE } from './store.ts';
 
 export const S_ENTRY = 0, S_SYNCED = 1, S_ACK = 2, S_AWARENESS = 3, S_GONE = 4, S_PING = 5, S_ERROR = 6, S_COMPACTED = 7, S_KEY = 8;
-export const C_UPDATE = 0, C_SNAPSHOT = 1, C_AWARENESS = 2, C_HELLO = 3, C_PONG = 5;
+export const C_UPDATE = 0, C_SNAPSHOT = 1, C_AWARENESS = 2, C_HELLO = 3, C_PONG = 5, C_PING = 6;
 /** one update or snapshot (a big pasted document) */
 const MAX_ENTRY = 32 * 1024 * 1024;
 /** one presence message */
@@ -125,6 +126,7 @@ function connect(ws: WebSocket, project: string, doc: string, user: SessionUser,
           break;
         }
         case C_PONG: break;
+        case C_PING: send(c, new Uint8Array([S_PING])); break;
       }
     } catch (e) {
       console.error('[e2e] relay message failed', project, doc, e);

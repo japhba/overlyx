@@ -1,7 +1,8 @@
 /**
  * A WebSocket stand-in for the editor's y-websocket provider (editor/editor.ts) on a document of an
  * end-to-end encrypted project: towards the editor it speaks y-websocket's protocol with OverLyX's
- * extensions (the epoch, "saved" acknowledgements, the heartbeat) as the server would; towards the
+ * extensions (the epoch, "saved" acknowledgements, the heartbeat — the relay's own, so that the
+ * editor's connection watch judges the real connection: editor/connection.ts) as the server would; towards the
  * server it speaks the encrypted relay's (relay.ts). The editor, its offline copy, cursors, undo
  * and save state stay as they are.
  *
@@ -50,7 +51,6 @@ export class E2eSocket {
   private helloSent = false;
   /** each presence client's last clock (a removal must carry a newer one) */
   private clocks = new Map<number, number>();
-  private pingTimer: ReturnType<typeof setInterval> | null = null;
   /** the document's id: its history (a document made later under the same name is another one, and the editor's local copy of the old one must not merge into it) */
   private epoch = '';
 
@@ -75,6 +75,8 @@ export class E2eSocket {
         ack: (tag) => this.onAck(tag),
         awareness: (u) => this.onAwareness(u),
         gone: (id) => this.onGone(id),
+        // (the provider's watchdog closes a connection that heard nothing for 30 s; the relay beats every 10 s)
+        heartbeat: () => this.deliver(new Uint8Array([MSG_PING])),
         error: (m) => console.warn('[e2e] relay:', m),
         close: (code, reason) => this.fail(code === 1000 ? 1006 : code, reason),
       });
@@ -118,8 +120,6 @@ export class E2eSocket {
     this.deliver(this.message(MSG_SYNC, enc => { encoding.writeVarUint(enc, syncProtocol.messageYjsSyncStep2); encoding.writeVarUint8Array(enc, Y.encodeStateAsUpdate(this.shadow)); }));
     this.deliverSaved();
     if (!this.readOnly && server && wantsCompaction(this.entries, this.bytes)) this.client?.sendSnapshot(this.lastSeq, server);
-    // the provider's watchdog closes a connection that heard nothing for 30 s
-    this.pingTimer = setInterval(() => this.deliver(new Uint8Array([MSG_PING])), 10000);
   }
 
   private deliverSaved(): void {
@@ -185,7 +185,7 @@ export class E2eSocket {
         try { const d = decoding.createDecoder(u); if (decoding.readVarUint(d) > 0) { this.client.hello(decoding.readVarUint(d)); this.helloSent = true; } } catch { /* ignore */ }
       }
       this.client.sendAwareness(u);
-    }
+    } else if (type === MSG_PING) this.client.ping();   // the connection watch asks: the relay answers
     // (the offline base, awareness queries: nothing the relay could use)
   }
 
@@ -219,7 +219,6 @@ export class E2eSocket {
 
   private cleanup(): void {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
     this.client?.close();
     this.client = null;
     this.shadow.destroy();
@@ -232,7 +231,6 @@ export class E2eSocket {
     this.readyState = 3;
     const c = this.client;
     this.client = null;
-    if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
     // let the last batch leave before the socket closes
     setTimeout(() => { c?.close(); this.shadow.destroy(); }, 300);
   }
