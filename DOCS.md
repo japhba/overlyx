@@ -3216,7 +3216,17 @@ blend.
   without a flicker**: the new document loads while the old pages stay in view (one shared pdf.js
   worker, so no worker start-up per build), each page is rendered off-screen and copied onto its
   canvas in one step, and the view stays on the same page at the same offset into it (not the
-  scroll fraction, so pages added above do not move it). A project's `.pdf` files open in a tab of their own from the file browser (ids
+  scroll fraction, so pages added above do not move it). **Text**: the pages on or near the screen carry
+  pdf.js's text layer (transparent text over the glyphs, `.pdf-text .textLayer`, sized by the sheet's
+  `--total-scale-factor` so it follows every zoom and pinch, laid out anew at the scale a zoom settles on;
+  released past three screens from the view; a rebuilt PDF's page gets its own once it is drawn): a drag
+  selects, Ctrl/⌘+C copies — ligatures as letters, a hyphenated line end as "bench-" and a line break, as
+  pdf.js gives them. Within a line the selection's letters sit where the browser's fallback font puts
+  them, stretched to the line's width (pdf.js's method): a word's box is within ~1 px of the PDF's at Fit
+  width, up to ~4 px at 200 %. A double-click stays inverse search (no word is selected), the links lie
+  above the text, and there is no text layer where the only pointer is a finger. A forward search's
+  place is shown once — a rebuilt PDF keeps the reader's place, it does not scroll back to it.
+  A project's `.pdf` files open in a tab of their own from the file browser (ids
   `pdf:<project>/<file>`). In VS Code, `.pdf` files open in the **OverLyX PDF Viewer** custom editor
   (`host/pdfEditor.ts`): the same `PdfViewer`, with page navigation, fits, zoom and smart dark
   pages. VS Code serves the file through its resource loader, including in remote workspaces;

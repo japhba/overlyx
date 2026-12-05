@@ -2213,6 +2213,17 @@ button.lit-link { border: 0; background: none; padding: 0; color: var(--accent);
 .pdf-page-box canvas.pdf-detail { position: absolute; display: none; pointer-events: none; }
 .pdf-page-box canvas.pdf-detail.ready { display: block; }
 /* a link of the PDF (PdfViewer.tsx): invisible until the pointer is over it */
+/* the text layer (pdf.js TextLayer, PdfViewer.tsx): transparent text on the glyphs, to select and copy; sized by
+   the sheet's --total-scale-factor (px per pt), so it follows every zoom and pinch; the links lie above it */
+.pdf-pages { user-select: none; -webkit-user-select: none; }
+.pdf-text { position: absolute; inset: 0; z-index: 0; }
+.pdf-text .textLayer { position: absolute; inset: 0; overflow: clip; user-select: text; -webkit-user-select: text; line-height: 1; text-align: initial; letter-spacing: normal; word-spacing: normal; text-size-adjust: none; -webkit-text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; color-scheme: only light; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.pdf-text .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; -webkit-user-select: text; }
+.pdf-text .textLayer > :not(.markedContent), .pdf-text .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdf-text .textLayer .markedContent { display: contents; }
+.pdf-text .textLayer ::selection { background: rgba(59, 110, 165, 0.32); color: transparent; }
+.pdf-text .textLayer br::selection { background: transparent; }
+.pdf-viewer.dark-pages .pdf-text .textLayer ::selection { background: rgba(120, 170, 235, 0.42); }
 .pdf-link { position: absolute; display: block; cursor: pointer; border-radius: 2px; }
 .pdf-link:hover { background: rgba(59, 110, 165, 0.14); }
 /* dark pages (app/pdfdark.ts, drawn into the canvases): paper → the editor's page colour, ink → its text tone */

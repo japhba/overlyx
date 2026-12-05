@@ -11,6 +11,13 @@
  * offset into it are kept, not the scroll fraction, so pages added above do not move the view).
  * `overlay` floats over the pages.
  *
+ * Text (pdf.js's TextLayer): transparent text over the glyphs of the pages on or near the screen, so
+ * that a drag selects and Ctrl/⌘+C copies as in any PDF reader; laid out at the page's scale
+ * (`--total-scale-factor` on the sheet follows every zoom and pinch at once, the layer is laid out
+ * anew at the scale a zoom settles on), released for pages far from the view, replaced when a rebuilt
+ * PDF's page is drawn. A double-click stays inverse search (no word selection); links stay on top.
+ * Not built where the only pointer is a finger (a long press would fight the scrolling).
+ *
  * Links (the PDF's link annotations — hyperref's citations, references, contents, URLs): an
  * invisible area over each; a web or mail address opens in a new tab, a place in the document is
  * scrolled to, and Back returns to where the reader was. A file named relative to the document
@@ -114,6 +121,14 @@ const MEASURE_PX = 400;
 /** the fit chosen last, for the next viewer (this browser's) */
 const FIT_KEY = 'ol.pdfFit';
 
+/** text layers are kept this many screens above and below the view (built for one, released past three) */
+const TEXT_KEEP_SCREENS = 3;
+/** a fine pointer (a mouse, a trackpad) to select with: without one (a phone, a tablet's finger) there is no text layer */
+const canSelect = typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches;
+
+/** a page's text layer: for which document it was made, at which scale it was last laid out */
+interface TextState { doc: PDFDocumentProxy; layer: pdfjs.TextLayer; div: HTMLDivElement; scale: number; ready: boolean }
+
 /** what is painted on a page (pt from its top-left), from a small drawing of it; null when nothing is */
 async function measureContent(page: PDFPageProxy): Promise<Box | null> {
   const v = page.getViewport({ scale: 1 });
@@ -168,6 +183,9 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
   const canvases = useRef(new Map<number, HTMLCanvasElement>());
   /** per page, the sharp canvas over the part in view when the page's own canvas is coarse */
   const details = useRef(new Map<number, HTMLCanvasElement>());
+  /** per page, the element its text layer goes into, and the layer */
+  const textHosts = useRef(new Map<number, HTMLDivElement>());
+  const texts = useRef(new Map<number, TextState>());
   /** the document and colours the canvases are drawn for (a zoom keeps what is drawn till it is drawn anew) */
   const drawnFor = useRef<{ doc: PDFDocumentProxy | null; dark: string }>({ doc: null, dark: '' });
   /** what is painted on each page (pt), by page number: kept through a rebuild, till measured anew */
@@ -245,6 +263,7 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
   }, [url, withCredentials]);
   useEffect(() => () => {
     for (const s of rendered.current.values()) s.task?.cancel();
+    for (const t of texts.current.values()) t.layer.cancel();
     for (const t of retired.current) void t.destroy();
     void shownTask.current?.destroy();
     hud.dispose();
@@ -499,12 +518,22 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
     if (Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
   }, [pages, boxesVer]);
 
+  /** a page's text layer released (far from the view) */
+  const dropText = (n: number) => {
+    const t = texts.current.get(n);
+    if (!t) return;
+    t.layer.cancel();
+    texts.current.delete(n);
+    textHosts.current.get(n)?.replaceChildren();
+  };
   // render the pages that are (nearly) visible, at the current scale — off-screen, then copied in one step
   useEffect(() => {
     const el = host.current;
     if (!el || !doc || !pages.length || !width) return;
     // the documents this one replaced can go now (their renders were cancelled with the previous run)
     for (const t of retired.current.splice(0)) void t.destroy();
+    // (a rebuilt PDF with fewer pages: the text of the pages gone goes too)
+    for (const n of [...texts.current.keys()]) if (n > pages.length) dropText(n);
     // another document, other colours: everything is drawn anew
     if (drawnFor.current.doc !== doc || drawnFor.current.dark !== darkKey) {
       for (const s of rendered.current.values()) { s.task?.cancel(); s.detail?.task?.cancel(); }
@@ -517,11 +546,14 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
       const top = el.scrollTop - el.clientHeight, bottom = el.scrollTop + 2 * el.clientHeight;
       let cur = 1, best = Infinity;
       const near: number[] = [];
+      const keepTop = el.scrollTop - TEXT_KEEP_SCREENS * el.clientHeight, keepBottom = el.scrollTop + (TEXT_KEEP_SCREENS + 1) * el.clientHeight;
       geo.forEach((g, i) => {
         const y = tops[i], h = g.crop.h * g.scale + GAP;
         const d = Math.abs(y + h / 2 - (el.scrollTop + el.clientHeight / 3));
         if (d < best) { best = d; cur = i + 1; }
         if (y + h >= top && y <= bottom) { near.push(i + 1); void renderPage(i + 1, g.scale); }
+        // far from the view: its text layer goes (a 200-page PDF holds a few, not 200)
+        else if ((y + h < keepTop || y > keepBottom) && texts.current.has(i + 1)) dropText(i + 1);
       });
       setCurrent(cur);
       wantBoxes.current(near.sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur)));
@@ -575,11 +607,38 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
         if (state.detail === detail) state.detail = undefined;
       }
     };
+    /** the page's text layer for this document at this scale: made once per document, laid out anew when the scale changed */
+    const renderText = async (n: number, scale: number) => {
+      const host = textHosts.current.get(n);
+      if (!canSelect || !host) return;
+      const cur = texts.current.get(n);
+      if (cur && cur.doc === doc) {
+        if (cur.ready && cur.scale !== scale) { cur.scale = scale; try { cur.layer.update({ viewport: (await doc.getPage(n)).getViewport({ scale }) }); } catch { /* the layer keeps its last layout, stretched */ } }
+        return;
+      }
+      let entry: TextState | null = null;
+      try {
+        const page = await doc.getPage(n);
+        if (disposed || texts.current.get(n) !== cur) return;
+        const div = document.createElement('div');
+        div.className = 'textLayer';
+        const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent({ includeMarkedContent: true }), container: div, viewport: page.getViewport({ scale }) });
+        // (its size: the sheet's, whatever the zoom — pdf.js sizes it by CSS variables of its own viewer)
+        div.style.width = div.style.height = '';
+        entry = { doc, layer, div, scale, ready: false };
+        cur?.layer.cancel();
+        texts.current.set(n, entry);
+        await layer.render();
+        if (texts.current.get(n) !== entry) return;
+        entry.ready = true;
+        host.replaceChildren(div);
+      } catch { if (entry && texts.current.get(n) === entry) texts.current.delete(n); }
+    };
     const renderPage = async (n: number, scale: number) => {
       const canvas = canvases.current.get(n);
       if (!canvas) return;
       const state = rendered.current.get(n);
-      if (state && state.scale === scale) { if (!state.task) void renderDetail(n, scale); return; }
+      if (state && state.scale === scale) { if (!state.task) { void renderDetail(n, scale); void renderText(n, scale); } return; }
       state?.task?.cancel();
       state?.detail?.task?.cancel();
       const claim: PageState = { scale, task: null };
@@ -614,6 +673,8 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
         canvas.classList.add('ready');
         if (claim.coarse) void renderDetail(n, scale);
         else details.current.get(n)?.classList.remove('ready');
+        // the text over what is now drawn (a rebuilt PDF's page: its own text, the old layer replaced once this one is laid out)
+        void renderText(n, scale);
       } catch {
         if (rendered.current.get(n) === claim) rendered.current.delete(n);   // cancelled, or the document was replaced meanwhile
       }
@@ -638,16 +699,21 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
     };
   }, [doc, geo, darkKey]);
 
-  // forward search: scroll the target box into view and flash it
+  // forward search: scroll the target box into view and flash it — once per target (a rebuilt PDF's new pages
+  // are not a new target: the view stays where the reader is)
+  const appliedTarget = useRef(0);
+  const flashTimer = useRef(0);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
   useEffect(() => {
     const el = host.current;
-    if (!el || !target || !pages.length || target.page < 1 || target.page > pages.length) return;
+    if (!el || !target || !pages.length || target.page < 1 || target.page > pages.length || !width || appliedTarget.current === target.seq) return;
+    appliedTarget.current = target.seq;
     const { geo: g, tops: t } = layoutRef.current;
     const i = target.page - 1;
     el.scrollTo({ top: Math.max(0, t[i] + (target.y - g[i].crop.y) * g[i].scale - el.clientHeight / 3), behavior: 'smooth' });
     setFlash({ page: target.page, x: target.x, y: target.y, w: target.w ?? 200, h: target.h ?? 12 });
-    const timer = setTimeout(() => setFlash(null), 2500);
-    return () => clearTimeout(timer);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 2500);
   }, [target?.seq, pages, width > 0]);
 
   const gotoPage = (n: number) => {
@@ -702,11 +768,15 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
             const g = geo[i], s = g.scale, n = i + 1;
             return (
               <div key={n} class="pdf-page-box" style={{ width: `${g.crop.w * s}px`, height: `${g.crop.h * s}px` }} data-page={n} onContextMenu={pageMenu(n)}
+                // a double-click is inverse search: not also a word selected in the text layer
+                onMouseDown={e => { if (e.detail >= 2 && onSync) e.preventDefault(); }}
                 onDblClick={e => { if (!onSync) return; const r = ((e.currentTarget as HTMLElement).firstElementChild as HTMLElement).getBoundingClientRect(); onSync(n, (e.clientX - r.left) / s, (e.clientY - r.top) / s); }}>
                 {/* the whole page; the box shows the part of it in `crop` (Fit content: what is painted on it) */}
-                <div class="pdf-sheet" style={{ width: `${p.width * s}px`, height: `${p.height * s}px`, left: `${-g.crop.x * s}px`, top: `${-g.crop.y * s}px` }}>
+                <div class="pdf-sheet" style={{ width: `${p.width * s}px`, height: `${p.height * s}px`, left: `${-g.crop.x * s}px`, top: `${-g.crop.y * s}px`, '--total-scale-factor': String(s) }}>
                   <canvas ref={c => { if (c) canvases.current.set(n, c); else canvases.current.delete(n); }} />
                   <canvas class="pdf-detail" ref={c => { if (c) details.current.set(n, c); else details.current.delete(n); }} />
+                  {/* the page's text layer goes in here (renderText), under the links */}
+                  <div class="pdf-text" ref={c => { if (c) textHosts.current.set(n, c); else textHosts.current.delete(n); }} />
                   {links.get(n)?.map((l, k) => {
                     const file = l.file && base ? resolveInDocument(base, l.file) : null;
                     if (l.file && !file) return null;
