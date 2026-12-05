@@ -894,12 +894,25 @@ export const DECK_HELP_ROWS: [string, string][] = [
   ['Ctrl+Shift+P (or F1)', 'Command palette: search the menus and shortcuts'],
 ];
 
-export function HelpDialog({ onClose, deck }: { onClose: () => void; deck?: boolean }) {
+/** LyX's words in the documents' rows, and what the Modern interface calls the same things (its menus: documentMenus.ts `plain`) */
+const MODERN_HELP_WORDS: [string, string][] = [
+  [' (LyX\u2019s Alt+P digits; ', ' ('],
+  ['Layout: Standard/', 'Paragraph style: Normal text/'],
+  ['TeX code (ERT);', 'LaTeX code;'],
+  ['margin note / LyX note', 'margin note / note (not printed)'],
+];
+/** the documents' rows as an interface names things: LyX's words in Classic (and VS Code), plain ones in Modern */
+export function helpRows(modern: boolean): [string, string][] {
+  if (!modern) return HELP_ROWS;
+  return HELP_ROWS.map(([k, v]) => [k, MODERN_HELP_WORDS.reduce((t, [a, b]) => t.replace(a, b), v)]);
+}
+
+export function HelpDialog({ onClose, deck, modern = false }: { onClose: () => void; deck?: boolean; /** the Modern interface: plain words, not LyX's */ modern?: boolean }) {
   const rows = (r: [string, string][]) => <table class="help-table"><tbody>{r.map(([k, v]) => <tr key={k}><td>{formatShortcut(k)}</td><td>{v}</td></tr>)}</tbody></table>;
   if (deck) return <Dialog title="Keyboard shortcuts — slides, posters and web pages" onClose={onClose} wide>{rows(DECK_HELP_ROWS)}</Dialog>;
   return (
-    <Dialog title="Keyboard shortcuts (LyX bindings)" onClose={onClose} wide>
-      {rows(HELP_ROWS)}
+    <Dialog title={modern ? 'Keyboard shortcuts' : 'Keyboard shortcuts (LyX bindings)'} onClose={onClose} wide>
+      {rows(helpRows(modern))}
     </Dialog>
   );
 }

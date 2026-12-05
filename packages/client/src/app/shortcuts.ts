@@ -20,8 +20,17 @@ function macToken(tok: string): string {
   return (has('control') ? '⌃' : '') + (has('alt') ? '⌥' : '') + (has('shift') ? '⇧' : '') + (cmd ? '⌘' : '') + (MAC_KEYS[key] ?? (key.length === 1 ? key.toUpperCase() : key));
 }
 
+/**
+ * Keys macOS or the browser takes before the page on a Mac — ⌘M minimises the window, ⌥⌘C opens the
+ * DevTools — which the editor binds with Control as well (editor/keymap.ts): shown as those.
+ */
+const MAC_TAKEN: Record<string, string> = { 'Ctrl+M': 'Control+M', 'Ctrl+Alt+C': 'Control+Alt+C' };
+
 /** platform rendering of a shortcut string; chords ('Alt+P s') and alternatives ('A / B') are handled part by part */
 export function formatShortcut(s: string, mac = isMacPlatform()): string {
   if (!mac) return s;
-  return s.split(' ').map(macToken).join(' ');
+  return s.split(' ').map(t => {
+    const bare = t.replace(/,$/, '');
+    return macToken(MAC_TAKEN[bare] ?? bare) + t.slice(bare.length);
+  }).join(' ');
 }

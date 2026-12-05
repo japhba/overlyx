@@ -80,7 +80,7 @@ import { SourcePane, type SourceTarget, cursorLine, docBlocks, blockPos } from '
 import { activeMathField, mathFocusListeners, mathCursorListeners, type LyxMathField } from '../editor/lyxmath/field';
 import { Tour, InterfacePrompt, tourWanted, rememberTour, type TourEnd } from './Tour';
 import { FeedbackDialog } from './Feedback';
-import { Dialog, GraphicsDialog, TableDialog, LabelDialog, RefDialog, CiteDialog, HrefDialog, SettingsDialog, InsetDialog, HelpDialog, TexDialog, MacrosDialog, ParagraphDialog, TableSettingsDialog, DelimiterDialog, MatrixDialog, commandParams, HELP_ROWS, AiRepairDialog, ChildDocDialog, DialogHost, uiPrompt, uiConfirm, uiAlert } from './Dialogs';
+import { Dialog, GraphicsDialog, TableDialog, LabelDialog, RefDialog, CiteDialog, HrefDialog, SettingsDialog, InsetDialog, HelpDialog, TexDialog, MacrosDialog, ParagraphDialog, TableSettingsDialog, DelimiterDialog, MatrixDialog, commandParams, helpRows, AiRepairDialog, ChildDocDialog, DialogHost, uiPrompt, uiConfirm, uiAlert } from './Dialogs';
 import { promptNewFile } from './newfile';
 import { SettingsPanel, settingsSearchEntries, documentFontEntry, settingsArg } from './Settings';
 import { setActiveProject } from '../projectsettings';
@@ -1710,10 +1710,10 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   // the shortcut table is searchable too (a match opens the table)
   // and so are Settings' sections ("font" finds Settings ▸ Fonts) and, in a document, its own font (Text styles)
   const helpSearchEntries = useMemo(() => [
-    ...HELP_ROWS.map(([k, v]) => ({ id: 'Keyboard shortcuts ▸ ' + v, label: v, path: ['Keyboard shortcuts'], shortcut: k, fixed: true, action: () => setDialog({ name: 'help' }) })),
+    ...helpRows(ui === 'modern').map(([k, v]) => ({ id: 'Keyboard shortcuts ▸ ' + v, label: v, path: ['Keyboard shortcuts'], shortcut: k, fixed: true, action: () => setDialog({ name: 'help' }) })),
     ...settingsSearchEntries(s => setDialog({ name: 'preferences', arg: s }), undefined, !!user?.isAdmin),
     ...(isLyxDoc ? [documentFontEntry(() => setDialog({ name: 'textstyles', arg: DOCUMENT_FONT_ARG }))] : []),
-  ], [user?.isAdmin, isLyxDoc]);
+  ], [user?.isAdmin, isLyxDoc, ui]);
   const sectionItems = useMemo<MenuDef['items']>(() => {
     const v = masterView;
     if (!v) return [];
@@ -1974,7 +1974,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     if (!dialog) return null;
     // dialogs that do not need an editor (start screen, text files)
     if (dialog.name === 'feedback') return <FeedbackDialog docId={docId} onClose={() => { setDialog(null); view?.focus(); }} />;
-    if (dialog.name === 'help') return <HelpDialog deck={isHtmlTab} onClose={() => { setDialog(null); view?.focus(); }} />;
+    if (dialog.name === 'help') return <HelpDialog deck={isHtmlTab} modern={ui === 'modern'} onClose={() => { setDialog(null); view?.focus(); }} />;
     if (dialog.name === 'preferences') {
       // (the open document's project and the document itself: their tabs — Settings' scopes)
       const settingsProject = textId && !isE2eDocId(textId) ? projectOfDoc(textId) || null : null;
