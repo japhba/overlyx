@@ -1,4 +1,4 @@
-import { recordUsage, noticeTemplate } from '../usage';
+import { recordUsage, recordInteraction, noticeTemplate } from '../usage';
 import { editorViewMenu } from './editorViewMenu';
 import { inkToolbar } from './inkToolbar';
 import { SvgEditorHost } from './SvgEditor';
@@ -545,6 +545,14 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
   const [chord, setChord] = useState<string | null>(null);
   const [changeInfo, setChangeInfo] = useState<string | null>(null);
   const [save, setSave] = useState<SaveState>({ state: 'connecting', pending: false, savedAt: 0, unavailable: false });
+  // the document editor's own verdict in the anonymous statistics ("text: connection offline / online", how long),
+  // beside the browser's hint ("ui: connection …", usage.ts) — which says nothing about what the editor showed
+  const offlineSince = useRef(0);
+  useEffect(() => {
+    const off = save.state === 'offline' && !save.refused;
+    if (off && !offlineSince.current) { offlineSince.current = Date.now(); recordInteraction('connection', 'offline', { target: 'text' }); }
+    else if (offlineSince.current && (save.state === 'saved' || save.state === 'saving')) { recordInteraction('connection', 'online', { target: 'text', durationMs: Date.now() - offlineSince.current }); offlineSince.current = 0; }
+  }, [save.state, save.refused]);
   const [reloadKey, setReloadKey] = useState(0);
   // A newer client build is deployed (checked a few seconds after the start, after every (re)connect
   // of a document, when the tab comes back to the foreground or online, and every 15 minutes), whatever
