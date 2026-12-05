@@ -2242,7 +2242,8 @@ blend.
   * **QR codes** (`deliverable/qrcode.ts`, the encoder core `qr.ts` — written here, no dependency:
     UTF-8 bytes, error correction M, versions 1–40, the best of the eight masks): *Insert ▸ QR code…*
     (the slide's right-click menu too) asks for a link or any text and puts its code in the middle of
-    the slide, poster or page as an inline SVG — vector, sharp at A0, drawn without OverLyX when the
+    the slide, poster or page — from the right-click menu where it was opened (since 5 Dec 2026; so does
+    its *Picture…*) — as an inline SVG — vector, sharp at A0, drawn without OverLyX when the
     page is presented, printed or exported:
     `<svg data-ol-qr="https://example.org" role="img" aria-label="QR code: …" style="…; background: #ffffff" viewBox="0 0 33 33" shape-rendering="crispEdges"><path fill="#000000" d="…"/></svg>`.
     `data-ol-qr` is the text the code holds; the path its dark modules (rows as runs), four light

@@ -2362,6 +2362,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
   };
 
   const fileInput = useRef<HTMLInputElement>(null);
+  /** a picture asked for from the slide's right-click menu: its slide and the place clicked (placeFiles) */
+  const pictureAt = useRef<{ slide: Path | null; at: { x: number; y: number } | null } | null>(null);
   /** where a file goes: an upload into the folder's images/, a free name */
   const uploadFile = async (f: { name: string; type: string; data: Blob | ArrayBuffer }, sub = 'images'): Promise<string | null> => {
     const ext = (f.name.split('.').pop() || f.type.split('/')[1] || 'png').toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg');
@@ -2405,7 +2407,9 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         if (!rel) { notify(`Could not upload ${f.name}.`, 'error'); continue; }
         const nat = await naturalSize(blob);
         const iw = Math.min(nat?.w ?? 480, w * 0.6), ih = nat ? iw * nat.h / nat.w : iw * 0.75;
-        html = imageHtml(rel, k === 'page' ? null : { x: cx - iw / 2, y: cy - ih / 2, w: iw, h: 0 }, k, nat ?? undefined);
+        // (centred on the point, but on the slide: a picture dropped or put near an edge does not hang off it)
+        const ix = Math.max(0, Math.min(w - iw, cx - iw / 2)), iy = Math.max(0, Math.min(h - ih, cy - ih / 2));
+        html = imageHtml(rel, k === 'page' ? null : { x: ix, y: iy, w: iw, h: 0 }, k, nat ?? undefined);
       }
       if (!applyOps([{ t: 'insert', parent: place.parent, index: place.index, html }])) continue;
       inserted.push(place.path);
@@ -2496,7 +2500,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
    * slide; `at` an existing code: its link edited (the code drawn again where it is); `at` a design's
    * "QR code" placeholder (the poster designs' dashed outline): the code takes its place.
    */
-  const qrCode = async (at?: Path) => {
+  /** `point` (slide px): where a new code goes — the place right-clicked; else the middle of the slide */
+  const qrCode = async (at?: Path, point?: { x: number; y: number } | null) => {
     if (readOnlyRef.current) { notify('You can only view this page.', 'error'); return; }
     const before = text.toString();
     const now = at ? qrTextAt(before, at) : null;
@@ -2516,7 +2521,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
     const place = insertPlace(cur, k !== 'page' ? slides[currentRef.current]?.path ?? null : null, selRef.current[0]?.path ?? null, k);
     if (!place) return;
     const w = pageW, h = pageH || pageW * 9 / 16, side = Math.round(Math.min(w, h) * (k === 'poster' ? 0.12 : 0.3));
-    const html = qrHtml(value, k === 'page' ? 'width: 200px; height: 200px' : `position: absolute; left: ${Math.round((w - side) / 2)}px; top: ${Math.round((h - side) / 2)}px; width: ${side}px; height: ${side}px`);
+    const cx = point ? Math.min(w - side / 2, Math.max(side / 2, point.x)) : w / 2, cy = point ? Math.min(h - side / 2, Math.max(side / 2, point.y)) : h / 2;
+    const html = qrHtml(value, k === 'page' ? 'width: 200px; height: 200px' : `position: absolute; left: ${Math.round(cx - side / 2)}px; top: ${Math.round(cy - side / 2)}px; width: ${side}px; height: ${side}px`);
     if (html && applyOps([{ t: 'insert', parent: place.parent, index: place.index, html }])) pending.current = { select: [place.path] };
   };
   /** a line drawn from one object to another (runtime/connect.ts): a connector between the two (connectors.ts) */
@@ -3028,14 +3034,16 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
     const ps = slidePaths(text.toString());
     const sp = ps[i];
     const deck = kind === 'deck', ro = readOnlyRef.current;
+    // (what this menu puts on the slide goes where it was opened, as the figure's draft does)
+    const pt = menuPoint.current;
     showContextMenu(x, y, [
       { label: 'Paste', shortcut: 'Ctrl+V', disabled: ro, action: () => clipboardCmd('paste') },
       { sep: true },
       { label: 'Text box', action: () => insertObject('text') },
-      { label: 'Picture…', action: () => { phPicture.current = null; fileInput.current?.click(); } },
+      { label: 'Picture…', action: () => { phPicture.current = null; pictureAt.current = { slide: sp ?? null, at: pt }; fileInput.current?.click(); } },
       ...(tableCtx ? [{ label: 'Table', disabled: ro, sub: tableInsertItems(tableCtx) }] : []),
       ...(pageProject() ? [{ label: 'Figure (draw its draft)…', disabled: ro, action: () => void insertDraftPicture(sp ?? null, menuPoint.current) }] : []),
-      { label: 'QR code…', disabled: ro, action: () => void qrCode() },
+      { label: 'QR code…', disabled: ro, action: () => void qrCode(undefined, pt) },
       { label: kind === 'page' ? 'Comment on the page' : 'Comment on the slide', disabled: ro, action: () => startDraft(sp ?? null, i) },
       ...slideLinkItems(i),
       ...(kind !== 'page' ? [
@@ -3435,7 +3443,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
       ] },
       { title: 'Insert', items: [
         { label: 'Text box', shortcut: 'T', disabled: ro, action: () => insertObject('text') },
-        { label: 'Picture…', disabled: ro, action: () => { phPicture.current = null; fileInput.current?.click(); } },
+        { label: 'Picture…', disabled: ro, action: () => { phPicture.current = null; pictureAt.current = null; fileInput.current?.click(); } },
         ...(tableCtx ? [{ label: 'Table', disabled: ro, sub: tableInsertItems(tableCtx) }] : []),
         ...(pageProject() ? [{ label: 'Figure (draw its draft)…', disabled: ro, action: () => void insertDraftPicture(null, null) }] : []),
         { label: one?.qr !== undefined ? 'QR code — edit its link…' : 'QR code…', disabled: ro, action: () => void qrCode(one && (one.qr !== undefined || qrOffer(one)) ? one.path : undefined) },
@@ -4071,7 +4079,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
     nodes: { editing: !!nodeEd, selected: nodeEd?.selected ?? 0, total: nodeEd?.total ?? 0, cmd: cmd => toCanvas({ ol: 'nodes', cmd }) },
     // (the text being retyped ends first: its box does not take the undone version while it is retyped)
     undo: () => { toCanvas({ ol: 'stopText' }); setTimeout(() => host.undo(), 30); }, redo: () => { toCanvas({ ol: 'stopText' }); setTimeout(() => host.redo(), 30); },
-    insertImage: () => { phPicture.current = null; fileInput.current?.click(); },
+    insertImage: () => { phPicture.current = null; pictureAt.current = null; fileInput.current?.click(); },
     text: textActions, paint, table: tableCtx, arrange: arrangeSel, place: placeSel, groupLayout: layout => toCanvas({ ol: 'groupLayout', layout }), image: imageTools, remove: removeSel,
     slideBackground, backgroundPanel: close => backgroundPanel(close),
     newSlide: () => newSlide(currentRef.current),
@@ -4573,9 +4581,9 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
       </div>}
         <input ref={fileInput} type="file" accept="image/*,.svg" multiple hidden onChange={e => {
           const fs = Array.from((e.target as HTMLInputElement).files ?? []); (e.target as HTMLInputElement).value = '';
-          const ph = phPicture.current; phPicture.current = null;
+          const ph = phPicture.current, place = pictureAt.current; phPicture.current = null; pictureAt.current = null;
           if (ph && fs[0]) { void fillPicture(ph, fs[0]); return; }
-          void uploadImages(fs.map(f => ({ name: f.name, type: f.type, data: f })), null);
+          void placeFiles(fs.map(f => ({ name: f.name, type: f.type, data: f })), place?.slide ?? null, place?.at ?? null);
         }} />
         <input ref={replaceInput} type="file" accept="image/*,.svg" hidden onChange={e => { const fs = Array.from((e.target as HTMLInputElement).files ?? []); (e.target as HTMLInputElement).value = ''; void replacePicture(fs); }} />
       <div class="dl-body" data-sides={sides ? '' : undefined} style={sides ? `--dl-col: ${placed.col}px` : undefined}>
