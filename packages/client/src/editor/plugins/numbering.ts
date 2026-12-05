@@ -37,8 +37,25 @@ interface Counters { sec: number[]; enumr: number[]; enumOpen: boolean[]; figure
 /** \@currentlabel in a group: an inset gets its own copy, a caption sets its float's */
 interface Scope { cur: LabelTarget | null; silent: boolean }
 
+/** what the walk found: the decorations, what each label names, the numbers of each displayed formula */
+interface Numbers { decos: Decoration[]; labels: Map<string, LabelTarget>; displays: Map<PMNode, string[]> }
+
 function build(doc: PMNode): DecorationSet {
+  return DecorationSet.create(doc, walk(doc).decos);
+}
+
+/**
+ * What the document's labels name and its displayed formulas' numbers, as the editor shows them —
+ * for the cross-reference dialog (one walk when it opens).
+ */
+export function documentNumbers(doc: PMNode): { labels: Map<string, LabelTarget>; displays: Map<PMNode, string[]> } {
+  const { labels, displays } = walk(doc);
+  return { labels, displays };
+}
+
+function walk(doc: PMNode): Numbers {
   const decos: Decoration[] = [];
+  const displays = new Map<PMNode, string[]>();
   /** what each label refers to, and the references, for the decorations that tell them (after the walk) */
   const labels = new Map<string, LabelTarget>();
   const refs: { pos: number; node: PMNode }[] = [];
@@ -158,7 +175,7 @@ function build(doc: PMNode): DecorationSet {
             if (l) setLabel(l, scope, num ? eq(num) : scope.cur);
           });
         }
-        if (nums.length) decos.push(Decoration.node(p, p + child.nodeSize, { 'data-eqnum': nums.map(x => `(${x})`).join('\n') }));
+        if (nums.length) { decos.push(Decoration.node(p, p + child.nodeSize, { 'data-eqnum': nums.map(x => `(${x})`).join('\n') })); displays.set(child, nums); }
       }
     });
   };
@@ -257,7 +274,7 @@ function build(doc: PMNode): DecorationSet {
     const olRef = JSON.stringify({ t: Object.fromEntries(names.flatMap(n => labels.has(n) ? [[n, labels.get(n)!]] : [])), s: style });
     decos.push(Decoration.node(r.pos, r.pos + r.node.nodeSize, {}, { olRef }));
   }
-  return DecorationSet.create(doc, decos);
+  return { decos, labels, displays };
 }
 
 

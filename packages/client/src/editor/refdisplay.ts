@@ -145,3 +145,10 @@ export function referenceDisplay(params: readonly string[], labels: ReadonlyMap<
   }
   return { text, missing, elsewhere: names.flatMap((label, i) => away[i] ? [{ label, file: away[i]! }] : []) };
 }
+
+/** what a label names, in words: "Figure 1", "Section 3.1", "Equation (2)", "Theorem 1", "Item 3" (the cross-reference dialog) */
+export function targetName(t: LabelTarget): string {
+  if (!t.counter) return '';
+  const c = t.counter === 'appendix' ? 'Appendix' : t.counter[0].toUpperCase() + t.counter.slice(1);
+  return t.counter === 'equation' ? `Equation (${t.num})` : `${c} ${t.num}`;
+}

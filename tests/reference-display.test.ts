@@ -10,9 +10,9 @@ import { expect, it, describe } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import type { DecorationSet } from 'prosemirror-view';
 import { schema } from '@overlyx/core';
-import { numberingPlugin, numberingKey } from '../packages/client/src/editor/plugins/numbering';
+import { numberingPlugin, numberingKey, documentNumbers } from '../packages/client/src/editor/plugins/numbering';
 import { editorContext } from '../packages/client/src/editor/context';
-import { referenceDisplay, refStyleOf, type LabelTarget } from '../packages/client/src/editor/refdisplay';
+import { referenceDisplay, refStyleOf, targetName, type LabelTarget } from '../packages/client/src/editor/refdisplay';
 
 const par = (layout: string, text = '', depth = 0, ...more: any[]) => schema.nodes.paragraph.create({ layout, depth }, [...(text ? [schema.text(text)] : []), ...more]);
 const label = (name: string) => schema.nodes.command.create({ cmd: 'label', params: JSON.stringify(['LatexCommand label', `name "${name}"`]) });
@@ -115,5 +115,11 @@ describe('the numbering walk knows what each label names', () => {
     expect(after.map(d => d.spec)).toEqual(before.map(d => d.spec));
     s = s.apply(s.tr.insert(s.tr.selection.from, ref('sec:intro', 'formatted')));
     expect(shown(s)).toEqual(['Figure 1', '(2)', '2.1', '2', 'Theorem 1', 'Table 1', '??', 'Section 1']);
+  });
+  it('the cross-reference dialog names the targets as the editor numbers them, an unlabelled formula by its number', () => {
+    const d = schema.nodes.doc.create(null, [...doc().content.content, par('Standard', '', 0, display('\\begin{equation}x=1\\end{equation}'))]);
+    const { labels, displays } = documentNumbers(d);
+    expect(['fig:cost', 'eq:b', 'sec:m', 'it:two', 'thm:t', 'tab:n'].map(l => targetName(labels.get(l)!))).toEqual(['Figure 1', 'Equation (2)', 'Subsection 2.1', 'Item 2', 'Theorem 1', 'Table 1']);
+    expect(displays.get(d.lastChild!.firstChild!)).toEqual(['3']);
   });
 });

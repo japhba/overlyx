@@ -14,6 +14,7 @@ import { figureUrl, resolveDocPath, toDocRel as docRelPath } from '../editor/con
 import { offerPlaceholder } from '../editor/placeholder';
 import type { EditorView } from 'prosemirror-view';
 import { referenceTargets, type ReferenceOptions } from '../editor/references';
+import { targetName, type LabelTarget } from '../editor/refdisplay';
 import { editorContext } from '../editor/context';
 import { diffLines } from './diff';
 import { recordUsage, dialogKey } from '../usage';
@@ -222,6 +223,10 @@ export function LabelDialog({ initial, editing, refCount = 0, existing = [], onI
 /* ------------------------------------------------------------------ ref */
 export function RefDialog({ labels, useRefstyle, view, initial, onInsert, onClose }: { labels: { name: string; context: string; file?: string }[]; useRefstyle: boolean; view?: EditorView; initial?: { name: string; kind: string; tuple?: 'list' | 'range'; caps?: boolean }; onInsert: (name: string, kind: string, options: ReferenceOptions) => void; onClose: () => void }) {
   const [targets] = useState(() => view ? referenceTargets(view.state.doc, editorContext.meta?.layouts ?? []) : []);
+  // what each label names and each displayed formula's number, as the editor numbers them (one walk; loaded on use: this file is imported where there is no editor)
+  const [numbers, setNumbers] = useState<{ labels: Map<string, LabelTarget>; displays: Map<unknown, string[]> } | null>(null);
+  useEffect(() => { if (view) void import('../editor/plugins/numbering').then(m => setNumbers(m.documentNumbers(view.state.doc))).catch(() => undefined); }, []);
+  const named = (label: string) => { const t = numbers?.labels.get(label); return t ? targetName(t) : ''; };
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState(initial?.name ?? '');
   const [kind, setKind] = useState(initial?.kind ?? 'ref');
@@ -230,7 +235,13 @@ export function RefDialog({ labels, useRefstyle, view, initial, onInsert, onClos
   const [caps, setCaps] = useState(!!initial?.caps);
   const [error, setError] = useState('');
   const names = selected.split(',').map(n => n.trim()).filter(Boolean);
-  const entries = [...labels.map(l => ({ key: l.name, title: l.context, detail: l.name + (l.file ? ' — ' + l.file : '') })), ...targets.filter(t => !t.label).map(t => ({ key: t.key, title: t.title, detail: t.kind + ' · create label automatically' }))];
+  // (a displayed formula as its number — "Equation (2)" — not its TeX, which goes under it)
+  const entries = [...labels.map(l => ({ key: l.name, title: [named(l.name), l.context === '(equation)' ? '' : l.context].filter(Boolean).join(' · ') || l.context, detail: l.name + (l.file ? ' — ' + l.file : '') })),
+    ...targets.filter(t => !t.label).map(t => {
+      if (t.kind !== 'equation') return { key: t.key, title: t.title, detail: t.kind + ' · create label automatically' };
+      const nums = numbers?.displays.get(t.node);
+      return { key: t.key, title: nums ? `Equation (${nums[0]})` : 'Unnumbered equation', detail: `${t.title.replace(/^\\\[|\\\]$/g, '').trim().slice(0, 60)} · create label automatically` };
+    })];
   const list = entries.filter(e => (e.title + ' ' + e.detail).toLowerCase().includes(q.toLowerCase()));
   const choose = (key: string) => setSelected(multiple ? (names.includes(key) ? names.filter(n => n !== key) : [...names, key]).join(',') : key);
   const apply = () => {
