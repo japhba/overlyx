@@ -933,6 +933,12 @@ html[data-theme="dark"] { --cm-accent: #f4c03c; --cm-chip-bg: #8a6b12; --cm-chip
 /* nested in another inset (a footnote, a note card): the same chip */
 .lyx-inset-note-comment .lyx-inset-note-comment > .inset-anchor { font-size: 0.55em; }
 
+/* a new document's empty body (plugins/startwriting.ts): the hint where the caret would be — out of the
+   flow at the paragraph's own start (its indent inherited), so the caret, the line and the text typed
+   stand exactly where they will; only in an editable editor */
+.ol-start-writing::before { content: attr(data-placeholder); position: absolute; color: var(--ghost-fg); pointer-events: none; user-select: none; white-space: nowrap; }
+.lyx-editor[contenteditable="false"] .ol-start-writing::before { content: none; }
+
 /* leaf insets */
 .lyx-button { display: inline-block; font-family: var(--ui-font); font-size: 0.78em; line-height: 1.3; padding: 0 5px; border: 1px solid var(--chip-border); border-radius: 3px; background: var(--chip-bg); color: var(--chip-fg); vertical-align: 0.1em; white-space: nowrap; cursor: default; }
 .lyx-block-button { display: block; width: fit-content; margin: 0.3em 0; }
