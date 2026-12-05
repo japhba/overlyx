@@ -4643,7 +4643,9 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
           {/* (folded away, nothing of them is left here: their button is in the corner) */}
           {kind === 'deck' && notesShown && !fullOn && (
             <div class="dl-notes">
-              <textarea placeholder="Speaker notes" value={notesDraft && curSlidePath && notesDraft.path.join() === curSlidePath.join() ? notesDraft.text : notes} disabled={locked || !curSlidePath} data-dl-notes
+              {/* (a field of each slide's own — `key` —: the browser's undo in a field kept the typing of the slide before, and
+                  Ctrl+Z there after another slide was picked put that slide's notes, garbled, into this one's) */}
+              <textarea key={curSlidePath?.join() ?? ''} placeholder="Speaker notes" value={notesDraft && curSlidePath && notesDraft.path.join() === curSlidePath.join() ? notesDraft.text : notes} disabled={locked || !curSlidePath} data-dl-notes
                 onInput={e => setNotesDraft((e.target as HTMLTextAreaElement).value)}
                 onBlur={e => { const d = draftRef.current; saveNotes((e.target as HTMLTextAreaElement).value, d?.path ?? curSlidePath); setNotesDraftState(null); }} />
               <button type="button" class="dl-btn dl-notes-hide" title="Hide the speaker notes" aria-label="Hide the speaker notes" data-dl-notes-hide onMouseDown={e => e.preventDefault()} onClick={hideNotes}>▾</button>
