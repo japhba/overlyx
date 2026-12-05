@@ -23,12 +23,14 @@ export function useSignedOut(user: User | null): boolean {
   const [out, setOut] = useState(false);
   useEffect(() => {
     if (!user) return;
-    let live = true, asking = false;
+    // (`gone`: said already — the 401s that follow, a poll's every 20 s, ask nothing more)
+    let live = true, asking = false, gone = false;
     const ask = () => {
-      if (asking) return;
+      if (asking || gone) return;
       asking = true;
       api.me().then(r => {
         if (!live || r.user) return;
+        gone = true;
         setOut(true);
         try { localStorage.removeItem(USER_KEY); } catch { /* private mode */ }
       }).catch(() => { /* the server out of reach: no verdict */ }).finally(() => { asking = false; });
@@ -39,6 +41,7 @@ export function useSignedOut(user: User | null): boolean {
         if (!live || !r.user) return;
         // somebody else signed in in that tab: this workspace was the other account's
         if (r.user.id !== user.id) { location.reload(); return; }
+        gone = false;
         setOut(false);
         window.dispatchEvent(new Event(SIGNED_IN_EVENT));
       }).catch(() => {});
