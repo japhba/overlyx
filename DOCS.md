@@ -647,8 +647,10 @@ blend.
   notification (*Sync Now* / *Show Log*), not only by the status bar; back in step, a status bar
   message says so, and the next spell may notify again (test `vscode-sync-stopped`). Offline is no
   answer and also a proxy's 502/503/504 (`GATEWAY`: Caddy answers so for the ~20 s of each deploy's
-  restart — shown as an error, every deploy made every synced clone look broken until 5 Dec 2026);
-  an error is any other answer, or git or the file system here (`status.http` null). A clone *inside* a workspace
+  restart — shown as an error, every deploy made every synced clone look broken until 5 Dec 2026)
+  and the server's own 429 for a push past `PUSHES_AT_ONCE` (`BUSY`: "busy … — trying again"; a
+  person's clones come back together after a restart — a red error until 5 Dec 2026), both tried
+  again with the watch loop's back-off; an error is any other answer, or git or the file system here (`status.http` null). A clone *inside* a workspace
   folder is synced too, without being added to the workspace (14 Oct 2026; a paper in a subdirectory
   or submodule of its code's repository): `nestedClones` searches each folder that is not a clone
   itself breadth first, three levels down, at most 2000 directories (hidden ones, `node_modules`,
@@ -1013,7 +1015,8 @@ blend.
   side; counted per round they were 83 % of a week's events, 28 Nov 2026): `online` when it starts or
   comes back in step (with how long it was out), why it went out of step once per cause — the
   server's answer as `api: …` by core `requestOutcome` (`offline` no answer, `unavailable` its
-  proxy's 502–504: overlyx.app restarting for a deploy, ~20 s; `failed` the server's own error;
+  proxy's 502–504: overlyx.app restarting for a deploy, ~20 s — and, in the extension only, the
+  server's 429 "too many pushes at once", part of the same spell; `failed` the server's own error;
   `denied` / `missing` / `invalid` a refused request) or `files: failed` (git or the file system on
   that computer) —, `denied` when the sign-in stops working, `changed` for a round that moved files,
   `conflict` for one with conflicts. (Until 5 Dec 2026 every answer but none was `failed`: a week's

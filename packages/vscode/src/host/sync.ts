@@ -83,13 +83,15 @@ export type SyncEvent = InteractionOutcome;
 /**
  * Why a folder is out of step, in the statistics' fixed words (nothing of a file or a message): the
  * server's answer (`api`, by core requestOutcome: `offline` no answer, `unavailable` its proxy's
- * 502–504 — restarting for an update —, `failed` its own error, `denied` / `missing` / `invalid` a
- * refused request) or this computer (`files`: git or the file system — `failed`). Until 5 Dec 2026
+ * 502–504 — restarting for an update — and its own 429, too many pushes at once (which the engine
+ * takes for busy, as it does those: they come together after a restart), `failed` its own error,
+ * `denied` / `missing` / `invalid` a refused request) or this computer (`files`: git or the file
+ * system — `failed`). Until 5 Dec 2026
  * every answer but none was `failed`: the week's 88 were the deploys' restarts (Caddy's 502), which
  * the statistics could not tell from a sync that does not work.
  */
 type SyncFailure = `${'api' | 'files'}:${InteractionOutcome}`;
-const failureOf = (s: SyncStatus): SyncFailure => typeof s.http === 'number' ? `api:${requestOutcome(s.http)}` : s.state === 'offline' ? 'api:offline' : 'files:failed';
+const failureOf = (s: SyncStatus): SyncFailure => s.http === 429 ? 'api:unavailable' : typeof s.http === 'number' ? `api:${requestOutcome(s.http)}` : s.state === 'offline' ? 'api:offline' : 'files:failed';
 
 const DEFAULT_HOST = 'https://overlyx.app';
 const hostName = (h: string) => new URL(h).host;

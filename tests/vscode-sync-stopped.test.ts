@@ -190,6 +190,8 @@ it('says why a folder is out of step — a restart, no connection, the server\'s
     status({ state: 'syncing' });
     status({ state: 'offline', http: 502, message: 'overlyx.app is not answering just now (502 Bad Gateway) — restarting for an update?' });
   }
+  // back, and the clones of the person push at once: the third is told to wait (429) — the same spell
+  status({ state: 'offline', http: 429, message: 'overlyx.app is busy (too many pushes at once — try again in a moment) — trying again' });
   await vi.advanceTimersByTimeAsync(20_000);
   status({ state: 'idle', message: '' });
   expect(events).toEqual(['ui: online', 'api: unavailable', 'ui: online']);

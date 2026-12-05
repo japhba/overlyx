@@ -401,6 +401,44 @@ describe('what the status says', () => {
       await new Promise<void>(resolve => proxy.close(() => resolve()));
     }
   });
+
+  /**
+   * The server takes PUSHES_AT_ONCE pushes of one project at a time and answers the next with 429
+   * (server sync.ts) — after a restart a person's clones come back together. Busy, not broken: it was
+   * an error with a red icon; now it is out of reach for a moment and the save goes up at the retry.
+   */
+  it('a server busy with other pushes (429) is out of reach for a moment, not an error; the save goes up at the retry', async () => {
+    const p = await project('busy', { 'a.txt': 'a\n' });
+    const upstream = new URL(host);
+    let busy = false;
+    const proxy = http.createServer((req, res) => {
+      if (busy && req.method === 'POST' && req.url?.startsWith('/git/api/sync/push')) {
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '5' });
+        res.end(JSON.stringify({ error: 'too many pushes at once — try again in a moment' }));
+        return;
+      }
+      const up = http.request({ host: upstream.hostname, port: upstream.port, path: req.url, method: req.method, headers: req.headers }, r => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res); });
+      req.pipe(up);
+    });
+    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+    const e = new SyncEngine({ dir: p.clone, host: `http://127.0.0.1:${(proxy.address() as { port: number }).port}`, project: p.key, remote: 'origin', auth, client: 'a laptop', app: 'vscode' });
+    try {
+      await e.sync();
+      busy = true;
+      writeFileSync(join(p.clone, 'a.txt'), 'a, saved while the server was busy\n');
+      await expect(e.sync()).rejects.toThrow(/is busy \(too many pushes at once — try again in a moment\) — trying again$/);
+      expect(e.status).toMatchObject({ state: 'offline', http: 429 });
+      expect(p.server('a.txt')).toBe('a\n');
+      busy = false;
+      await e.sync();
+      expect(e.status.state).toBe('idle');
+      expect(p.server('a.txt')).toBe('a, saved while the server was busy\n');
+    } finally {
+      e.stop();
+      proxy.closeAllConnections();
+      await new Promise<void>(resolve => proxy.close(() => resolve()));
+    }
+  });
 });
 
 describe('a file larger than the sync carries (20 MB)', () => {

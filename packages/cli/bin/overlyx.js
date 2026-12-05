@@ -1436,6 +1436,12 @@ class SyncHttpError extends Error {
  * ~20 s of every deploy), or busy (503). Called errors, a deploy showed every synced clone as failed.
  */
 const GATEWAY = new Set([502, 503, 504]);
+/**
+ * The server's own "not now": more pushes of one project at once than it takes (server sync.ts
+ * PUSHES_AT_ONCE) — after a restart a person's clones come back together. Busy, not broken: like
+ * GATEWAY, offline and tried again with the back-off, not an error with a red icon.
+ */
+const BUSY = 429;
 
 /**
  * The sync of one clone. `opts`: dir, host, project, remote, auth {username, token}, client (a name
@@ -1481,7 +1487,8 @@ export class SyncEngine {
     if (!res.ok) {
       const said = body?.error ?? (text.trim() || `${res.status} ${res.statusText}`);
       // (its proxy answering for it — Caddy's empty 502 while overlyx.app restarts for an update)
-      throw new SyncHttpError(res.status, GATEWAY.has(res.status) && !body?.error ? `${new URL(this.o.host).host} is not answering just now (${res.status} ${res.statusText}) — restarting for an update?` : said);
+      throw new SyncHttpError(res.status, GATEWAY.has(res.status) && !body?.error ? `${new URL(this.o.host).host} is not answering just now (${res.status} ${res.statusText}) — restarting for an update?`
+        : res.status === BUSY ? `${new URL(this.o.host).host} is busy (${said}) — trying again` : said);
     }
     return body;
   }
@@ -1935,7 +1942,7 @@ export class SyncEngine {
 
   /**
    * A round that failed, in the status — whoever started it (watch, a save's poke, the minute's tick,
-   * Sync Now): the server out of reach (no answer, or its proxy's: GATEWAY) is `offline`, a sign-in it
+   * Sync Now): the server out of reach (no answer, or its proxy's: GATEWAY) or busy (BUSY) is `offline`, a sign-in it
    * no longer takes `signin`, anything else (its answer, git here) `error`; `http` says which answer
    * (0: none; null: the failure was here — git, the file system). Only watch()'s own rounds said so before: a round a save
    * started that failed left the status at "syncing" — in a quiet project for good, and the "not in
@@ -1944,7 +1951,7 @@ export class SyncEngine {
   noteFailure(e) {
     if (this.stopped) return;
     const http = e instanceof SyncHttpError ? e.status : null;
-    this.setStatus({ state: http === 0 || GATEWAY.has(http) ? 'offline' : http === 401 ? 'signin' : 'error', http, message: String(e?.message ?? e).trim() });
+    this.setStatus({ state: http === 0 || GATEWAY.has(http) || http === BUSY ? 'offline' : http === 401 ? 'signin' : 'error', http, message: String(e?.message ?? e).trim() });
   }
 
   async round() {
