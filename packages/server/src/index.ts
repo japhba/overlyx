@@ -1294,7 +1294,16 @@ api.get('/projects/:project/graphics/*', needPaths('view', wildPath), async (req
 /* -------------------------------------------------------------------- docs */
 
 /** bib files used by a document (filled by the meta route) for the /bib search endpoint */
-const bibIndex = new Map<string, { files: string[]; fallbackProject: string | null }>();
+const bibIndex = new Map<string, { files: string[]; fallbackProject: string | null; docDir?: string }>();
+/**
+ * Entries of a .bib file offered to a document that has no bibliography of its own (every .bib file of
+ * the project): each says which file it is in, relative to the document and without `.bib` — what the
+ * citation dialog's Insert puts into the bibliography it adds (client commands.ts insertCiteWithBibliography).
+ */
+const bibFrom = (abs: string, docDir: string | undefined) => {
+  const file = docDir ? path.relative(docDir, abs).split(path.sep).join('/').replace(/\.bib$/, '') : undefined;
+  return cachedBib(abs).map(e => (file ? { ...e, file } : e));
+};
 
 /** Search the bibliography of a document: ?q=words (matches key/author/year/title) or ?keys=a,b */
 api.get('/docs/*/bib', needDoc('view'), async (req, res) => {
@@ -1305,7 +1314,7 @@ api.get('/docs/*/bib', needDoc('view'), async (req, res) => {
     if (!idx) {
       // metadata not requested yet in this process: use all .bib files of the project
       const doc = await manager.open(id);
-      idx = { files: [], fallbackProject: doc.project };
+      idx = { files: [], fallbackProject: doc.project, docDir: path.dirname(path.join(projectDir(doc.project), doc.relPath)) };
     }
     let entries: ReturnType<typeof parseBibtex> = [];
     const proj = projectDir(projectOfDoc(id));
@@ -1313,7 +1322,7 @@ api.get('/docs/*/bib', needDoc('view'), async (req, res) => {
     const seen = (abs: string) => reaches(req, projectOfDoc(id), path.relative(proj, abs));
     for (const f of idx.files) if (seen(f)) entries.push(...cachedBib(f));
     if (!entries.length && idx.fallbackProject) {
-      for (const f of listProjects().find(p => p.name === idx!.fallbackProject)?.files ?? []) if (f.kind === 'bib' && !isBackupFile(f.name) && reaches(req, idx.fallbackProject, f.path)) entries.push(...cachedBib(path.join(proj, f.path)));
+      for (const f of listProjects().find(p => p.name === idx!.fallbackProject)?.files ?? []) if (f.kind === 'bib' && !isBackupFile(f.name) && reaches(req, idx.fallbackProject, f.path)) entries.push(...bibFrom(path.join(proj, f.path), idx.docDir));
     }
     const keysSeen = new Set<string>();
     entries = entries.filter(e => (keysSeen.has(e.key) ? false : (keysSeen.add(e.key), true)));
@@ -1347,7 +1356,7 @@ api.get('/docs/*/meta', needDoc('view'), async (req, res) => {
     // someone with only a folder of the project sees the files in it, nothing else
     const shown = (rel: string) => reaches(req, doc.project, rel);
     const bibFiles = new Set(m.bibFiles), citedKeys = new Set(m.citedKeys);
-    const bib: ReturnType<typeof parseBibtex> = [];
+    const bib: (ReturnType<typeof parseBibtex>[number] & { file?: string })[] = [];
     for (const f of bibFiles) {
       const abs = safe(f.endsWith('.bib') ? f : f + '.bib');
       if (abs && fs.existsSync(abs) && shown(path.relative(proj, abs))) bib.push(...cachedBib(abs));
@@ -1356,7 +1365,7 @@ api.get('/docs/*/meta', needDoc('view'), async (req, res) => {
     // also offer all .bib files of the project when none is referenced
     if (!bib.length) {
       for (const f of files) {
-        if (f.kind === 'bib' && !isBackupFile(f.name)) bib.push(...cachedBib(path.join(proj, f.path)));
+        if (f.kind === 'bib' && !isBackupFile(f.name)) bib.push(...bibFrom(path.join(proj, f.path), docDir));
       }
     }
     lap('bib');
@@ -1365,7 +1374,7 @@ api.get('/docs/*/meta', needDoc('view'), async (req, res) => {
     const seenKeys = new Set<string>();
     const bibAll = bib.filter(e => (seenKeys.has(e.key) ? false : (seenKeys.add(e.key), true)));
     const bibUnique = bibAll.length > 400 ? bibAll.filter(e => citedKeys.has(e.key)) : bibAll;
-    bibIndex.set(id, { files: [...bibFiles].map(f => safe(f.endsWith('.bib') ? f : f + '.bib')).filter((x): x is string => !!x), fallbackProject: bibFiles.size ? null : doc.project });
+    bibIndex.set(id, { files: [...bibFiles].map(f => safe(f.endsWith('.bib') ? f : f + '.bib')).filter((x): x is string => !!x), fallbackProject: bibFiles.size ? null : doc.project, docDir });
     res.json({
       id, project: doc.project, path: doc.relPath, master: m.master,
       format: m.format,
@@ -1385,7 +1394,7 @@ api.get('/docs/*/meta', needDoc('view'), async (req, res) => {
       authors: m.authors,
       macros: m.macros,
       macroList: m.macroList,
-      bib: bibUnique.slice(0, 30000).map(e => ({ key: e.key, author: e.authorShort, year: e.year, title: e.title })),
+      bib: bibUnique.slice(0, 30000).map(e => ({ key: e.key, author: e.authorShort, year: e.year, title: e.title, ...(e.file ? { file: e.file } : {}) })),
       layouts: m.layouts, flexInsets: m.flexInsets,
       graphicsPath: m.graphicsPath,
       files,

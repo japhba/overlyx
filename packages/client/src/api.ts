@@ -85,7 +85,7 @@ export interface ShareInfo { name?: string; title?: string | null; owner: { id: 
 export interface LayoutInfo { name: string; category?: string; labelType?: string; tocLevel?: number; latexType?: string; latexName?: string; isNumbered?: boolean; nextNoIndent?: boolean }
 export interface TexHeading { level: number; text: string; n: number; num?: string; starred: boolean }
 export interface SyncBox { page: number; x: number; y: number; h: number; v: number; W: number; H: number }
-export interface BibItem { key: string; author: string; year: string; title: string }
+export interface BibItem { key: string; author: string; year: string; title: string; /** the .bib file it is in, relative to the document and without `.bib` — given while the document has no bibliography of its own (the citation dialog adds one with it) */ file?: string }
 export interface HealthIssue { code: string; message: string; severity: 'warning' | 'error'; fixable: boolean }
 /** ProseMirror JSON (nodes of the editor schema) as the server returns them for AI proposals */
 export interface PMJSON { type: string; attrs?: Record<string, any>; content?: PMJSON[]; marks?: { type: string; attrs?: Record<string, any> }[]; text?: string }

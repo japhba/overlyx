@@ -1803,6 +1803,19 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     ] },
   ] : []), ...(docId ? [] : [homeView]), ...(docId && isLyxDoc ? [] : [plainTools]), helpMenu];
 
+  /**
+   * Where a citation's bibliography comes from in a document that has none (the citation dialog's
+   * Insert adds one, commands.ts insertCiteWithBibliography): the .bib files of the entries cited
+   * (the metadata names them for such a document) and those papers were just added to. Not in a
+   * child document (its master prints the bibliography), an HTML article (its page lists the works
+   * cited in an ol-bibliography element) or markdown.
+   */
+  const addedBibFiles = useRef(new Map<string, Set<string>>());
+  const bibliographyFor = (entries: { file?: string }[]): { files: string[]; style: string } | null => {
+    if (!docId || meta?.master || isArticleDoc(docId) || isMarkdownDoc(docId)) return null;
+    const files = [...new Set([...entries.map(e => e.file ?? ''), ...(addedBibFiles.current.get(docId) ?? [])].filter(Boolean))];
+    return files.length ? { files, style: meta?.citeEngine === 'natbib' ? 'plainnat' : 'plain' } : null;
+  };
   /** A paper was added to cited.bib: make the entry known, list cited.bib in the BibTeX inset, refresh the metadata. */
   const onBibAdded = (r: BibAddResult) => {
     rememberBib([r.entry]);
@@ -1811,6 +1824,11 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     const bib = r.bib ?? r.file;
     const st = where ? C.ensureBibFile(where, bib) : 'none';
     if (st === 'added') notify(`Added ${bib} to the document's bibliography`);
+    // no bibliography yet: the citation's Insert adds one with this file
+    else if (st === 'none' && docId && bibliographyFor([{ file: bib.replace(/\.bib$/, '') }])) {
+      const files = addedBibFiles.current.get(docId) ?? new Set<string>();
+      addedBibFiles.current.set(docId, files.add(bib.replace(/\.bib$/, '')));
+    }
     else if (st === 'none') notify(`${r.file} has the entry — add a BibTeX bibliography with "${bib.replace(/\.bib$/, '')}" (Insert ▸ BibTeX bibliography…) so that it is printed`, 'error');
     if (docId) api.meta(docId).then(m => { setMeta(m); editorContext.meta = m; }).catch(() => {});
   };
@@ -1819,10 +1837,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   const bibHinted = useRef(new Set<string>());
   const noBibliographyHint = () => {
     const v = activeViewRef.current ?? editorRef.current?.view;
-    if (!v || !docId || meta?.master || bibHinted.current.has(docId)) return;
-    let has = false;
-    v.state.doc.descendants(n => { if (has) return false; if (n.type.name === 'command' && String(n.attrs.params ?? '').includes('LatexCommand bibtex')) has = true; return !has; });
-    if (has) return;
+    if (!v || !docId || meta?.master || isArticleDoc(docId) || bibHinted.current.has(docId)) return;
+    if (C.hasBibliography(v.state.doc)) return;
     bibHinted.current.add(docId);
     notify('This document has no bibliography yet, so its citations print as [?] in the PDF — add one with Insert ▸ BibTeX bibliography… (usually at the end).');
   };
@@ -1965,7 +1981,12 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
           return <CiteDialog meta={meta} docId={docId} project={viewOnly ? undefined : project} onAdded={onBibAdded} initial={{ keys: unquote(p.get('key')).split(',').map(k => k.trim()).filter(Boolean), cmd: p.get('LatexCommand') ?? 'cite', before: unquote(p.get('before')), after: unquote(p.get('after')) }} onClose={close}
             onInsert={(keys, cmd, b, a, entries) => { rememberBib(entries); const params = [`LatexCommand ${cmd}`]; if (a) params.push(`after "${a}"`); if (b) params.push(`before "${b}"`); params.push(`key "${keys.join(',')}"`, 'literal "false"', ''); view.dispatch(view.state.tr.setNodeMarkup(target.pos, undefined, { ...target.node.attrs, params: JSON.stringify(params) })); }} />;
         }
-        return <CiteDialog meta={meta} docId={docId} project={viewOnly ? undefined : project} onClose={close} onAdded={onBibAdded} onInsert={(keys, cmd, b, a, entries) => { rememberBib(entries); run(C.insertCite(keys, cmd, b, a)); noBibliographyHint(); }} />;
+        return <CiteDialog meta={meta} docId={docId} project={viewOnly ? undefined : project} onClose={close} onAdded={onBibAdded} onInsert={(keys, cmd, b, a, entries) => {
+          rememberBib(entries);
+          const bib = bibliographyFor(entries);
+          run(C.insertCiteWithBibliography(keys, cmd, b, a, bib, () => notify(`Added a bibliography at the end (${bib!.files.map(f => f + '.bib').join(', ')})`)));
+          noBibliographyHint();
+        }} />;
       }
       case 'href': return <HrefDialog onClose={close} onInsert={(t, n) => run(C.insertHref(t, n))} />;
       case 'mdsettings': return <MarkdownSettingsDialog docId={docId} onClose={close} />;

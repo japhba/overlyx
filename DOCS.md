@@ -3872,7 +3872,16 @@ blend.
   fetches the BibTeX (DBLP's record, else doi.org content negotiation, else generated from the
   metadata), gives it a Google-Scholar-style key (`vaswani2017attention`, made unique), appends it
   to the project's **`cited.bib`** (created on demand), adds `cited` to the document's BibTeX inset
-  and selects it for insertion. A paper the project already has (same DOI, or same title and year, in
+  and selects it for insertion. **A document with no bibliography gets one with the citation**: the
+  dialog's Insert puts a BibTeX bibliography of the cited entries' .bib files (style plain; plainnat
+  under natbib; under biblatex the same inset writes `\printbibliography` and `\addbibresource`) at
+  the end of the document in the same step — one undo takes both — and the status bar says so; a
+  citation alone printed [?] in the PDF while the editor showed the reference. For such a document
+  the metadata names each entry's file (`BibItem.file`, server `bibFrom`), and a paper added in the
+  dialog counts with its file. Not in a child document (its master prints the bibliography), an
+  HTML article (its page lists the works cited in an `ol-bibliography` element) or markdown, and not
+  when no .bib file holds the keys (the status-bar hint as before) (`commands.ts
+  insertCiteWithBibliography`, `hasBibliography`). A paper the project already has (same DOI, or same title and year, in
   any of its .bib files) is not added twice — its existing key is used. Google Scholar itself has no
   API and blocks servers, so the dialog links to a Scholar search for the query and accepts a pasted
   entry from Scholar's *Cite ▸ BibTeX* the same way. `packages/server/src/bibsearch.ts`;

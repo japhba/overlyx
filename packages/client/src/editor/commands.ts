@@ -899,7 +899,47 @@ export function ensureBibFile(view: EditorView, name: string): 'added' | 'presen
   return result;
 }
 
-export const insertBibtex = (files: string, style = 'plain') => insertCommand('bibtex', ['LatexCommand bibtex', 'btprint "btPrintCited"', `bibfiles "${files}"`, `options "${style}"`, 'encoding "default"']);
+const bibtexParams = (files: string, style: string) => ['LatexCommand bibtex', 'btprint "btPrintCited"', `bibfiles "${files}"`, `options "${style}"`, 'encoding "default"'];
+export const insertBibtex = (files: string, style = 'plain') => insertCommand('bibtex', bibtexParams(files, style));
+
+/**
+ * The document prints a bibliography of its own: a BibTeX inset (biblatex's \printbibliography is one
+ * too), a thebibliography list (LyX's Bibliography layout), or one written as TeX code.
+ */
+export function hasBibliography(doc: PMNode): boolean {
+  let has = false;
+  doc.descendants(n => {
+    if (has) return false;
+    if (n.type.name === 'command') has = String(n.attrs.params ?? '').includes('LatexCommand bibtex');
+    else if (n.type.name === 'paragraph' && n.attrs.layout === 'Bibliography') has = true;
+    else if (n.type.name === 'inset' && n.attrs.name === 'ERT') { has = /\\(?:bibliography|printbibliography)\b|\\begin\{thebibliography\}/.test(n.textContent); return false; }
+    return !has;
+  });
+  return has;
+}
+/**
+ * A citation from the citation dialog — and in a document with no bibliography (`bib`: the caller
+ * passes it only where one belongs: no master, a LaTeX or LyX document) a BibTeX bibliography of
+ * `bib.files` at the end of the document, in the same step: the PDF then prints the citation and the
+ * list instead of [?], and one undo takes both back. A biblatex document gets \printbibliography and
+ * \addbibresource from that inset (core latex/insets.ts latexBibtex).
+ */
+export function insertCiteWithBibliography(keys: string[], cmd: string, before: string, after: string, bib: { files: string[]; style: string } | null, onAdded?: () => void): Command {
+  return (state, dispatch, view) => {
+    const cite = insertCite(keys, cmd, before, after);
+    if (!bib?.files.length || !dispatch || hasBibliography(state.doc)) return cite(state, dispatch, view);
+    let tr: Transaction | undefined;
+    if (!cite(state, t => { tr = t; }, view) || !tr) return false;
+    const node = schema.nodes.command.create({ cmd: 'bibtex', params: JSON.stringify([...bibtexParams(bib.files.join(','), bib.style), '']) });
+    // into an empty last paragraph of the text, else a paragraph of its own after everything
+    const last = tr.doc.lastChild;
+    if (last?.type.name === 'paragraph' && !last.content.size && (last.attrs.layout === 'Standard' || last.attrs.layout === 'Plain Layout')) tr.insert(tr.doc.content.size - 1, node);
+    else tr.insert(tr.doc.content.size, schema.nodes.paragraph.create({ layout: 'Standard' }, node));
+    dispatch(tr);
+    onAdded?.();
+    return true;
+  };
+}
 export const insertToc = (kind = 'tableofcontents') => insertCommand('toc', [`LatexCommand ${kind}`]);
 export const insertIndexPrint = insertCommand('index_print', ['LatexCommand printindex', 'type "idx"', 'name "Index"', 'literal "false"']);
 
