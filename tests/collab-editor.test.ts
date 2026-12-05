@@ -5,7 +5,7 @@
  * presses them, on two editors that exchange their updates. After every key both editors show
  * exactly what their CRDTs read as, and once the updates are exchanged they show the same.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { EditorState, Plugin, TextSelection } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
 import { EditorView } from 'prosemirror-view';
@@ -242,15 +242,14 @@ Some words here
     const cursor = a.awareness.getLocalState()?.cursor as { inner?: { head: number[][] } } | null;
     expect(cursor?.inner?.head, 'a publishes the cursor inside the formula').toEqual([[0, 3]]);
     applyAwarenessUpdate(b.awareness, encodeAwarenessUpdate(a.awareness, [a.awareness.clientID]), 'net');
-    await new Promise(r => setTimeout(r, 50));
+    // (the cursors are drawn from a timer after the awareness changes: wait for it, not a guessed 50 ms — under load that failed)
     const formula = b.view.nodeDOM(pos) as HTMLElement;
-    expect(formula.querySelector('.lm-peer .ProseMirror-yjs-cursor')?.textContent, 'b draws Ada\'s caret in the formula').toBe('Ada');
+    await vi.waitFor(() => expect(formula.querySelector('.lm-peer .ProseMirror-yjs-cursor')?.textContent, 'b draws Ada\'s caret in the formula').toBe('Ada'), { timeout: 3000 });
     expect(b.view.dom.querySelectorAll('.ProseMirror-yjs-cursor').length, 'and not in the text').toBe(1);
     // a leaves the formula: the caret goes
     field.blur();
     a.awareness.setLocalStateField('cursor', null);
     applyAwarenessUpdate(b.awareness, encodeAwarenessUpdate(a.awareness, [a.awareness.clientID]), 'net');
-    await new Promise(r => setTimeout(r, 50));
-    expect(formula.querySelector('.lm-peer')).toBeNull();
+    await vi.waitFor(() => expect(formula.querySelector('.lm-peer')).toBeNull(), { timeout: 3000 });
   });
 });
