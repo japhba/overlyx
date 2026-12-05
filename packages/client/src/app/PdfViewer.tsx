@@ -908,7 +908,10 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
               <div key={n} class="pdf-page-box" style={{ width: `${g.crop.w * s}px`, height: `${g.crop.h * s}px` }} data-page={n} onContextMenu={pageMenu(n)}
                 // a double-click is inverse search: not also a word selected in the text layer
                 onMouseDown={e => { if (e.detail >= 2 && onSync) e.preventDefault(); }}
-                onDblClick={e => { if (!onSync) return; const r = ((e.currentTarget as HTMLElement).firstElementChild as HTMLElement).getBoundingClientRect(); onSync(n, (e.clientX - r.left) / s, (e.clientY - r.top) / s); }}>
+                onDblClick={e => { if (!onSync) return;
+                  // the caret the first click left in the text layer goes: the editor's caret is what inverse search sets
+                  const sel = getSelection(); if (sel?.anchorNode && root.current?.contains(sel.anchorNode)) sel.removeAllRanges();
+                  const r = ((e.currentTarget as HTMLElement).firstElementChild as HTMLElement).getBoundingClientRect(); onSync(n, (e.clientX - r.left) / s, (e.clientY - r.top) / s); }}>
                 {/* the whole page; the box shows the part of it in `crop` (Fit content: what is painted on it) */}
                 <div class="pdf-sheet" style={{ width: `${p.width * s}px`, height: `${p.height * s}px`, left: `${-g.crop.x * s}px`, top: `${-g.crop.y * s}px`, '--total-scale-factor': String(s) }}>
                   <canvas ref={c => { if (c) canvases.current.set(n, c); else canvases.current.delete(n); }} />

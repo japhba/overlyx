@@ -1484,7 +1484,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       // a place in another file of the build — a chapter \input by the master, the master seen from a chapter
       // (the other document's pane shows the same PDF: at the place double-clicked, not at its first page)
       if (r.doc && r.doc !== docId) { setSyncTarget({ page, x: x - 12, y: y - 7, w: 24, h: 10, seq: Date.now(), doc: r.doc }); showLineOf(r.doc, r.line, r.word); return; }
-      await showBuiltLine(r.line, 'SyncTeX: line', r.word);
+      await showBuiltLine(r.line, 'SyncTeX: line', r.word, r.context);
     } catch (e) { notify('SyncTeX: ' + (e as Error).message, 'error'); }
   };
   /** line `line` of another document of the project (its file's LaTeX): in its editor shown inside this one, else in its own tab (`?line=`, runGoto) */
@@ -1507,7 +1507,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     return meta?.files.some(f => f.path === rel) ? `${project}/${rel}` : null;
   };
   /** line `line` (1-based) of the LaTeX the last build compiled, in the editor: the caret there (inverse search, a build error's line) */
-  const showBuiltLine = async (line: number, what = 'Line', word?: string) => {
+  const showBuiltLine = async (line: number, what = 'Line', word?: string, context?: string) => {
     if (!view) return;
     const tex = await builtTex();
     if (!tex) return;
@@ -1526,19 +1526,23 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) if (best < 0 || Math.abs(i - near) < Math.abs(best - near)) best = i;
         return best;
       };
-      let wb = b, at = find(b, hit.offset);
+      // the word with the words around it on its PDF line (`context`): the occurrence that is the one clicked — not the
+      // same word elsewhere in the paragraph when the click was in its footnote
+      const words = (context ?? '').split(' ').filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      const phrase = words.length > 1 && words.some(w => w.toLowerCase() === needle) ? new RegExp(words.join('[^\\p{L}\\p{N}]+'), 'iu') : null;
+      const inPhrase = (blk: typeof b) => { const m = phrase?.exec(blk.text); if (!m) return -1; const k = m[0].toLowerCase().indexOf(needle); return k >= 0 ? m.index + k : -1; };
+      // the blocks after the found one that belong with it: the table's other cells (a row's line is found by its
+      // first cell), else the insets inside the paragraph (a footnote)
+      const $b = view.state.doc.resolve(b.pos);
+      let from = $b.before(), to = $b.after();
+      for (let d = $b.depth; d > 0; d--) if ($b.node(d).type.spec.tableRole === 'table') { from = $b.before(d); to = $b.after(d); break; }
+      const near: (typeof b)[] = [b];
+      for (let i = hit.index + 1; i < blocks.length && blocks[i].pos < to; i++) if (blocks[i].kind === 'text' && blocks[i].pos >= from) near.push(blocks[i]);
+      let wb = b, at = -1;
+      for (const c of near) { const k = inPhrase(c); if (k >= 0) { wb = c; at = k; break; } }
       if (at < 0) {
-        // not in the block the line was found in: a table row's line is found by its first cell — the word is in
-        // another cell of the table; or in an inset inside the paragraph (a footnote): the blocks after it, within that
-        const $b = view.state.doc.resolve(b.pos);
-        let from = $b.before(), to = $b.after();
-        for (let d = $b.depth; d > 0; d--) if ($b.node(d).type.spec.tableRole === 'table') { from = $b.before(d); to = $b.after(d); break; }
-        for (let i = hit.index + 1; i < blocks.length && blocks[i].pos < to; i++) {
-          const c = blocks[i];
-          if (c.kind !== 'text' || c.pos < from) continue;
-          const k = find(c, 0);
-          if (k >= 0) { wb = c; at = k; break; }
-        }
+        at = find(b, hit.offset);
+        if (at < 0) for (const c of near.slice(1)) { const k = find(c, 0); if (k >= 0) { wb = c; at = k; break; } }
       }
       if (at >= 0) { pos = blockPos(wb, at); end = blockPos(wb, at + needle.length); }
     }
