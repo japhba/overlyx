@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Response } from 'express';
 
-const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_DIRECTORY } = fs.constants;
+const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_DIRECTORY, O_NONBLOCK } = fs.constants;
 const PROC_FD = (() => { try { return fs.statSync('/proc/self/fd').isDirectory() ? '/proc/self/fd' : null; } catch { return null; } })();
 
 /** an open directory below the root: its descriptor, and its path for the systems without /proc */
@@ -94,7 +94,8 @@ function inParent<T>(root: string, rel: string, create: boolean, f: (d: Dir, nam
 export function openFileIn(root: string, rel: string): { fd: number; stat: fs.Stats } | null {
   return inParent(root, rel, false, (d, name) => {
     let fd: number;
-    try { fd = fs.openSync(at(d, name), O_RDONLY | O_NOFOLLOW); } catch { return null; }
+    // (O_NONBLOCK: a FIFO put there opens at once — and is refused below — instead of holding the server until someone writes to it)
+    try { fd = fs.openSync(at(d, name), O_RDONLY | O_NOFOLLOW | O_NONBLOCK); } catch { return null; }
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) { fs.closeSync(fd); return null; }
     return { fd, stat };

@@ -4,7 +4,7 @@
  * fails; fetched once, cached, a name Google lacks remembered. \olfont's families go into the build.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { existsSync, rmSync, mkdtempSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, mkdtempSync, readdirSync, mkdirSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -108,16 +108,29 @@ describe('google fonts', () => {
     // (the static faces fontspec finds by name, and "Anodyne Variable" for any weight, width and grade)
     const files = ['Anodyne-Bold.ttf', 'Anodyne-BoldItalic.ttf', 'Anodyne-Italic.ttf', 'Anodyne-Regular.ttf', 'AnodyneVariable-Italic.ttf', 'AnodyneVariable.ttf'];
     expect(readdirSync(join(dir, 'ol-fonts', 'anodyne')).sort()).toEqual(files);
-    // each face LuaTeX has not cached in the build's HOME is loaded alone first, from where the build has it
+    // the copies keep the files' time (LuaTeX's cache of a face is valid for a file of the same size and time)
+    const secs = (file: string) => Math.floor(statSync(file).mtimeMs / 1000);
+    expect(secs(join(dir, 'ol-fonts', 'anodyne', 'Anodyne-Regular.ttf'))).toBe(secs(join(f!.dir, 'tex', 'Anodyne-Regular.ttf')));
+    // each face LuaTeX would cache in the build is loaded alone first, from where the build has it: all
+    // of them unless the cache luaotfload reads first (the directories in its order) was made for this file
     const home = mkdtempSync(join(tmpdir(), 'olfont-home-'));
-    expect(houseFontWarmups('\\setsansfont{Anodyne}', home).map(w => w.file).sort()).toEqual(files);
-    mkdirSync(join(home, '.texlive2023', 'texmf-var', 'luatex-cache', 'generic', 'fonts', 'otl'), { recursive: true });
-    writeFileSync(join(home, '.texlive2023', 'texmf-var', 'luatex-cache', 'generic', 'fonts', 'otl', 'anodyne-regular.luc'), '');
-    const left = houseFontWarmups('\\olfont[wght=550]{Anodyne}{x}', home);
-    expect(left).toHaveLength(5);
-    expect(left[0].doc).toContain('\\setmainfont{Anodyne-Italic.ttf}[Path=./ol-fonts/anodyne/]');
-    expect(houseFontWarmups('\\setsansfont{Inter}', home)).toEqual([]);
+    const otl = join('.texlive2023', 'texmf-var', 'luatex-cache', 'generic', 'fonts', 'otl');
+    const tmpl = mkdtempSync(join(tmpdir(), 'olfont-template-'));
+    const dirs = [{ root: home, rel: otl }, { root: tmpl, rel: 'otl' }];
+    expect(houseFontWarmups('\\setsansfont{Anodyne}', dirs).map(w => w.file).sort()).toEqual(files);
+    const time = (file: string) => Math.floor(statSync(join(f!.dir, 'tex', file)).mtimeMs / 1000);
+    const cache = (d: string, name: string, t: number) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, name + '.lua'), `return {\n ["size"]=1,\n ["tableversion"]=0.004,\n ["time"]=${t},\n}\n`); };
+    cache(join(home, otl), 'anodyne-regular', time('Anodyne-Regular.ttf'));         // valid in the HOME
+    cache(join(tmpl, 'otl'), 'anodyne-italic', time('Anodyne-Italic.ttf'));          // valid in the template
+    cache(join(home, otl), 'anodyne-bold', time('Anodyne-Bold.ttf') - 60);           // stale in the HOME, read first…
+    cache(join(tmpl, 'otl'), 'anodyne-bold', time('Anodyne-Bold.ttf'));              // …so the template's valid one does not count
+    writeFileSync(join(home, otl, 'anodynevariable.luc'), '');                       // only bytecode: not known to be valid
+    const left = houseFontWarmups('\\olfont[wght=550]{Anodyne}{x}', dirs);
+    expect(left.map(w => w.file).sort()).toEqual(['Anodyne-Bold.ttf', 'Anodyne-BoldItalic.ttf', 'AnodyneVariable-Italic.ttf', 'AnodyneVariable.ttf']);
+    expect(left[0].doc).toContain('\\setmainfont{Anodyne-Bold.ttf}[Path=./ol-fonts/anodyne/]');
+    expect(houseFontWarmups('\\setsansfont{Inter}', dirs)).toEqual([]);
     rmSync(home, { recursive: true, force: true });
+    rmSync(tmpl, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   });
 });

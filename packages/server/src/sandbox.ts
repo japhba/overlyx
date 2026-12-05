@@ -24,7 +24,7 @@ export interface SandboxSpec {
   cwd: string;
   /** the tool's complete environment (nothing of the server's environment is passed on) */
   env?: Record<string, string>;
-  /** its HOME (writable): sandboxHome(project) for a project's builds; false: an empty one that is thrown away; default the shared one */
+  /** its HOME (writable): sandboxHome(project) for a project's builds; false or none: an empty one that is thrown away */
   home?: string | false;
   /**
    * a cgroup of its own (a project's build, which runs the project's code): at most this much memory
@@ -72,29 +72,17 @@ export function sandboxAvailable(): boolean {
 }
 
 /**
- * A persistent HOME for the tools (TeX / fontconfig / inkscape caches, LyX's user directory).
- * With a project: that project's own — a build runs the project's code (latexmkrc), and whatever it
- * leaves in its HOME (a ~/.latexmkrc, a TeX file under ~/texmf) is read by every later build that
- * shares it, so builds of different projects never share one. A new one starts as a copy of the
- * shared HOME (its LuaTeX font cache saves a slow first build); the shared one is written only by
- * the image converters, never by a project's build.
+ * A project's persistent HOME for its builds (TeX / fontconfig / inkscape caches): that project's own
+ * — a build runs the project's code, and whatever it leaves in its HOME (a TeX file under ~/texmf, a
+ * LuaTeX font cache, which is Lua bytecode) is read by every later build that shares it, so builds of
+ * different projects never share one. It starts empty: what every build may share — LuaTeX's font
+ * caches — the server makes itself and binds read-only (texcache.ts). (Until 10 Oct 2026 all builds
+ * shared `<data>/sandbox-home`, and each new HOME began as a copy of it — of what any project's build
+ * had left there.)
  */
-export function sandboxHome(project?: string): string {
-  const shared = path.join(config.dataDir, 'sandbox-home');
-  fs.mkdirSync(shared, { recursive: true });
-  if (!project) return shared;
+export function sandboxHome(project: string): string {
   const h = path.join(config.dataDir, 'sandbox-homes', crypto.createHash('sha1').update(project).digest('hex').slice(0, 16));
-  if (!fs.existsSync(h)) {
-    const tmp = `${h}.${process.pid}.${Date.now()}.tmp`;
-    try {
-      fs.mkdirSync(path.dirname(h), { recursive: true });
-      fs.cpSync(shared, tmp, { recursive: true, verbatimSymlinks: true });
-      fs.renameSync(tmp, h);
-    } catch {
-      fs.rmSync(tmp, { recursive: true, force: true });
-      fs.mkdirSync(h, { recursive: true });   // another build made it meanwhile (or the copy failed: an empty HOME works too)
-    }
-  }
+  fs.mkdirSync(h, { recursive: true });
   return h;
 }
 
@@ -146,11 +134,11 @@ export function sandboxed(cmd: string, args: string[], spec: SandboxSpec): Sandb
  */
 export function sandboxParts(spec: SandboxSpec & { hide?: string[]; unprivileged?: boolean }): { pre: string[]; bwrap: string[] } {
   if (!sandboxAvailable()) throw new Error('bubblewrap is not available: nothing runs unsandboxed here');
-  const home = spec.home === false ? '/tmp/home' : spec.home ?? sandboxHome();
+  const home = spec.home || '/tmp/home';
   const b: string[] = [];
   for (const d of [...SYSTEM_RO, ...ETC_RO]) if (fs.existsSync(d)) b.push('--ro-bind', d, d);
   b.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
-  if (spec.home === false) b.push('--dir', home);
+  if (!spec.home) b.push('--dir', home);
   else { fs.mkdirSync(home, { recursive: true }); b.push('--bind', home, home); }
   for (const d of new Set(spec.ro ?? [])) if (fs.existsSync(d)) b.push('--ro-bind', d, d);
   for (const d of new Set(spec.rw)) { fs.mkdirSync(d, { recursive: true }); b.push('--bind', d, d); }

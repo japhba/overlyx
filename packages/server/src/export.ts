@@ -17,7 +17,8 @@ import { toPdf } from './graphics.ts';
 import { sandboxed, sandboxHome, removeSandboxHome, type SandboxSpec } from './sandbox.ts';
 import { lstatIn, listIn, readFileIn, readTextIn, writeFileIn, isRegularFileAt } from './confined.ts';
 import { readTextFile, markdownAsTex } from './texdoc.ts';
-import { googleFont, fontFaces, provideFaceFonts, houseTexFiles, houseFontWarmups } from './googlefonts.ts';
+import { googleFont, fontFaces, provideFaceFonts, houseTexFiles, houseFontWarmups, copyFontFile } from './googlefonts.ts';
+import { texCacheFor } from './texcache.ts';
 import { isXfont } from '@overlyx/core/xfont.ts';
 import { mdTypesetting, textFontsOf, TEXLIVE_FONTS, type LocalFont } from '@overlyx/core/md/typesetting.ts';
 import { isMarkdownPath } from '@overlyx/core/md/index.ts';
@@ -152,8 +153,15 @@ function pump(): void {
       active--;
       if (job.rerun) { job.rerun = false; requestBuild(job.docId, job.engine, job.requestedBy); }
       pump();
+      if (!active && !queue.length) for (const w of idleWaiters.splice(0)) w();
     });
   }
+}
+
+const idleWaiters: (() => void)[] = [];
+/** Resolves when no build runs or waits (at once when none does): for the server's own work in the build sandbox (texcache.ts). */
+export function buildsIdle(): Promise<void> {
+  return !active && !queue.length ? Promise.resolve() : new Promise(res => idleWaiters.push(res));
 }
 
 function setPhase(job: BuildJob, status: JobStatus): void { job.status = status; job.phaseAt = Date.now(); }
@@ -366,7 +374,7 @@ export async function exportTex(docId: string, opts: { into?: string } = {}): Pr
       const sub = path.join('ol-fonts', g.slug);
       fs.mkdirSync(path.join(dir, sub), { recursive: true });
       // (a house font: its variable TrueType files, LuaTeX reads no woff2)
-      for (const file of g.tex ? houseTexFiles(g) : g.files.map(f => f.file)) fs.copyFileSync(path.join(g.dir, file), path.join(dir, sub, path.basename(file)));
+      for (const file of g.tex ? houseTexFiles(g) : g.files.map(f => f.file)) copyFontFile(path.join(g.dir, file), path.join(dir, sub, path.basename(file)));
       fontFiles[name] = { path: `./${sub}/`, ...fontFaces(g) };
     }
     const tex = markdownAsTex(lyx, doc.project, doc.relPath, { fontFiles });
@@ -598,12 +606,14 @@ async function buildViaLatexmk(job: BuildJob): Promise<BuildResult> {
   args.push(engineFlag, ...(projectCode ? ['-shell-escape'] : []), '-pvc-', '-g', '-f', '-interaction=nonstopmode', '-file-line-error', '-synctex=1', base + '.tex');
   // the build directory is the only writable place (the svg package's cache is a copy in it); the
   // shared cache is not readable (it holds every user's converted pictures and parsed bibliographies)
-  const sandbox = { rw: [exp.dir], ro: [root], home, cgroup: BUILD_CGROUP };
-  const texEnv = { ...texInputs(docDir, exp.dir, root), ...(faceFonts ? { OSFONTDIR: faceFonts } : {}) };
-  // a house font's faces LuaTeX has not cached in this HOME yet: one per run first (caching them all in
+  // LuaTeX's font caches the server made for every build, read-only (texcache.ts)
+  const cache = texCacheFor(home, engineFlag === '-pdflua' || !!faceFonts);
+  const sandbox = { rw: [exp.dir], ro: [root, ...cache.ro], home, cgroup: BUILD_CGROUP };
+  const texEnv = { ...texInputs(docDir, exp.dir, root), ...(faceFonts ? { OSFONTDIR: faceFonts } : {}), ...cache.env };
+  // a house font's faces LuaTeX would cache in the build: one per run first (caching them all in
   // the build would take more memory than it may use; googlefonts.ts houseFontWarmups)
   if (faceFonts) {
-    for (const w of houseFontWarmups(exp.tex, sandbox.home)) {
+    for (const w of houseFontWarmups(exp.tex, cache.fontDirs)) {
       setPhase(job, 'compiling');
       job.progress = `preparing the font ${w.file}`;
       fs.writeFileSync(path.join(exp.dir, 'ol-font-cache.tex'), w.doc);

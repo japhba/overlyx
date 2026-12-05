@@ -38,6 +38,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config, REPO_ROOT } from './config.ts';
 import { fontFileInfo, type FontFileInfo } from './fontinfo.ts';
+import { openFileIn, lstatIn } from './confined.ts';
 import { XFONT_AXES, XFONT_FAMILY, XFONT_FEATURES, XFONT_SAMPLE, XFONT_MEMBERS, XFONT_SLUG, XFONT_TEX_FALLBACKS, XFONT_TEX_LATIN, XFONT_TEX_MATH, isXfont, memberRange, type XfontMember } from '@overlyx/core/xfont.ts';
 
 export interface GoogleFontFile {
@@ -98,28 +99,66 @@ export function houseFont(family: string): GoogleFont | null {
 /** a house font's files for TeX (in its folder) */
 export const houseTexFiles = (f: GoogleFont): string[] => (f.tex ? [f.tex.regular, f.tex.italic, f.tex.bold, f.tex.boldItalic, ...(f.tex.variable ?? [])] : []);
 
+/** a directory of font caches: `rel` below `root`, which nothing untrusted can replace (a project's HOME is written by its builds: confined.ts) */
+export interface CacheDir { root: string; rel: string }
 /**
- * The faces of the house fonts a LaTeX text names whose LuaTeX cache the build's HOME lacks, each with a
- * document that loads only it (from `ol-fonts/<slug>/`, as provideFaceFonts puts it): run one by one
- * before the build, so that no run caches more than one (export.ts). The cache is luaotfload's, one
- * file per font file (lower-case name), kept with the font's size, so a copy elsewhere still matches.
+ * The `time` a cached face was made for (its font file's modification time, seconds; luaotfload keeps
+ * it as the last field of the cache's text form), from the first of `dirs` that has a cache of `name`
+ * — the one luaotfload reads; null when none has, NaN when that one cannot be read.
  */
-export function houseFontWarmups(tex: string, home: string): { file: string; doc: string }[] {
-  const cached = new Set<string>();
-  try {
-    for (const tl of fs.readdirSync(home).filter(d => d.startsWith('.texlive'))) {
-      const dir = path.join(home, tl, 'texmf-var', 'luatex-cache', 'generic', 'fonts', 'otl');
-      for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) cached.add(f.replace(/\.lu[ac]$/, ''));
-    }
-  } catch { /* no HOME yet: all of them */ }
+export function cachedFaceTime(dirs: CacheDir[], name: string): number | null {
+  for (const d of dirs) {
+    let f: { fd: number; stat: fs.Stats } | null = null;
+    try { f = openFileIn(d.root, path.join(d.rel, `${name}.lua`)); } catch { f = null; }
+    if (!f) { if (lstatIn(d.root, path.join(d.rel, `${name}.luc`))) return NaN; continue; }
+    try {
+      const n = Math.min(512, f.stat.size), buf = Buffer.alloc(n);
+      fs.readSync(f.fd, buf, 0, n, f.stat.size - n);
+      const m = /\["time"\]=(\d+),?\s*\}\s*$/.exec(buf.toString('latin1'));
+      return m ? Number(m[1]) : NaN;
+    } finally { fs.closeSync(f.fd); }
+  }
+  return null;
+}
+
+/** every house font's files for TeX, with its folder name (texcache.ts makes their caches) */
+export const houseFontFiles = (): { slug: string; file: string }[] =>
+  Object.values(HOUSE_FONTS).filter(f => houseFont(f.family)).flatMap(f => houseTexFiles(f).map(file => ({ slug: f.slug, file: path.join(f.dir, file) })));
+
+/** a document that loads one face of a house font only, from `ol-fonts/<slug>/` (as provideFaceFonts puts it) */
+export const houseFaceDoc = (slug: string, base: string): string =>
+  `\\documentclass{article}\\usepackage{fontspec}\\setmainfont{${base}}[Path=./ol-fonts/${slug}/]\\begin{document}x\\end{document}\n`;
+
+/**
+ * Copy a font file for a build, keeping its modification time — LuaTeX's cache of a face is valid for
+ * a file of the same size and time, so a copy made for another build (or texcache.ts's) still matches;
+ * nothing is copied when the file there already has both.
+ */
+export function copyFontFile(from: string, to: string): void {
+  const st = fs.statSync(from);
+  try { const d = fs.statSync(to); if (d.size === st.size && Math.floor(d.mtimeMs / 1000) === Math.floor(st.mtimeMs / 1000)) return; } catch { /* not there */ }
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  fs.utimesSync(to, st.atime, st.mtime);
+}
+
+/**
+ * The faces of the house fonts a LaTeX text names that LuaTeX would cache in the build — each with a
+ * document that loads only it: run one by one before the build, so that no run caches more than one
+ * (export.ts). A face needs it unless the cache luaotfload reads first (`fontDirs`, in its order:
+ * texcache.ts texCacheFor) was made for this file — same modification time (copyFontFile keeps it).
+ */
+export function houseFontWarmups(tex: string, fontDirs: CacheDir[]): { file: string; doc: string }[] {
   const out: { file: string; doc: string }[] = [];
   for (const name of olfontFamilies(tex)) {
     const g = houseFont(name);
     if (!g?.tex) continue;
     for (const file of houseTexFiles(g)) {
       const base = path.basename(file);
-      if (cached.has(base.replace(/\.ttf$/, '').toLowerCase())) continue;
-      out.push({ file: base, doc: `\\documentclass{article}\\usepackage{fontspec}\\setmainfont{${base}}[Path=./ol-fonts/${g.slug}/]\\begin{document}x\\end{document}\n` });
+      let mtime = NaN;
+      try { mtime = Math.floor(fs.statSync(path.join(g.dir, file)).mtimeMs / 1000); } catch { /* gone */ }
+      if (cachedFaceTime(fontDirs, base.replace(/\.ttf$/, '').toLowerCase()) === mtime) continue;
+      out.push({ file: base, doc: houseFaceDoc(g.slug, base) });
     }
   }
   return out;
@@ -417,9 +456,7 @@ export async function provideFaceFonts(tex: string, buildDir: string): Promise<s
       const sub = path.join(root, XFONT_SLUG);
       fs.mkdirSync(sub, { recursive: true });
       for (const from of x) {
-        const dest = path.join(sub, path.basename(from));
-        try { if (fs.statSync(dest).size === fs.statSync(from).size) continue; } catch { /* not there */ }
-        fs.copyFileSync(from, dest);
+        copyFontFile(from, path.join(sub, path.basename(from)));
       }
       continue;
     }
@@ -433,9 +470,7 @@ export async function provideFaceFonts(tex: string, buildDir: string): Promise<s
     const whole = WEB_SUBSETS.has(g.slug) ? await texFileOf(g) : null;
     if (WEB_SUBSETS.has(g.slug) && !whole) { provided--; continue; }
     for (const file of g.tex ? houseTexFiles(g) : whole ? [whole] : g.files.map(f => f.file)) {
-      const dest = path.join(sub, path.basename(file));
-      try { if (fs.statSync(dest).size === fs.statSync(path.join(g.dir, file)).size) continue; } catch { /* not there */ }
-      fs.copyFileSync(path.join(g.dir, file), dest);
+      copyFontFile(path.join(g.dir, file), path.join(sub, path.basename(file)));
     }
   }
   return provided ? root : null;

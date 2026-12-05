@@ -47,7 +47,7 @@ import { pdfLinkByToken, pdfLinksOf, createPdfLink, deletePdfLink, countHit, pdf
 import { publishAvailable, publishTargetsOf, setPublishTarget, deletePublishTarget, publishPdf, startPublishing } from './pdfpublish.ts';
 import { overleafProjectId, cloneOverleafProject } from './overleaf.ts';
 import { toPng, isDirectImage } from './graphics.ts';
-import { buildPdf, exportTex, texExportDir, lastBuild, requestBuild, currentJob, cancelBuild, publicJob, cleanupProjectData, synctexView, synctexEdit, synctexPages, layoutCheckOf } from './export.ts';
+import { buildPdf, exportTex, texExportDir, lastBuild, requestBuild, currentJob, cancelBuild, publicJob, cleanupProjectData, synctexView, synctexEdit, synctexPages, layoutCheckOf, run, buildsIdle, BUILD_CGROUP } from './export.ts';
 import { sendFileAt, readFileAt, isRegularFileAt } from './confined.ts';
 import { db, type ProjectRow } from './db.ts';
 import { accessibleProjects, adoptProjects, roleFor, atLeast, isRole, registerProject, projectRow, shareInfo, addMember, setMemberRole, removeMember, memberRow, createLink, revokeLink, shareLinkOf, linkPreview, acceptLink, setPublic, joinPublic, newOwner, setOwner, trashProject, ensureWelcomeProject, ensureStarterProjects, roleAt, foldersOf, reachesProject, addFolderMember, folderMemberRow, setFolderMemberRole, removeFolderMember, groupLanding, type Role } from './access.ts';
@@ -62,6 +62,7 @@ import { startLessWrongAutoSync, lwFilesMoved } from './lesswrong/sync.ts';
 import { groupFileMoved } from './docgroups.ts';
 import { ownProjectKey } from './projectCreate.ts';
 import { sandboxAvailable } from './sandbox.ts';
+import { pruneTexCache, warmTexCache } from './texcache.ts';
 import { grantAdminAccess, projectsForAdmin, activityOf, logAccess, pruneAccessLog, pruneGuests, projectPeople, sharesProjectWith } from './access.ts';
 import { statusOf as mirrorStatus, pushProject as mirrorPush, setMirrorEnabled, archiveMirror, startMirrorSweeper } from './mirror.ts';
 import { feedbackRoutes, vscodeTelemetryRoutes, reportServerError, pruneReports, listReports, deleteReport, answerMail, appVersion, appCommit } from './feedback.ts';
@@ -2097,6 +2098,7 @@ if (fs.existsSync(config.clientDist)) {
 adoptProjects();
 refreshScientificStarters();
 sandboxAvailable();
+pruneTexCache();
 startPublishing();
 void ensureAllRepos().then(() => startMirrorSweeper());
 pruneAccessLog();
@@ -2120,6 +2122,8 @@ server.listen(config.port, config.host, () => {
   startLessWrongAutoSync();
   console.log(`OverLyX server listening on http://${config.host}:${config.port}  (projects: ${config.projectsDir}, data: ${config.dataDir}, document workers: ${docWorkers.enabled ? docWorkers.size : 'none'})`);
   docWorkers.warm();
+  // LuaTeX's font caches for every project's builds, when this TeX has none yet (between builds)
+  void warmTexCache({ run, idle: buildsIdle, cgroup: BUILD_CGROUP });
   if (selfCheckEnabled()) setTimeout(() => void runSelfCheck(config.port), 3000).unref();
   // edits stored but not written before the last stop (a crash, a hard kill): written now, not only at their next open
   setTimeout(() => { writeRescuedEdits().catch(e => console.error('[rescue] failed:', e)); }, 5000).unref();

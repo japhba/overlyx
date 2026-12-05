@@ -4461,9 +4461,21 @@ Deleted projects are moved to `<data dir>/trash/<name>-<timestamp>`, never remov
 is arbitrary code. `latexmk` and the image converters therefore run under
 [bubblewrap](https://github.com/containers/bubblewrap) (`apt install bubblewrap`): the system is
 read-only, only the build directory (and the `svg-inkscape` cache next to the document) is writable,
-the project directory is mounted read-only, there is no network, a private `/tmp` and `HOME`
-(`<data dir>/sandbox-home`, where TeX/fontconfig/inkscape caches and LyX's user directory persist),
-and an empty environment. Without bubblewrap the server starts with a warning and runs the tools
+the project directory is mounted read-only, there is no network, a private `/tmp` and a `HOME` of
+the project's own (`<data dir>/sandbox-homes/<hash>`, where TeX/fontconfig/inkscape caches persist;
+it starts empty — until 10 Oct 2026 all builds shared `<data dir>/sandbox-home`, and new homes began
+as a copy of it), and an empty environment. **LuaTeX's font caches** — luaotfload's names database of
+every installed font (20–45 s to make, which was every project's first LuaLaTeX or Markdown PDF) and
+the caches of Latin Modern and the house fonts' faces — the server makes itself, in the background
+after a start whenever luaotfload or the house fonts changed: from its own documents, in the build
+sandbox and cgroup, one LuaLaTeX run per step (an Anodyne face per run, ~1.3 GB each), between
+people's builds, into `<data dir>/texcache/<key>` (~55 MB; older keys are removed at start). Builds
+get it read-only, in `TEXMFCACHE` after the system's cache and their HOME (luaotfload writes only
+into the HOME; a HOME without a names database gets a copy, ~430 KB): a project's first LuaLaTeX
+build costs what its tenth does. A cache is Lua bytecode every reader runs, so nothing one project's
+build wrote is read by another's (`packages/server/src/texcache.ts`; `tests/texcache.test.ts`).
+Font files copied into a build keep their modification time (a face's cache is valid for a file of
+the same size and time). Without bubblewrap the server starts with a warning and runs the tools
 unsandboxed (`packages/server/src/sandbox.ts`) — except as root, where builds are refused unless
 `OVERLYX_SANDBOX=none` says otherwise (they would run anyone's document code as root).
 Since the pre-beta audit (11 Oct 2026) every sandboxed tool also runs under `prlimit` (no file over
