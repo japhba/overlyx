@@ -2509,8 +2509,11 @@ export function parseTex(text: string, opts: ParseTexOptions = {}): ParseTexResu
     textclass = setStr('textclass') ?? (split.className ? textclassForLatexClass(split.className, layoutDir, opts.localDirs) ?? split.className : 'article');
     headerLines = [];
   }
-  // the document's own \newtheorem environments (preamble or body) become theorem layouts
-  const dc = applyDocumentTheorems(loadDocumentClass(textclass, modules, layoutDir, opts.localDirs), split.userPreamble + '\n' + split.body, layoutDir, opts.localDirs);
+  // the document's own \newtheorem environments (preamble or body) become theorem layouts — a child
+  // document's are its master's (declared in the master's preamble: \begin{theorem} in an \input
+  // chapter is the master's theorem, not raw TeX)
+  const masterPreamble = !split.hasDocument && opts.masterHeader ? (headerBlock({ lines: opts.masterHeader }, 'preamble') ?? []).join('\n') : '';
+  const dc = applyDocumentTheorems(loadDocumentClass(textclass, modules, layoutDir, opts.localDirs), masterPreamble + '\n' + split.userPreamble + '\n' + split.body, layoutDir, opts.localDirs);
   if (dc.warnings.length) warnings.push(...dc.warnings);
 
   // derived settings: what the preamble's packages imply where the settings line does not say —
