@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applySource, guard } from '../packages/client/src/deliverable/runtime/reconcile.ts';
+import { applySource, applyPatches, guard } from '../packages/client/src/deliverable/runtime/reconcile.ts';
+import { parseSource, sourcePatch } from '../packages/core/src/html/source.ts';
 import { state, srcOf, pathOf } from '../packages/client/src/deliverable/runtime/env.ts';
 import { svgCanvasSource } from '../packages/client/src/deliverable/svgSource';
 import { readFileSync } from 'node:fs';
@@ -60,5 +61,21 @@ describe('active text target identity', () => {
     expect(box.isConnected).toBe(true);
     expect(box.textContent).toBe('First box. LOCAL-DRAFT');
     expect(srcOf.get(box)!.textContent).toBe('First box. REMOTE');
+  });
+  it('shows the new words of a box that holds them directly when only they change (an undo of a formula object)', () => {
+    state.src = null; state.version = null; guard.editing = null;
+    const v1 = wrap('<div style="position: absolute">Edited words</div><p>Other box.</p>');
+    const v2 = wrap('<div style="position: absolute">First words</div><p>Other box.</p>');
+    document.documentElement.innerHTML = new DOMParser().parseFromString(v1, 'text/html').documentElement.innerHTML;
+    applySource(v1, 1);
+    parseSource(v1);
+    const patch = sourcePatch(v1, v2)!;
+    // (some of the <div>'s child nodes replaced — its text node — not the whole of it)
+    expect(patch.at).toBe(0);
+    expect(applyPatches(1, [patch], 2)).toBe(true);
+    const box = document.querySelector('div')!;
+    expect(box.textContent).toBe('First words');
+    expect(pathOf(box)).toEqual([1, 0, 0]);
+    expect(document.querySelector('p')!.textContent).toBe('Other box.');
   });
 });

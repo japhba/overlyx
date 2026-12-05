@@ -112,10 +112,16 @@ export function applyPatches(base: number, list: SourcePatch[], version: number)
     if (retyped) {
       if (p.at === undefined) { const next = box.cloneNode(false) as Element; next.append(frag); relink(live, box, next); box.replaceWith(next); }
       else { const olds = Array.from(box.childNodes).slice(p.at, p.at + (p.count ?? 0)); box.insertBefore(frag, olds[0] ?? box.childNodes[p.at + (p.count ?? 0)] ?? null); for (const o of olds) o.remove(); }
-    } else if (p.at === undefined) {
-      // its content anew: compared with what it was, child by child
+    } else if (p.at === undefined || ownWords(Array.from(box.childNodes).slice(p.at, p.at + (p.count ?? 0))) !== ownWords(Array.from(frag.childNodes))) {
+      // its content anew: compared with what it was, child by child — also when some of its child nodes
+      // are replaced and its own words are among them (a <div> holding words or a formula directly: an
+      // undo of a formula object's edit changed the text, and the canvas went on showing the formula edited)
       const next = box.cloneNode(false) as Element;
-      next.append(frag);
+      if (p.at === undefined) next.append(frag);
+      else {
+        const was = Array.from(box.childNodes);
+        next.append(...was.slice(0, p.at).map(n => n.cloneNode(true)), frag, ...was.slice(p.at + (p.count ?? 0)).map(n => n.cloneNode(true)));
+      }
       reconcile(live, box, next, added);
       box.replaceWith(next);
     } else {
@@ -166,6 +172,11 @@ function ownText(el: Element): string {
   for (const n of Array.from(el.childNodes)) if (n.nodeType === Node.TEXT_NODE) s += n.nodeValue;
   // (the whitespace between elements changes with every element put in or taken out)
   return s.replace(/\s+/g, '');
+}
+
+/** the words of these nodes that are an element's own (its text nodes among them), as ownText reads them */
+function ownWords(nodes: Node[]): string {
+  return nodes.filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.nodeValue).join('').replace(/\s+/g, '');
 }
 
 /** re-point the live elements of an unchanged subtree at the new source */
