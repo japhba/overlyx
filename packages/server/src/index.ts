@@ -62,7 +62,7 @@ import { startLessWrongAutoSync, lwFilesMoved } from './lesswrong/sync.ts';
 import { groupFileMoved } from './docgroups.ts';
 import { ownProjectKey } from './projectCreate.ts';
 import { sandboxAvailable } from './sandbox.ts';
-import { grantAdminAccess, projectsForAdmin, activityOf, logAccess, pruneAccessLog, pruneGuests, projectPeople } from './access.ts';
+import { grantAdminAccess, projectsForAdmin, activityOf, logAccess, pruneAccessLog, pruneGuests, projectPeople, sharesProjectWith } from './access.ts';
 import { statusOf as mirrorStatus, pushProject as mirrorPush, setMirrorEnabled, archiveMirror, startMirrorSweeper } from './mirror.ts';
 import { feedbackRoutes, vscodeTelemetryRoutes, reportServerError, pruneReports, listReports, deleteReport, answerMail, appVersion, appCommit } from './feedback.ts';
 import { startInboxImport } from './inbox.ts';
@@ -1912,6 +1912,8 @@ api.get('/docs/*/layoutcheck', needDoc('view', { built: true }), async (req, res
 /** A user's profile picture (fetched from the identity provider once and cached on disk). */
 api.get('/users/:id/avatar', async (req, res) => {
   try {
+    // only for people who share a project with the account (else as if it had no picture: no oracle, no walking the ids)
+    if (!sharesProjectWith(req.user!, Number(req.params.id))) { res.status(404).end(); return; }
     const row = db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(Number(req.params.id)) as { avatar_url: string | null } | undefined;
     if (!row?.avatar_url) { res.status(404).end(); return; }
     const file = path.join(config.dataDir, 'cache', `avatar-${Number(req.params.id)}`);

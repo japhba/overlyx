@@ -162,6 +162,21 @@ export function reachesProject(user: SessionUser, project: string): boolean {
 }
 
 /**
+ * Whether `viewer` shares a project with the account `targetId` — and so sees them beside it (its
+ * people, its owner, their presence and comments in its documents) and may see their picture
+ * (/api/users/:id/avatar): oneself; the owner, a member or a person with a folder of a project the
+ * viewer reaches; a visitor of a public project only for that project's owner, members and folder
+ * people, not for every other visitor of it (the project lists its visitors to nobody either).
+ */
+export function sharesProjectWith(viewer: SessionUser, targetId: number): boolean {
+  if (viewer.id === targetId) return true;
+  const ties = db.prepare(`SELECT name AS project, 0 AS visit FROM projects WHERE owner_id = ?
+    UNION SELECT project, via = 'public' FROM project_members WHERE user_id = ?
+    UNION SELECT project, 0 FROM folder_members WHERE user_id = ?`).all(targetId, targetId, targetId) as { project: string; visit: number }[];
+  return ties.some(t => (t.visit ? !!roleFor(viewer, t.project, false) || foldersOf(viewer, t.project).length > 0 : reachesProject(viewer, t.project)));
+}
+
+/**
  * A role as far as the credential the user came in with allows: one narrowed at its authorization
  * (Settings ▸ Account ▸ Fine-grained access, tokenAuth.ts AccessScope) reaches only its projects —
  * by their current key, so a moved project stays in — and a read-only one only views.

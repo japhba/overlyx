@@ -3520,7 +3520,11 @@ blend.
   them by index at start-up, so existing accounts change too. Cursor labels, avatars and name tags
   put dark text on the light ones (`app/contrast.ts inkOn`).
 * **Top right, Google-Docs style** (`app/MenuBar.tsx`): the **presence avatars** (profile pictures
-  for Google accounts, initials otherwise) are the people in the document — click one to jump to
+  for Google accounts, initials otherwise; a picture is served — `GET /api/users/:id/avatar` — only to
+  people who share a project with its account, `access.ts sharesProjectWith`: its owner, members and
+  folder people both ways, a public project's visitors only to its owner and members, so nobody walks
+  the account ids for everybody's Google picture; refused, it reads as no picture and the initials
+  show) are the people in the document — click one to jump to
   where they are editing (their cursor is scrolled into view and flashes) —, then the **Share**
   button (the project's owner only; also *File ▸ Share project…*), the theme toggle and your own
   avatar, whose menu signs out.
