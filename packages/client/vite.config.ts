@@ -91,8 +91,11 @@ export default defineConfig({
   // (core latex/layouts.ts: where LyX's layouts are — the virtual file system's, in the browser)
   define: { 'import.meta.env.VITE_BUILD_VERSION': JSON.stringify(buildVersion), 'process.env.LYX_LAYOUT_DIR': JSON.stringify('/lyx/lib/layouts') },
   // MathJax's fonts load their per-block data from the package itself: pre-bundling MathJax for the
-  // dev server would give those modules a second copy of MathJax's classes (editor/lyxmath/mathfonts.ts)
-  optimizeDeps: { exclude: MATHJAX_PACKAGES },
+  // dev server would give those modules a second copy of MathJax's classes (editor/lyxmath/mathfonts.ts).
+  // nspell is imported only by the spell checker's worker, which the dev server's scan of the app does
+  // not reach: found at the first document opened, it was bundled then and the page reloaded into a
+  // blank window (the reload's module graph never finished) — so it is bundled at the start
+  optimizeDeps: { include: ['nspell'], exclude: MATHJAX_PACKAGES },
   resolve: {
     // `@overlyx/core` is its index; `@overlyx/core/md/index.ts` and the like are its modules (loaded on demand)
     alias: [
