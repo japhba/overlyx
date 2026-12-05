@@ -168,7 +168,7 @@ html[data-theme="dark"][data-tone="gray"] { --editor-fg: #c9cbd3; --caret: #dfe2
 html[data-presenting] .menubar, html[data-presenting] .toolbar, html[data-presenting] .tb-samerow, html[data-presenting] .tb-toprow, html[data-presenting] .statusbar,
 html[data-presenting] .editor-topbar, html[data-presenting] .rail, html[data-presenting] .sidebar, html[data-presenting] .sidebar-grip,
 html[data-presenting] .ruler, html[data-presenting] .health-bar, html[data-presenting] .find-bar-wrap { display: none !important; }
-html[data-presenting] .editor-scroll { scroll-padding-bottom: 0; }
+html[data-presenting] .editor-scroll { scroll-padding-top: 0; scroll-padding-bottom: 0; }
 html[data-presenting] .app::after { content: 'Presentation — Esc leaves'; position: fixed; right: 16px; bottom: 12px; z-index: 50; padding: 4px 10px; border-radius: 12px;
   background: var(--surface); color: var(--ui-muted); border: 1px solid var(--ui-border); font-size: 11.5px; pointer-events: none; animation: ol-present-hint 5s ease forwards; }
 @keyframes ol-present-hint { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
@@ -481,6 +481,8 @@ html[data-theme="dark"] .tb-btn .tb-img { filter: invert(0.85) hue-rotate(180deg
 
 .editor-column { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .editor-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--page-bg); position: relative; scroll-padding-bottom: 90px; /* keep the caret above the bottom-docked toolbars */ }
+/* …and below the sticky ruler (34 px + its border): a line scrolled to the top went under it (ProseMirror's scrolling keeps these too: assembly.ts scrollMargin) */
+.editor-scroll:has(> .ruler) { scroll-padding-top: 36px; }
 /* Two fingers magnify the document viewport (app/documentviewport.ts); one finger still scrolls. */
 .editor-scroll:has(> .editor-page .lyx-editor:not(.ol-layout)) { touch-action: pan-x pan-y; }
 /* "infinite margin": the page fills the viewport; text stays in a left-bound column of readable width,

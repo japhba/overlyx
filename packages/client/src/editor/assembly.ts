@@ -272,9 +272,25 @@ export function dispatchTransactionProp(getView: () => EditorView, viewOnly: () 
  * suggestions), paste (images, SVG markup, LaTeX parsed into structure, plain text as paragraphs)
  * and dropped image files.
  */
-export function editorViewProps(o: ViewPropsOptions): Pick<EditorProps, 'nodeViews' | 'clipboardTextSerializer' | 'clipboardSerializer' | 'handleDoubleClickOn' | 'handleClickOn' | 'handleDOMEvents' | 'handlePaste' | 'handleDrop'> {
+/**
+ * How near the scroller's edges ProseMirror's own scrolling (the caret kept in view while typing,
+ * ↑ / ↓, a jump to a place found in the PDF) may bring a line: the scroll-padding the editor's
+ * scroller declares in CSS — the sticky ruler's room above, the docked toolbars' below — which the
+ * browser's scrolling keeps too; plus ProseMirror's usual 5 px. With 5 px alone a line scrolled up to
+ * went under the ruler. (Getters: PM reads the margin at every scroll, and the padding follows the
+ * ruler's and the toolbars' CSS.)
+ */
+function scrollPadding(side: 'top' | 'bottom'): number {
+  const scroller = editorContext.activeView?.dom.closest<HTMLElement>('.editor-scroll');
+  const px = scroller ? parseFloat(getComputedStyle(scroller)[side === 'top' ? 'scrollPaddingTop' : 'scrollPaddingBottom']) : NaN;
+  return (Number.isFinite(px) ? px : 0) + 5;
+}
+const scrollMargin = { get top() { return scrollPadding('top'); }, get bottom() { return scrollPadding('bottom'); }, left: 5, right: 5 };
+
+export function editorViewProps(o: ViewPropsOptions): Pick<EditorProps, 'nodeViews' | 'clipboardTextSerializer' | 'clipboardSerializer' | 'handleDoubleClickOn' | 'handleClickOn' | 'handleDOMEvents' | 'handlePaste' | 'handleDrop' | 'scrollMargin'> {
   const viewOnly = () => o.viewOnly?.() ?? false;
   return {
+    scrollMargin,
     nodeViews: editorNodeViews(),
     // text/plain for the clipboard: a .tex document's LaTeX, a markdown document's markdown (clipsource.ts);
     // elsewhere plain text with formulas as $…$, references as \ref{…}, … (cliptext.ts)
