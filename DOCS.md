@@ -4808,7 +4808,9 @@ How it works, in order of what happens when you open a document:
    stays open: `navigator.onLine` is wrong behind some VPNs and flips several times a minute on some
    Macs, and until 28 Nov 2026 the event closed a working socket (a full re-sync, the presence
    leaving and joining for the others, "offline" while saving worked). A closed socket reads
-   *connecting…* for 8 s (a server restart takes ~2 s), *offline* at once if the browser says so;
+   *connecting…* for 8 s (a server restart takes ~2 s), *offline* at once if the browser says so —
+   one rule, the watch's `state()`, which the document's indicator, a deck's status (until 5 Dec 2026
+   it said *Offline* the moment the socket dropped) and a board's badge all show;
    `online` and the tab returning reconnect without the back-off. Then the status bar shows
    *⚡ Offline — changes kept on this device*. Editing continues
    against the local copy; the service worker (`packages/client/src/sw.js`, generated into

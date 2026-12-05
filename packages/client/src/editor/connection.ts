@@ -50,6 +50,12 @@ export interface ConnectionWatch {
   refused(): Refusal | null;
   /** no connection and none expected soon: closed longer than the grace, or closed while the browser says it is offline */
   offline(): boolean;
+  /**
+   * What every editor's indicator says (documents, decks, whiteboards — one rule): 'synced'; 'offline' —
+   * refused, or offline(); else 'connecting' — a socket opening or syncing, within the grace after a
+   * loss, or `loaded` false: the editor's local copy is still loading (nothing to work on offline yet).
+   */
+  state(loaded?: boolean): 'synced' | 'connecting' | 'offline';
   /** why there is no connection, in words (the indicator's tooltip) */
   detail(): string;
   destroy(): void;
@@ -179,9 +185,11 @@ export function watchConnection(provider: WebsocketProvider, opts: WatchOptions,
     else if (provider.shouldConnect && !provider.wsconnecting && provider.ws === null) provider.connect();
   };
 
+  const offline = () => !provider.wsconnected && (!env.online() || (disconnectedAt > 0 && Date.now() - disconnectedAt >= RECONNECT_GRACE_MS));
   return {
     refused: () => refused,
-    offline: () => !provider.wsconnected && (!env.online() || (disconnectedAt > 0 && Date.now() - disconnectedAt >= RECONNECT_GRACE_MS)),
+    offline,
+    state: (loaded = true) => provider.wsconnected ? (provider.synced ? 'synced' : 'connecting') : refused ? 'offline' : loaded && offline() ? 'offline' : 'connecting',
     detail: () => (env.online() ? 'no WebSocket connection to the server' : 'the browser reports no network connection') + (lastInfo ? ` (${lastInfo})` : '') + ' — reconnecting automatically',
     destroy() {
       destroyed = true;

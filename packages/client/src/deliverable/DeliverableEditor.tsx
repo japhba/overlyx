@@ -244,6 +244,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
   const [synced, setSynced] = useState(host.ready());
   const [online, setOnline] = useState(true);
   const [saveState, setSaveState] = useState(() => host.saveState?.() ?? null);
+  /** what the status says: the host's verdict (the web app's: "Offline" after the documents' grace, editor/connection.ts), else its socket */
+  const offline = saveState ? saveState.state === 'offline' : !online;
   const unsentText = useRef(false);
   const lastTypedDraft = useRef<string | null>(null);
   const bufferStorageWarned = useRef(false);
@@ -4404,8 +4406,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
     <button class="dl-btn" title="Download" data-dl-download onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); downloads(r.left, r.bottom + 4); }}>⤓</button>
   );
   const statusEl = (
-    <span role="status" aria-live="polite" class={'dl-status' + (online ? '' : ' off')} title={saveState?.refused ? refusalTitle(saveState.refused) : saveState?.localError ? 'Browser storage failed: ' + saveState.localError : saveState?.pending ? saveState.localPending === false ? 'Changes are kept in this browser and will sync when connected.' : 'Changes are still being written. Keep this tab open until Saved appears.' : undefined}>
-      {saveState?.state === 'stale' ? 'Older local copy' : saveState?.refused ? refusalLabel(saveState.refused) : !synced ? 'Loading…' : readOnly ? 'View only' : saveState?.state === 'offline' || !online ? (saveState?.pending ? saveState.localPending === false && !saveState.localError ? 'Offline — saved in this browser' : 'Offline — keep this tab open' : 'Offline') : saveState?.state === 'saving' ? 'Saving…' : saveState?.state === 'saved' ? 'Saved' : ''}
+    <span role="status" aria-live="polite" class={'dl-status' + (offline ? ' off' : '')} title={saveState?.refused ? refusalTitle(saveState.refused) : saveState?.localError ? 'Browser storage failed: ' + saveState.localError : saveState?.pending ? saveState.localPending === false ? 'Changes are kept in this browser and will sync when connected.' : 'Changes are still being written. Keep this tab open until Saved appears.' : undefined}>
+      {saveState?.state === 'stale' ? 'Older local copy' : saveState?.refused ? refusalLabel(saveState.refused) : !synced ? 'Loading…' : readOnly ? 'View only' : offline ? (saveState?.pending ? saveState.localPending === false && !saveState.localError ? 'Offline — saved in this browser' : 'Offline — keep this tab open' : 'Offline') : saveState?.state === 'connecting' ? 'Connecting…' : saveState?.state === 'saving' ? 'Saving…' : saveState?.state === 'saved' ? 'Saved' : ''}
     </span>
   );
   /** the side columns' ⋯: what the top row has besides the zoom and Present (a column has no room for all of it) */

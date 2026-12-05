@@ -277,7 +277,7 @@ export function BoardEditor({ id, user, notify }: { id: string; user: User; noti
     // socket "…" for the grace, then "offline"; a refusal said and tried again on its back-off; hidden
     // tabs keep their presence (a worker's timer)
     const watch = watchConnection(provider, { active: () => true, onChange: () => show() });
-    const show = () => setConn(provider.wsconnected && provider.synced ? 'online' : watch.refused() ?? (watch.offline() ? 'offline' : 'connecting'));
+    const show = () => { const s = watch.state(); setConn(s === 'synced' ? 'online' : s === 'offline' ? watch.refused() ?? 'offline' : 'connecting'); };
     provider.on('status', show);
     // (fitted the first time only: a reconnection — a tablet woken up — leaves the view where it is)
     const onSync = (s: boolean) => { show(); if (s && !fitted.current) { fitted.current = true; fit(); } };

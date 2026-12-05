@@ -225,7 +225,8 @@ export function createEditor(opts: EditorOptions): EditorHandle {
     const pending = editSeq > savedSeq || pendingFromStore;
     const connected = provider.wsconnected;
     const refused = connected ? null : connection.refused();
-    const state: SaveState['state'] = stale ? 'stale' : connected && provider.synced ? (pending ? 'saving' : 'saved') : refused ? 'offline' : connected || !localSynced || !connection.offline() ? 'connecting' : 'offline';
+    const link = connection.state(localSynced);
+    const state: SaveState['state'] = stale ? 'stale' : link === 'synced' ? (pending ? 'saving' : 'saved') : link;
     const detail = state === 'offline' && !refused ? connection.detail() : undefined;
     return { state, pending, localPending: localWriteSeq > localSavedSeq, localError, savedAt, saveError, unavailable: state === 'offline' && localEmpty, detail, ...(refused ? { refused } : {}) };
   };

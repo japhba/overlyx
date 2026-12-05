@@ -317,7 +317,7 @@ export function webHost(id: string, user: User): DeliverableHost & { destroy(): 
     saveState: () => {
       const refused = provider.wsconnected ? null : connection.refused();
       return { pending: pending(), localPending: localWriteSeq > localSavedSeq, localError, ...(refused ? { refused } : {}),
-        state: stale ? 'stale' : !provider.wsconnected ? (localReady || refused ? 'offline' : 'connecting') : !provider.synced ? 'connecting' : pending() ? 'saving' : 'saved' };
+        state: stale ? 'stale' : (link => link === 'synced' ? pending() ? 'saving' : 'saved' : link)(connection.state(localReady)) };
     },
     discardLocal: async () => { await persistence?.destroy(); await new Promise<void>((resolve, reject) => { const request = indexedDB.deleteDatabase('overlyx:' + id); request.onsuccess = () => resolve(); request.onerror = () => reject(request.error); request.onblocked = () => reject(new Error('Close other tabs displaying this file, then reopen it.')); }); },
     onSaveState(cb) { saveListeners.add(cb); return () => saveListeners.delete(cb); },

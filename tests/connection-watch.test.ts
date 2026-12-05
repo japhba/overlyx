@@ -110,6 +110,22 @@ describe('a lost connection', () => {
     expect(watch.offline()).toBe(false);
   });
 
+  it('what every indicator says (state: documents, decks, boards): connecting through the grace, then offline; a refusal at once', () => {
+    expect(watch.state()).toBe('connecting');
+    connected();
+    expect(watch.state()).toBe('synced');
+    last().shut(1006);
+    expect(watch.state()).toBe('connecting');
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS + 100);
+    expect(watch.state()).toBe('offline');
+    // (an editor whose local copy has not loaded has nothing to work on offline: it is still connecting)
+    expect(watch.state(false)).toBe('connecting');
+    connected();
+    expect(watch.state()).toBe('synced');
+    last().shut(CLOSE_SIGNED_OUT);
+    expect(watch.state(false)).toBe('offline');
+  });
+
   it('a socket opened and closed at once (no sync) does not restart the grace', () => {
     connected();
     last().shut(1006);
