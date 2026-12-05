@@ -5034,6 +5034,10 @@ Google fonts (`\olfont`), which the server would have to put into the build; XeT
   is the change of the break at its end: splitting it (Enter, Alt+Enter, pasted paragraphs —
   `commands.ts` `splitParagraph`, LyX's `Text::breakParagraph`) gives it to the second half and the
   new break none (the typist's insertion while suggesting); `tests/changes-paragraph-split.test.ts`.
+  Joining two (Backspace, Delete, a selection across a break deleted or typed over, a ¶ accepted or
+  rejected) leaves the joined paragraph the second one's change — its break is the one still there
+  (LyX's `mergeParagraph`): one rule in `changeTrackingPlugin`'s `appendTransaction`
+  (`keepJoinedBreakChanges`) for every local edit, suggesting or not; `tests/changes-paragraph-join.test.ts`.
   Edits inside a formula that was there before are applied directly, not as a suggestion — LyX does not
   track inside math either (a formula is one value); the first such edit of a session says so in the
   status bar (to suggest a different formula, insert the new one beside it and delete the old one). A

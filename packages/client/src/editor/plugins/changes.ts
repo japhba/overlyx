@@ -8,6 +8,7 @@ import { Plugin, PluginKey, TextSelection, type Command, type Transaction, type 
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { Fragment, Slice, type Mark, type Node as PMNode } from 'prosemirror-model';
 import { ReplaceStep } from 'prosemirror-transform';
+import { isHistoryTransaction } from 'prosemirror-history';
 import { schema, changeDomAttrs } from '@overlyx/core';
 import { editorContext } from '../context';
 
@@ -114,12 +115,48 @@ function noticeUntrackedFormula(before: PMNode, after: PMNode): void {
 /** tests: show the notice again */
 export function resetFormulaNotice(): void { formulaNoticeShown = false; }
 
+/**
+ * A joined paragraph ends in the second paragraph's break, so it carries that break's change
+ * (`endChange`), as LyX's mergeParagraph moves it. ProseMirror's join keeps the first paragraph's
+ * attributes: Backspace at a paragraph's start, Delete at its end, a selection across a break
+ * deleted, typed or pasted over, a ¶ accepted or rejected — each left the change of the break just
+ * removed on the next break (rejecting it there then joined the wrong paragraphs) and lost that
+ * break's own. One rule for every local transaction, suggesting or not (splits: splitParagraph):
+ * the CRDT's changes come joined already, and undo / redo restore what was recorded, this included.
+ */
+function keepJoinedBreakChanges(trs: readonly Transaction[], tr: Transaction): void {
+  /** a position in each joined paragraph (in the latest document so far) and the change its break carries */
+  let joined: { pos: number; endChange: string | null }[] = [];
+  for (const t of trs) {
+    const local = !t.getMeta('y-sync$') && t.getMeta('addToHistory') !== false && !isHistoryTransaction(t);
+    t.steps.forEach((step, i) => {
+      if (local && step instanceof ReplaceStep) {
+        const { from, to } = step as ReplaceStep & { from: number; to: number };
+        const $from = t.docs[i].resolve(from), $to = t.docs[i].resolve(to);
+        if ($from.parent.type === schema.nodes.paragraph && $to.parent.type === schema.nodes.paragraph && $from.start() !== $to.start()) {
+          // the second paragraph may itself be one joined before, in these transactions
+          let endChange: string | null = $to.parent.attrs.endChange;
+          for (const j of joined) if (j.pos >= $to.start() && j.pos <= $to.end()) endChange = j.endChange;
+          joined.push({ pos: to, endChange });
+        }
+      }
+      const map = step.getMap();
+      joined = joined.map(j => ({ pos: map.map(j.pos, 1), endChange: j.endChange }));
+    });
+  }
+  for (const j of joined) {
+    const $p = tr.doc.resolve(j.pos);
+    if ($p.parent.type === schema.nodes.paragraph && $p.parent.attrs.endChange !== j.endChange) tr.setNodeMarkup($p.before(), undefined, { ...$p.parent.attrs, endChange: j.endChange });
+  }
+}
+
 export function changeTrackingPlugin(): Plugin {
   return new Plugin({
     key: changesKey,
     appendTransaction(trs, _old, newState) {
-      if (!editorContext.trackChanges || editorContext.changeAuthorId === undefined) return null;
       const tr = newState.tr;
+      keepJoinedBreakChanges(trs, tr);
+      if (!editorContext.trackChanges || editorContext.changeAuthorId === undefined) return tr.docChanged ? tr.setMeta('lyx-changes', true) : null;
       for (let ti = 0; ti < trs.length; ti++) {
         const t = trs[ti];
         if (!t.docChanged || t.getMeta('lyx-changes') || t.getMeta('y-sync$') || t.getMeta('addToHistory') === false) continue;
