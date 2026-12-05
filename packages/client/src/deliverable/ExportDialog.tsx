@@ -195,7 +195,7 @@ function PptxDialog({ ctx, onClose }: { ctx: ExportContext; onClose: () => void 
           <label><input type="radio" name="dx-pptx" checked={!editable} onChange={() => setEditable(false)} data-export-pictures /> Every {ctx.kind === 'poster' ? 'page' : 'slide'} as one picture (looks exactly the same)</label>
         </div>
         {editable
-          ? <p class="dx-note"><b>Editable:</b> text boxes — their font (by name), size, colour, bold, italic, underline, alignment, bullets and numbering. <b>Pictures:</b> formulas, drawings and ink, charts, images, tables, rotated objects, and the background and shapes behind the text. A font PowerPoint does not have is shown in another, so lines may break differently.</p>
+          ? <p class="dx-note"><b>Editable:</b> text boxes — their font (by name), size, colour, bold, italic, underline, alignment, bullets and numbering. <b>Pictures:</b> formulas — with the text box each is in, its words too (PowerPoint text holds no LaTeX formula) —, drawings and ink, charts, images, tables, rotated objects, and the background and shapes behind the text. A font PowerPoint does not have is shown in another, so lines may break differently.</p>
           : <p class="dx-note">Each {ctx.kind === 'poster' ? 'page' : 'slide'} is a picture at twice its size: nothing on it can be edited in PowerPoint, but it looks as it does here.</p>}
         <p class="dx-size" data-export-size><b>{count} slide{count === 1 ? '' : 's'}</b>{ctx.kind === 'deck' ? ', speaker notes on the notes pages' : ''}{ctx.kind === 'deck' && ctx.exported.some(e => !e) ? ' (skipped slides are left out)' : ''}</p>
         {ex.error && <p class="dx-error" role="alert">{ex.error}</p>}
