@@ -26,7 +26,9 @@ parentPort.on('message', (req) => {
 });
 `);
 
-const pool = new DocWorkers(1, { url: pathToFileURL(script), limitMs: 400 });
+// (the bound is generous on purpose: at 0.4 s the first request — a worker thread starting — ran past it when the
+// whole suite loaded the machine, and the deploy stopped on a test that passes alone)
+const pool = new DocWorkers(1, { url: pathToFileURL(script), limitMs: 1500 });
 afterAll(() => pool.close());
 
 it('ends a worker stuck on a request: that request fails, the ones behind it are handed back, a new worker serves', async () => {
@@ -38,7 +40,7 @@ it('ends a worker stuck on a request: that request fails, the ones behind it are
   await expect(stuck).rejects.toBeInstanceOf(WorkerTimeout);
   await expect(behind).rejects.toBeInstanceOf(WorkerGone);
   expect(pool.generation(0)).toBe(gen + 1);
-  expect(error.mock.calls.some(c => /^\[docs\] document worker 0: .*sleep.*0\.4 s/.test(String(c[0])))).toBe(true);
+  expect(error.mock.calls.some(c => /^\[docs\] document worker 0: .*sleep.*1\.5 s/.test(String(c[0])))).toBe(true);
   const next = await pool.call(0, 'ping', null, [], {});
   expect(next).not.toBe(first);                   // another thread
   expect(pool.enabled).toBe(true);
@@ -46,7 +48,7 @@ it('ends a worker stuck on a request: that request fails, the ones behind it are
 
 it('measures each request from when the worker began it: slow requests one after another all finish', async () => {
   const gen = pool.generation(0);
-  const slow = [0, 1, 2].map(() => pool.call(0, 'sleep', null, [], { ms: 250 }));
+  const slow = [0, 1, 2].map(() => pool.call(0, 'sleep', null, [], { ms: 900 }));
   await expect(Promise.all(slow)).resolves.toHaveLength(3);
   expect(pool.generation(0)).toBe(gen);
 });
@@ -56,4 +58,4 @@ it('stuck requests are not deaths: the pool keeps its workers', async () => {
   for (let i = 0; i < 5; i++) await expect(pool.call(0, 'sleep', null, [], { ms: -1 })).rejects.toBeInstanceOf(WorkerTimeout);
   expect(pool.enabled).toBe(true);
   await expect(pool.call(0, 'ping', null, [], {})).resolves.toBeTypeOf('number');
-}, 15_000);
+}, 40_000);
