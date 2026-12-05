@@ -1450,7 +1450,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     buildWatch.current?.poll(true);
   };
   /** SyncTeX: the place in the PDF to show (forward search) */
-  const [syncTarget, setSyncTarget] = useState<PdfTarget | null>(null);
+  const [syncTarget, setSyncTarget] = useState<PdfTarget & { doc: string } | null>(null);
   /** an article's Sync: its page pane shows the cursor's paragraph (app/ArticlePage.tsx) */
   const [pageSync, setPageSync] = useState(0);
   /** the LaTeX the last build compiled (fetched once, kept with the build state) */
@@ -1472,7 +1472,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       if (!boxes.length) { notify(`SyncTeX has no position for line ${where.line + 1} of the built LaTeX`, 'error'); return; }
       const b = boxes[0];
       showPane('pdf');
-      setSyncTarget({ page: b.page, x: b.h, y: b.v - b.H, w: b.W, h: b.H, seq: Date.now() });
+      setSyncTarget({ page: b.page, x: b.h, y: b.v - b.H, w: b.W, h: b.H, seq: Date.now(), doc: docId });
     } catch (e) { notify('SyncTeX: ' + (e as Error).message, 'error'); }
   };
   /** Inverse search (a double-click in the PDF): synctex edit → the source line → the paragraph / formula with those words, cursor there. */
@@ -1482,15 +1482,16 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       const r = await api.synctexEdit(docId, page, x, y);
       if (!r.line) { notify('SyncTeX: nothing is known about this place in the PDF', 'error'); return; }
       // a place in another file of the build — a chapter \input by the master, the master seen from a chapter
-      if (r.doc && r.doc !== docId) { showLineOf(r.doc, r.line); return; }
-      await showBuiltLine(r.line, 'SyncTeX: line');
+      // (the other document's pane shows the same PDF: at the place double-clicked, not at its first page)
+      if (r.doc && r.doc !== docId) { setSyncTarget({ page, x: x - 12, y: y - 7, w: 24, h: 10, seq: Date.now(), doc: r.doc }); showLineOf(r.doc, r.line, r.word); return; }
+      await showBuiltLine(r.line, 'SyncTeX: line', r.word);
     } catch (e) { notify('SyncTeX: ' + (e as Error).message, 'error'); }
   };
   /** line `line` of another document of the project (its file's LaTeX): in its editor shown inside this one, else in its own tab (`?line=`, runGoto) */
-  const showLineOf = (id: string, line: number) => {
+  const showLineOf = (id: string, line: number, word?: string) => {
     const shown = childRefs.current.get(id)?.view;
-    if (shown) void showSourceLine(shown, id, line);
-    else location.hash = '#/' + hashOfId(id) + '?line=' + line;
+    if (shown) void showSourceLine(shown, id, line, word);
+    else location.hash = '#/' + hashOfId(id) + '?line=' + line + (word ? '&text=' + encodeURIComponent(word) : '');
   };
   /** the project document a file the build's log names is (TeX names its inputs from the master's directory), if it is one of the project's files */
   const logFileDoc = (file: string): string | null => {
@@ -1506,7 +1507,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     return meta?.files.some(f => f.path === rel) ? `${project}/${rel}` : null;
   };
   /** line `line` (1-based) of the LaTeX the last build compiled, in the editor: the caret there (inverse search, a build error's line) */
-  const showBuiltLine = async (line: number, what = 'Line') => {
+  const showBuiltLine = async (line: number, what = 'Line', word?: string) => {
     if (!view) return;
     const tex = await builtTex();
     if (!tex) return;
@@ -1514,9 +1515,23 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     const hit = locateSourceLine(tex, line - 1, blocks);
     if (!hit) { notify(`${what} ${line} of the LaTeX source was not found in the document`, 'error'); return; }
     const b = blocks[hit.index];
-    const pos = Math.min(b.kind === 'math' ? b.pos : blockPos(b, hit.offset), view.state.doc.content.size);
+    let pos = b.kind === 'math' ? b.pos : blockPos(b, hit.offset);
+    // the word double-clicked in the PDF (inverse search): its occurrence nearest the line's place in the paragraph, marked
+    let end = pos;
+    if (word && b.kind === 'text') {
+      const hay = b.text.toLowerCase(), needle = word.toLowerCase();
+      let best = -1;
+      for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) if (best < 0 || Math.abs(i - hit.offset) < Math.abs(best - hit.offset)) best = i;
+      if (best >= 0) { pos = blockPos(b, best); end = blockPos(b, best + needle.length); }
+    }
+    pos = Math.min(pos, view.state.doc.content.size); end = Math.min(Math.max(end, pos), view.state.doc.content.size);
     view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))).scrollIntoView());
     view.focus();
+    if (end > pos) {
+      const v = view, range = document.createRange();
+      try { const a = v.domAtPos(pos), e = v.domAtPos(end); range.setStart(a.node, a.offset); range.setEnd(e.node, e.offset); } catch { return; }
+      requestAnimationFrame(() => markPlace(() => (v.dom.isConnected ? [...range.getClientRects()] : [])));
+    }
   };
   // the Pages view: on in the document's editor, and the pages of each new PDF placed in it
   useEffect(() => { if (masterView) setPagesView(masterView, pagesOn && isLyxDoc); }, [masterView, pagesOn, isLyxDoc]);
@@ -2311,7 +2326,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         {isLyxDoc && <SourcePane key={docId!} fill style={paneStyle('tex')} target={sourceTarget} tick={docTick} selTick={selTick} mathField={mathField} onNotify={notify} onClose={() => showPane('tex', false)} />}
         {isLyxDoc && pdfMounted && (
           <div class="pdf-pane" data-pane="pdf" style={paneStyle('pdf')}>
-            {isArticle ? <ArticlePage key={docId} docId={docId!} savedAt={save.savedAt} view={view} selTick={selTick} syncSeq={pageSync} ruler={showRuler} onClose={() => showPane('pdf', false)} /> : <PdfPanel key={docId} docId={docId} state={pdf} savedAt={save.savedAt} onBuild={build} onCancel={cancelBuild} onShowTex={showTex} syncTarget={syncTarget} onForward={() => { void syncToPdf(); }} onInverse={(pg, x, y) => { void syncFromPdf(pg, x, y); }} onErrorLine={line => { void showBuiltLine(line); }} errorDoc={file => { const d = logFileDoc(file); return d && d !== docId ? d : null; }} onErrorDoc={showLineOf}
+            {isArticle ? <ArticlePage key={docId} docId={docId!} savedAt={save.savedAt} view={view} selTick={selTick} syncSeq={pageSync} ruler={showRuler} onClose={() => showPane('pdf', false)} /> : <PdfPanel key={docId} docId={docId} state={pdf} savedAt={save.savedAt} onBuild={build} onCancel={cancelBuild} onShowTex={showTex} syncTarget={syncTarget?.doc === docId ? syncTarget : null} onForward={() => { void syncToPdf(); }} onInverse={(pg, x, y) => { void syncFromPdf(pg, x, y); }} onErrorLine={line => { void showBuiltLine(line); }} errorDoc={file => { const d = logFileDoc(file); return d && d !== docId ? d : null; }} onErrorDoc={showLineOf}
                 onErrorRunaway={ran => { void builtTex().then(tex => { const l = tex ? runawayLine(tex, ran) : -1; if (l >= 0) void showBuiltLine(l + 1); else notify('Where that argument begins is not in this document', 'error'); }); }}
               onPublicLink={shareProject ? () => setShareFor(shareProject) : undefined} onClose={() => showPane('pdf', false)} />}
           </div>

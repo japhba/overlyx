@@ -852,7 +852,7 @@ export async function synctexView(docId: string, line: number, column = 0): Prom
  * is (a chapter \input by the master, the master seen from a chapter) — null for one that is no file of
  * the project (a Markdown document's generated .tex is its document's own: the caller's).
  */
-export async function synctexEdit(docId: string, page: number, x: number, y: number): Promise<{ file: string; doc: string | null; line: number; column: number } | null> {
+export async function synctexEdit(docId: string, page: number, x: number, y: number): Promise<{ file: string; doc: string | null; line: number; column: number; word?: string } | null> {
   const f = synctexFiles(docId);
   if (!f) return null;
   const out = await synctex(['edit', '-o', `${page}:${x.toFixed(2)}:${y.toFixed(2)}:${f.pdf}`], f.dir);
@@ -862,7 +862,25 @@ export async function synctexEdit(docId: string, page: number, x: number, y: num
   if (!Number.isFinite(line) || line < 1) return null;
   const rel = input ? path.relative(f.dir, path.resolve(f.dir, input)) : '';
   const file = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : path.basename(input);
-  return { file, doc: input ? sourceDocument(docId, f.dir, input) : null, line, column };
+  // the word under the point (pdfTeX gives no column): where on the line the caret goes
+  const word = await wordAt(f.dir, f.pdf, page, x, y).catch(() => null);
+  return { file, doc: input ? sourceDocument(docId, f.dir, input) : null, line, column, ...(word ? { word } : {}) };
+}
+
+/** The PDF's word at a point of a page (pt from its top-left; the nearest on that line within a few points), its punctuation and a line-end hyphen left off — from `pdftotext -bbox` of that page, in the sandbox. */
+async function wordAt(dir: string, pdf: string, page: number, x: number, y: number): Promise<string | null> {
+  const s = sandboxed('pdftotext', ['-bbox', '-f', String(page), '-l', String(page), pdf, '-'], { rw: [], ro: [dir], cwd: dir, env: {}, home: false });
+  const out = await new Promise<string>((resolve, reject) => {
+    execFile(s.cmd, s.args, { cwd: dir, env: s.env, timeout: 8000, maxBuffer: 16 * 1024 * 1024 }, (err, o) => (err ? reject(err) : resolve(String(o))));
+  });
+  let best: string | null = null, bestD = 6;
+  for (const w of parsePdfWords(out)[0]?.words ?? []) {
+    if (y < w.y0 - 1 || y > w.y1 + 1) continue;
+    const d = x < w.x0 ? w.x0 - x : x > w.x1 ? x - w.x1 : 0;
+    if (d < bestD) { bestD = d; best = w.text; }
+  }
+  const clean = best?.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') ?? '';
+  return clean.length >= 2 ? clean : null;
 }
 
 /**

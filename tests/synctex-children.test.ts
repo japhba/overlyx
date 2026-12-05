@@ -48,7 +48,7 @@ describe('SyncTeX in a document with chapters', () => {
     const inChapter = wordAt(r.pdfPath!, 'chapterword'), inMaster = wordAt(r.pdfPath!, 'masterword');
 
     // from the master's tab: the chapter's place is the chapter's line, with the document it is
-    expect(await synctexEdit('u/p/main.tex', inChapter.page, inChapter.x, inChapter.y)).toMatchObject({ file: 'sections/appendix.tex', doc: 'u/p/sections/appendix.tex', line: 5 });
+    expect(await synctexEdit('u/p/main.tex', inChapter.page, inChapter.x, inChapter.y)).toMatchObject({ file: 'sections/appendix.tex', doc: 'u/p/sections/appendix.tex', line: 5, word: 'chapterword' });
     expect(await synctexEdit('u/p/main.tex', inMaster.page, inMaster.x, inMaster.y)).toMatchObject({ file: 'main.tex', doc: 'u/p/main.tex', line: 3 });
 
     // the chapter's own tab: the master's build is its PDF too, with its own copy as its LaTeX

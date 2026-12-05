@@ -567,7 +567,7 @@ export const api = {
   synctexView: (id: string, line: number) => req<{ boxes: SyncBox[] }>('GET', `/api/docs/${encId(id)}/synctex/view?line=${line}`),
   /** the Pages view: where the last build's pages begin in the built .tex, with their geometry (core pagebreaks.ts); null before a build */
   synctexPages: (id: string) => req<{ breaks: PageBreaks | null }>('GET', `/api/docs/${encId(id)}/synctex/pages`),
-  synctexEdit: (id: string, page: number, x: number, y: number) => req<{ file?: string; /** the project document the place is in (a chapter \input by the master …); none: the document asked about */ doc?: string | null; line: number | null; column?: number }>('GET', `/api/docs/${encId(id)}/synctex/edit?page=${page}&x=${x.toFixed(2)}&y=${y.toFixed(2)}`),
+  synctexEdit: (id: string, page: number, x: number, y: number) => req<{ file?: string; /** the project document the place is in (a chapter \input by the master …); none: the document asked about */ doc?: string | null; line: number | null; column?: number; /** the PDF's word under the point */ word?: string }>('GET', `/api/docs/${encId(id)}/synctex/edit?page=${page}&x=${x.toFixed(2)}&y=${y.toFixed(2)}`),
   /** a layout document's text boxes as TeX set them in the last build (the editor's check against the PDF) */
   layoutCheck: (id: string) => req<LayoutCheck>('GET', `/api/docs/${encId(id)}/layoutcheck`),
   // the Google Docs sync (server gdocs/)
