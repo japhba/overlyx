@@ -1502,7 +1502,8 @@ export function draw(): void {
       parts.push(`<div class="wrap-label" style="left:${x}px;top:${y}px">Wraps to ${lines} lines</div>`);
     }
   }
-  if (hoverEl && !selected.includes(hoverEl) && hoverEl.isConnected && !editing) parts.push(frameAt('hover', boxOf(hoverEl), `outline-width:${1 / scale}px`));
+  // (the box a click will select: a list's with its bullets, as the selection frame — the outline under the pointer was the bare box, the frame jumped left on the click)
+  if (hoverEl && !selected.includes(hoverEl) && hoverEl.isConnected && !editing) parts.push(frameAt('hover', selectionBoxOf(hoverEl), `outline-width:${1 / scale}px`));
   drawnCarets = [];
   for (const p of peers) {
     const color = safeColor(p.color);
