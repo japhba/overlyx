@@ -3987,6 +3987,8 @@ html[data-presenting] .ol-refocus { display: none; }
 .dl-objects-btn svg { width: 15px; height: 15px; display: block; }
 .dl-full-btn { display: inline-flex; align-items: center; justify-content: center; }
 .dl-full-btn svg { width: 15px; height: 15px; display: block; }
+/* (an SVG without a size of its own: WebKit drew the lock as nothing, an empty square when on) */
+.dl-bars-lock svg { width: 15px; height: 15px; display: block; }
 
 /* Document ▸ Settings of a markdown document (app/MarkdownSettings.tsx) */
 .md-settings { display: flex; flex-direction: column; gap: 8px; min-width: min(460px, 100%); }
