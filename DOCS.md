@@ -1928,8 +1928,60 @@ blend.
     slide a page — pdf.js draws each page in the browser at twice the slide's size and uploads it as
     `pages/page-01.png` …; the deck (a blank deck of the first page's shape, 1280 px on its longer
     side) gets a folder named after the file (`talk/`, `talk-2/` …) and one full-slide `img` a slide,
-    so anything can be put over it. At most 300 pages; not in encrypted projects (greyed). Importing
-    a .pptx is not built.
+    so anything can be put over it. At most 300 pages; not in encrypted projects (greyed). Both
+    imports are also offered in the New slides dialog ("Slides you already have: …").
+    **Import PowerPoint…** (5 Dec 2026; File menu beside Import PDF, and the New slides dialog; core
+    `pptx/`, client `deliverable/importpptx.ts`): a .pptx becomes a new deck whose slides are made of
+    the deck's own objects at their places — editable text boxes, pictures, shapes, tables, speaker
+    notes — not pictures of slides. *Where it runs:* in the browser; the file is never sent to the
+    server, which receives the deck's index.html and its pictures through the PDF import's calls
+    (so: not in encrypted projects). The core part is pure (no DOM): `zip.ts` reads the zip with the
+    platform's `DecompressionStream` (no library), `xml.ts` is a small XML reader, `pkg.ts` the
+    package's parts and relationships, `import.ts` the mapping. *Untrusted input:* zip entry names
+    are only looked up, never written (a name with `..`, a backslash or a drive letter is unreadable);
+    every read is capped by its declared size and a per-kind limit (XML 16 MB, a picture 64 MB, all
+    together 512 MB; at most 1,000 slides, 2,000 pictures, 100 M pixels a picture), inflation stops at
+    the declared size (zip bombs); zip64 and encrypted files are refused with a sentence; any
+    `<!DOCTYPE` is refused, so no entity can expand; external relationships are never fetched —
+    links stay links (http, https, mailto only), a linked picture becomes a labelled box; pictures are
+    typed by their bytes and decoded once by the browser; uploaded names are made by the import
+    (`media/1.png` …). *What maps to what:* the slide size at 96 px an inch (EMU / 9525, the PPTX
+    export's scale: PowerPoint's 16:9 is the deck's 1280 × 720); slides in order, hidden ones
+    `data-ol-skip`; placeholders take their place and text look from the layout and the master
+    (matched by idx, titles by type; text styles in PowerPoint's order: the presentation's default,
+    the master's title / body / other style, the master's and the layout's placeholder list styles,
+    the shape's, the paragraph's, the run's) and keep `data-ol-ph` (an empty one shows the editor's
+    prompt); titles are `h2`; vertical anchoring is a flex column; insets are padding (inside an
+    ellipse's or rounded rectangle's text rectangle); autofit's font scale and line spacing reduction
+    are applied (single spacing = 1.2 × the size, as the export writes it); bullets and numbers are
+    nested `ul` / `ol` with the levels' margins, their marker character, colour and size as classes
+    `olp-m<n>` in the deck's style (Wingdings / Symbol bullets as Unicode); runs as `strong`, `em`, `u`,
+    `s`, `sup`, `sub`, `a`, `span`, the box carrying the font, size and colour most of its text has;
+    slide number fields `data-ol-field="slide-number"`; theme colours through the colour map with
+    lumMod / lumOff / tint / shade / alpha; fonts by `fonts.ts` — Office's faces as open ones with the
+    same metrics (Calibri → Carlito, embedded; Arial / Helvetica → Arimo, Times New Roman → Tinos,
+    Courier New → Cousine, Cambria → Caladea, Georgia → Gelasio, linked from Google Fonts), a Google
+    font by its name (the server's catalogue), anything else the nearest generic family; pictures
+    `img` with alt text, a crop as the editor's `div.ol-crop` frame, rotation `rotate`, flips `scale`;
+    rectangles, rounded rectangles and ellipses as the editor's shape divs (fills solid or linear
+    gradient, picture fills, outlines, theme style references); lines and connectors as the editor's
+    line SVG with arrowheads; groups `div.ol-group` with the child coordinate space mapped; tables
+    `table.ol-table` with column widths, row heights, merged cells, cell fills, borders and the table
+    style (its parts in PowerPoint's precedence; PowerPoint's default "Medium Style 2 – Accent 1" is
+    known by its id, as files name it without writing it out); speaker notes `aside.notes`;
+    backgrounds (slide → layout → master; colour, gradient, picture) as the slide's `background`;
+    the master's and the layout's own objects on every slide that shows them, each a
+    `data-ol-master` copy (`m1-<id>`, `l2-<id>`); transitions fade / push / wipe. *Approximated or
+    left out, said once in a dialog with the slide numbers* (`summaryText`): charts, SmartArt and
+    embedded objects (their preview picture or a labelled box), video (its poster frame), sound, ink,
+    animations, other transitions, vertical text, links to slides, other shapes (as rectangles),
+    radial gradients, unknown table styles, pictures a browser cannot draw (EMF, WMF, TIFF: a
+    labelled box, the file kept as `media/<n>.emf`), equations (the picture PowerPoint keeps
+    beside them), and the fonts replaced. *Checked against:* tests/pptx-import.test.ts (a file
+    written part by part with a master, two layouts, inheritance, autofit, levels, a crop, a group, a
+    table, notes, a hidden slide; OverLyX's own export read back; the untrusted-input rules), and on
+    the screen against LibreOffice's rendering of a python-pptx deck and of LibreOffice's own .pptx
+    of it. No file from PowerPoint, Keynote or Google Slides itself was available.
   * **Presenter view and presenting from two screens** (7 Nov 2026, the user: "a presenter's view
     with timer, speaker notes, slide browser … suitable for multiscreen use … switching to this view
     by hovering the bottom menu, in particular when on iPad … when remote controlling a session").
@@ -2300,7 +2352,7 @@ blend.
     section): tables, Check, Page setup, position and size with grid and rulers, slide management
     (several slides, copying between decks, the sorter, find and replace), History for every file,
     connectors, QR codes, backgrounds and gradients, pictures / handouts / notes pages, PowerPoint
-    export, PDF import. **Still open**: transitions and timed builds; PPTX import; the starter
+    export, PDF import (PowerPoint import followed on 5 Dec). **Still open**: transitions and timed builds; the starter
     designs' bars and numbers are no master objects (*Edit theme* says nothing is on every slide). Seen, not fixed: keys typed within a few ms of drawing a shape
     arrive out of order ("Box label" → "labelBox") and the canvas then shows the shape empty until it
     is loaded again; a "recovered text draft" banner once, after the title became a `<div>`.

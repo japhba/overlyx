@@ -10,7 +10,7 @@ import { PAGE_PRESETS } from '@overlyx/core';
 import { api } from '../api';
 import { noteArticle } from '../articlekinds';
 import { isE2eProject } from '../e2e/known';
-import { Dialog } from './Dialogs';
+import { Dialog, uiAlert } from './Dialogs';
 import { ScientificTemplates, chosenDesign } from './ScientificTemplates';
 import { initialDeckSize, initialPosterSize, rememberDeckSize, rememberPosterSize, sizeOf } from './decksize';
 
@@ -65,6 +65,7 @@ export function NewLayoutDialog({ project, dir, onClose, onCreated, notify }: { 
           );
         })}
       </div>
+      {kind === 'deck' && !isE2eProject(project) && <p class="dialog-hint" data-import-slides>Slides you already have: <a href="#" onClick={e => { e.preventDefault(); onClose(); void import('../deliverable/importpptx').then(m => m.choosePptxImport(project, notify, (id, summary) => { onCreated(id); void uiAlert('Imported from PowerPoint', summary); }, dir)); }} data-import-pptx>Import PowerPoint…</a> · <a href="#" onClick={e => { e.preventDefault(); onClose(); void import('../deliverable/importpdf').then(m => m.choosePdfImport(project, notify, onCreated)); }} data-import-pdf>Import PDF…</a></p>}
       {kind !== 'page' && kind !== 'article' && <ScientificTemplates kind={kind} value={template} onChange={setTemplate} size={kind === 'poster' ? posterSize : size} onSize={kind === 'poster' ? setPosterSize : setSize} />}
       {kind === 'article' && <p class="dialog-hint">Prose, formulas, citations and figures, written with comments and suggestions like any document — and published as a web page, with interactive figures your agent can build.</p>}
       <label class="dialog-row">Title <input value={title} placeholder="Untitled" onInput={e => setTitle((e.target as HTMLInputElement).value)} onKeyDown={e => { if (e.key === 'Enter') create(); }} data-deliverable-title /></label>

@@ -1691,12 +1691,18 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     const p = docId ? projectOfDoc(textId ?? docId) : null;
     if (p) void import('../deliverable/importpdf').then(m => m.choosePdfImport(p, notify, id => { setRefreshKey(k => k + 1); location.hash = '#/' + id; }));
   } };
+  // (a .pptx as a deck of the deck's own objects, read in the browser: deliverable/importpptx.ts; uploaded, so not into an encrypted project either)
+  const importPptxItem = { ...importPdfItem, label: 'Import PowerPoint…', action: () => {
+    const p = docId ? projectOfDoc(textId ?? docId) : null;
+    if (p) void import('../deliverable/importpptx').then(m => m.choosePptxImport(p, notify, (id, summary) => { setRefreshKey(k => k + 1); location.hash = '#/' + id; void uiAlert('Imported from PowerPoint', summary); }));
+  } };
   const projectRootMenus: MenuDef[] = docId ? [
     { title: 'File', items: [
       { label: 'New…', shortcut: 'Ctrl+N', action: () => editorContext.ui?.newFile() },
       newSlidesItem,
       importLyxItem,
       importPdfItem,
+      importPptxItem,
       { label: 'Go to file…', shortcut: GOTO_FILE_KEY, action: () => setQuickOpen(true) },
       { label: 'Search in the project…', shortcut: SEARCH_PROJECT_KEY, action: searchProject },
       { label: 'Download LyX project (.zip)', action: () => window.open(`/api/projects/${encodeURIComponent(projectOfDoc(docId))}/zip?format=lyx`) },
@@ -1712,6 +1718,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       newSlidesItem,
       importLyxItem,
       importPdfItem,
+      importPptxItem,
       { label: 'Open… (files panel)', shortcut: 'Ctrl+O', action: () => setShowFiles(true) },
       { label: 'Go to file…', shortcut: GOTO_FILE_KEY, action: () => setQuickOpen(true) },
       { label: 'Search in the project…', shortcut: SEARCH_PROJECT_KEY, action: searchProject },
@@ -1789,6 +1796,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       newSlidesItem,
       importLyxItem,
       importPdfItem,
+      importPptxItem,
       { label: 'New whiteboard…', action: () => {
         const p = textId ? projectOfDoc(textId) : null;
         if (!p) return;
