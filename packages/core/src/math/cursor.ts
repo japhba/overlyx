@@ -66,8 +66,16 @@ export interface MathCursorHost {
   xToPos?: (cell: Cell, xTarget: number | null) => number;
   /** the formula was left forwards (true) or backwards (false) */
   leave?: (forward: boolean) => void;
-  /** the formula should be "unlocked" from the macro table (name → nargs) */
+  /**
+   * The formula is being typed as LaTeX (it was opened by typing `$`): what follows a typed `^` / `_`
+   * or a command typed without `{` is one token, as in TeX — `x^2+1`, `\frac12`, `\mathbb R^n` —
+   * instead of LyX's "stay in the box until → or Space" (see MathCursor.tokenDone).
+   */
+  typingTex?: () => boolean;
 }
+
+/** a level the cursor left on its own when a typed script or argument was complete (Backspace right after goes back in) */
+interface TokenLevel { owner: Atom; idx: number; mark: 'token' | 'brace' }
 
 /** environments `\begin{…}` typed as TeX makes a grid of */
 const TEX_GRID_ENVS = new Set(['matrix', 'pmatrix', 'bmatrix', 'Bmatrix', 'vmatrix', 'Vmatrix', 'smallmatrix', 'cases', 'aligned', 'gathered', 'split', 'array']);
@@ -100,6 +108,16 @@ export class MathCursor {
   private texGrids = new WeakSet<Atom>();
   /** the next argument cell a typed `}` moved to: a `{` typed at its start just opens it */
   private expectBrace: Cell | null = null;
+  /**
+   * Scripts and arguments typed as TeX (host.typingTex) without a `{`: they take one token — a
+   * character, a command with the arguments it takes, a `{…}` group — and the cursor goes on by
+   * itself once it is complete (tokenDone).
+   */
+  private oneToken = new WeakSet<Cell>();
+  /** `\sqrt[` typed as TeX: the index, closed by `]` */
+  private bracketed = new WeakSet<Cell>();
+  /** the levels the cursor last left by itself (tokenDone, a `}`), outermost first, and where it landed: Backspace there goes back in */
+  private tokenExit: { at: Slice[]; levels: TokenLevel[] } | null = null;
 
   constructor(public hull: Hull, public macros: MacroTable = {}, public host: MathCursorHost = {}) {
     this.slices = [{ owner: hull, idx: 0, pos: 0 }];
@@ -745,6 +763,14 @@ export class MathCursor {
 
   /* ---- InsetMathNest::interpretChar */
   interpretChar(c: string): boolean {
+    // a script or argument typed as TeX that holds its token already (a symbol from the palette, a
+    // command closed with → or Tab) is left before anything else goes in
+    this.tokenDone();
+    const done = this.interpret(c);
+    this.tokenDone();
+    return done;
+  }
+  private interpret(c: string): boolean {
     let saveSelection = '';
     if (c === '^' || c === '_') saveSelection = this.grabAndEraseSelection();
     this.xTarget = null;
@@ -790,11 +816,13 @@ export class MathCursor {
         if (atom && isActive(atom)) {
           this.posBackward(); this.push(atom); this.idxFirst();
           // `\mathcal{F}` typed as TeX: the brace opens the argument, it is not a brace group of its own
-          if (c === '{' && !this.cell.length) { this.braced.add(this.cell); return true; }
-          if (this.cell.length && !this.idxNext()) this.popForward();
+          // (the arguments in the order TeX reads them: `\overset{top}{base}`)
+          if (c === '{' && !this.cell.length) { this.idx = typedArgs(atom)[0]; this.braced.add(this.cell); return true; }
+          if (this.cell.length) { if (!this.idxNext()) this.popForward(); }
+          else if (this.tex) { this.idx = typedArgs(atom)[0]; this.awaitToken(); }
         }
       }
-      if (c === '{') this.niceInsertAtom({ t: 'brace', body: [] });
+      if (c === '{') { this.tokenDone(); this.niceInsertAtom({ t: 'brace', body: [] }); }
       else if (c !== ' ') this.interpretChar(c);
       return true;
     }
@@ -808,6 +836,8 @@ export class MathCursor {
     const mode = this.mode;
     if (c === '\n') { if (mode !== 'math') this.insertChar(c); return true; }
     if (c === ' ') {
+      // TeX skips the spaces before a script's or an argument's token (`\frac 1 2`, `x^ 2`)
+      if (this.pendingToken()) return true;
       if (mode !== 'math') {
         const pos = this.pos, last = this.lastpos;
         const prev = this.prevAtom(), next = this.nextAtom();
@@ -819,14 +849,14 @@ export class MathCursor {
       if (this.pos !== 0 && prev && prev.t === 'space' && prev.len === undefined) { prev.n = nextSpace(prev.n); return true; }
       // typed as TeX — inside braces the author typed (`\frac{a + b}{c}`), or after an operator a
       // formula cannot end with (`x = \sqrt{y}`): a TeX space, nothing to insert, no leaving
-      if (this.braced.has(this.cell) || (this.depth >= 2 && this.texGrids.has(this.owner as Atom))) return true;
+      if (this.braced.has(this.cell) || this.bracketed.has(this.cell) || (this.depth >= 2 && this.texGrids.has(this.owner as Atom))) return true;
       if (prev && isOperatorAtom(prev) && (this.depth === 1 || (this.owner as Atom).t !== 'script')) return true;
       if (this.popForward()) return true;
       return this.pos !== this.lastpos;   // at the very end: leave the formula (caller handles false)
     }
     if (mode !== 'text') {
-      if (c === '_') { this.script(false, saveSelection); return true; }
-      if (c === '^') { this.script(true, saveSelection); return true; }
+      if (c === '_') { this.script(false, saveSelection, true); return true; }
+      if (c === '^') { this.script(true, saveSelection, true); return true; }
       if (c === '~') { this.niceInsertAtom({ t: 'sym', n: 'sim' }); return true; }
     } else {
       if (c === '^') { this.niceInsertAtom({ t: 'cmd', n: 'textasciicircum' }); return true; }
@@ -846,13 +876,21 @@ export class MathCursor {
     }
     if (c === '}' && this.braced.has(this.cell) && this.pos === this.lastpos) {
       // the closing brace of an argument or script opened with `{`: on to the next argument
-      // (`\frac{a}{b}`) or out — a script's (`x^{2}`) always out
+      // (`\frac{a}{b}`, `\overset{top}{base}`) or out — a script's (`x^{2}`) always out
+      const o = this.owner as Atom, idx = this.idx, before = this.clone();
       this.braced.delete(this.cell);
-      if (this.depth >= 2 && (this.owner as Atom).t === 'script') this.popForward();
-      else if (this.idxNext()) this.expectBrace = this.cell; else this.popForward();
+      const next = o.t === 'script' ? -1 : nextTypedArg(o, idx);
+      if (next >= 0) { this.idx = next; this.pos = 0; this.expectBrace = this.cell; this.awaitToken(); }
+      else { this.popForward(); this.noteExit(before, { owner: o, idx, mark: 'brace' }); }
       return true;
     }
-    if (c === '{' && this.expectBrace === this.cell && this.pos === 0 && !this.cell.length) { this.expectBrace = null; this.braced.add(this.cell); return true; }
+    if (c === '{' && this.expectBrace === this.cell && this.pos === 0 && !this.cell.length) { this.expectBrace = null; this.oneToken.delete(this.cell); this.braced.add(this.cell); return true; }
+    if (this.depth >= 2 && this.tex) {
+      // `\sqrt[3]{x}` typed as TeX: `[` before the root's token opens its index, `]` goes back to the root
+      const o = this.owner as Atom;
+      if (c === '[' && o.t === 'sqrt' && !o.index && this.pendingToken()) { this.oneToken.delete(this.cell); o.index = []; this.idx = 1; this.pos = 0; this.bracketed.add(o.index); return true; }
+      if (c === ']' && this.bracketed.has(this.cell) && this.pos === this.lastpos) { this.bracketed.delete(this.cell); this.idx = 0; this.pos = 0; this.awaitToken(); return true; }
+    }
     if (c === '&' && this.gridCellNext()) return true;
     if (c === '{' || c === '}' || c === '&' || c === '$' || c === '#' || c === '%' || c === '_') { this.niceInsertAtom(createInsetMath(c, this.macros)); return true; }
     this.insertChar(c);
@@ -920,7 +958,7 @@ export class MathCursor {
   }
 
   /** InsetMathNest::script: ^ and _ */
-  script(up: boolean, saveSelection = ''): boolean {
+  script(up: boolean, saveSelection = '', typed = false): boolean {
     if (this.inMacroMode() && this.macroName() === '\\') {
       if (up) this.niceInsertAtom({ t: 'sym', n: 'mathcircumflex' }); else this.interpretChar('_');
       return true;
@@ -933,9 +971,13 @@ export class MathCursor {
     } else if (this.pos !== 0 && this.prevAtom()!.t === 'script') {
       this.top.pos--;
       const s = this.nextAtom() as Extract<Atom, { t: 'script' }>;
+      const had = !!(up ? s.up : s.down)?.length;
       this.push(s);
       ensureScript(s, up);
       this.idx = scriptIdx(s, up); this.pos = this.lastpos;
+      // typed as TeX, `^` on a superscript (`x^2^3`, "Double superscript" for TeX): a superscript of its
+      // last token, x^{2^{3}}, as Word's linear input reads it — and on out of both once that is typed
+      if (typed && this.tex && had && !saveSelection) { this.oneToken.add(this.cell); return this.script(up, '', true); }
     } else {
       let s: Extract<Atom, { t: 'script' }>;
       if (this.pos === 0) { s = { t: 'script', nuc: [] }; this.insertAtom(s); }
@@ -948,14 +990,83 @@ export class MathCursor {
     this.resetAnchor(); this.clearSelection();
     // `x^{` typed as TeX: the brace opens the script, it is not a brace of its own
     if (!this.cell.length) this.expectBrace = this.cell;
+    if (typed) this.awaitToken();
+    return true;
+  }
+
+  /* ---- TeX's one token after `^`, `_` and a command typed without `{` (host.typingTex) */
+
+  /** Tab / Enter on a command name being typed: the command, the cursor in its first argument (LyX) — one token's worth when typed as TeX */
+  finishMacro(): void { this.macroModeClose(); this.editInsertedInset(); this.awaitToken(); this.tokenDone(); }
+
+  private get tex(): boolean { return !!this.host.typingTex?.(); }
+  /** the cursor is at the start of an empty script or argument that waits for its one token */
+  pendingToken(): boolean { return this.oneToken.has(this.cell) && !this.cell.length; }
+  /** the (empty) cell the cursor is in takes one token, or a `{` that opens it as a group — typed as TeX only */
+  awaitToken(): void {
+    if (!this.tex || this.cell.length || this.depth < 2) return;
+    this.expectBrace = this.cell;
+    this.oneToken.add(this.cell);
+  }
+  /**
+   * A script or argument typed as TeX without `{` holds one token: once it is there — the cursor at
+   * the end of the cell, no command name still being typed — the cursor goes on to the command's
+   * next argument (`\frac12`) or out, and on out of every enclosing one-token cell this completes
+   * (`x^\frac12` + 1: the fraction, then the superscript). LyX's rule elsewhere: the cursor stays
+   * in the box until → or Space.
+   */
+  tokenDone(): void {
+    while (this.depth >= 2 && this.oneToken.has(this.cell) && this.lastpos > 0 && this.pos === this.lastpos && !this.inMacroMode() && !this.selection) {
+      const o = this.owner as Atom, idx = this.idx, before = this.clone();
+      this.oneToken.delete(this.cell);
+      const next = o.t === 'script' ? -1 : nextTypedArg(o, idx);
+      if (next >= 0) { this.idx = next; this.pos = 0; this.awaitToken(); return; }
+      this.popForward();
+      this.noteExit(before, { owner: o, idx, mark: 'token' });
+    }
+  }
+  /** the cursor left `level` by itself (typed as TeX); an exit right where the last one landed carries that one on */
+  private noteExit(before: Slice[], level: TokenLevel): void {
+    if (!this.tex) return;
+    const inner = this.tokenExit && sameSlices(this.tokenExit.at, before) ? this.tokenExit.levels : [];
+    this.tokenExit = { at: this.clone(), levels: [level, ...inner] };
+  }
+  /**
+   * Backspace right after the cursor left a script or argument by itself (`x^2|`): back to the end of
+   * what was typed in there, which the Backspace then deletes — `x^|`, waiting for a token again — as
+   * Backspace takes back the last character of LaTeX source. Only where it landed, with what it
+   * left still there.
+   */
+  private reenterToken(): boolean {
+    const exit = this.tokenExit;
+    if (!exit || !sameSlices(exit.at, this.slices)) return false;
+    this.tokenExit = null;
+    const saved = this.clone();
+    for (const l of exit.levels) {
+      if (this.prevAtom() !== l.owner || l.idx >= nargs(l.owner)) { this.setSlices(saved); return false; }
+      this.posBackward(); this.push(l.owner, l.idx); this.pos = this.lastpos;
+    }
+    // each level is again what it was: a group a `}` closes, or one token the cursor leaves by itself
+    for (const l of exit.levels) (l.mark === 'brace' ? this.braced : this.oneToken).add(atomCells(l.owner)[l.idx]);
     return true;
   }
 
   /* ---- deletion (Cursor::backspace / erase / pullArg) */
   backspace(force = false): boolean {
     if (this.selection) { this.eraseSelection(); return true; }
+    this.reenterToken();
     if (this.pos === 0) {
       const o = this.owner;
+      if (this.lastpos === 0 && !isHull(o) && o.t === 'script' && this.idx > 0) {
+        // an empty superscript or subscript (`x^|`): it goes, its nucleus stays — LyX's pullArg took
+        // the nucleus with it (the script's own cell is empty)
+        if (this.cell === o.up) delete o.up; else delete o.down;
+        this.pop();
+        if (!o.up && !o.down) { this.cell.splice(this.pos, 1, ...o.nuc); this.pos += o.nuc.length; }
+        else this.pos++;
+        this.clearSelection();
+        return true;
+      }
       if (this.lastpos === 0 && nargs(o) === 1 && !isHull(o)) {
         // empty one-cell inset: delete it
         this.popBackward(); this.plainErase(); this.clearSelection(); return true;
@@ -1354,6 +1465,21 @@ export function numberedType(h: Hull): boolean {
   if (h.type === 'simple' || h.type === 'none' || h.type === 'unknown') return false;
   return h.numberedRows.some(n => n === true);
 }
+
+/** the cells of a command in the order TeX reads its arguments (`\overset{top}{base}`, `\sqrt[index]{body}`; the idx order is LyX's, the base first) */
+function typedArgs(a: Atom): number[] {
+  switch (a.t) {
+    case 'overset': case 'underset': case 'stackrel': return a.bottom ? [2, 1, 0] : [1, 0];
+    case 'sqrt': return a.index ? [1, 0] : [0];
+    default: { const first = firstArg(a); return Array.from({ length: Math.max(0, nargs(a) - first) }, (_, i) => first + i); }
+  }
+}
+/** the argument typed after cell `idx` of `a`, -1 after its last */
+function nextTypedArg(a: Atom, idx: number): number {
+  const order = typedArgs(a), i = order.indexOf(idx);
+  return i >= 0 && i + 1 < order.length ? order[i + 1] : -1;
+}
+const sameSlices = (a: Slice[], b: Slice[]) => a.length === b.length && a.every((s, i) => s.owner === b[i].owner && s.idx === b[i].idx && s.pos === b[i].pos);
 
 function ensureScript(s: Extract<Atom, { t: 'script' }>, up: boolean) {
   if (up && !s.up) s.up = [];

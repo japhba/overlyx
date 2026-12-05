@@ -28,7 +28,7 @@ import { FORMULA_EDIT } from '../plugins/undogroups';
 import { formulaNodeGrid, convertFormulaToTable } from '../formulatable';
 
 /** Position of a formula that was just inserted by the user and should grab the keyboard once mounted. */
-export const pendingFocus: { pos: number | null; /** run in the new formula once it has the keyboard (Alt+M F's fraction, a math toolbar button pressed in the text) */ then?: (f: LyxMathField) => void; /** the formula was opened by typing $ / $$ (see LyxMathField.dollar) */ dollar: '' | '$' | '$$'; /** opened from the toolbar or a menu: Space is a TeX space (commands.ts insertMathFromUi) */ texSpaces?: boolean } = { pos: null, dollar: '' };
+export const pendingFocus: { pos: number | null; /** run in the new formula once it has the keyboard (Alt+M F's fraction, a math toolbar button pressed in the text) */ then?: (f: LyxMathField) => void; /** the formula was opened by typing $ / $$ (see LyxMathField.dollar) */ dollar: '' | '$' | '$$'; /** opened from the toolbar or a menu: Space is a TeX space (commands.ts insertMathFromUi) */ texSpaces?: boolean; /** opened by typing LaTeX in the text (`\begin{equation}`): typed as LaTeX (LyxMathField.typedAsLatex) */ typed?: boolean } = { pos: null, dollar: '' };
 
 /* ------------------------------------------------ deferred static rendering */
 
@@ -321,6 +321,7 @@ function focusIfPending(f: LyxMathField, getPos: () => number | undefined) {
   pendingFocus.pos = null;
   if (pendingFocus.dollar) { f.dollar = pendingFocus.dollar; pendingFocus.dollar = ''; }
   if (pendingFocus.texSpaces) { f.typeAsTex(); pendingFocus.texSpaces = false; }
+  if (pendingFocus.typed) { f.typedAsLatex = true; pendingFocus.typed = false; }
   const then = pendingFocus.then;
   pendingFocus.then = undefined;
   // a formula made from selected text continues at its end; an empty one starts in its first cell (LyX: align, cases, ... begin left of the first &)

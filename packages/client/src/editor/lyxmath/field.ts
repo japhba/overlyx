@@ -135,8 +135,8 @@ export class LyxMathField {
   private cells: CellRef[] = [];
   private parents = new Map<Owner, Parent>();
   /** the formula's states to go back to: its content, the cursor, and whether it was being typed as TeX (undoing the `\` takes that back too) */
-  private undoStack: { hull: string; path: number[][]; tex: boolean }[] = [];
-  private redoStack: { hull: string; path: number[][]; tex: boolean }[] = [];
+  private undoStack: { hull: string; path: number[][]; tex: boolean; token: boolean }[] = [];
+  private redoStack: { hull: string; path: number[][]; tex: boolean; token: boolean }[] = [];
   private lastEdit = { kind: '', time: 0 };
   private focused = false;
   private raf = 0;
@@ -151,6 +151,12 @@ export class LyxMathField {
   dollar: '' | '$' | '$$' = '';
   /** a backslash command or a brace was typed into this formula: it is being typed as TeX (Space at its top level does not leave it) */
   private texTyped = false;
+  /**
+   * The formula was opened by typing LaTeX in the text — `\begin{equation}` (editor/plugins/typedtex.ts);
+   * one opened with `$` is (`dollar`) too: `^`, `_` and a command's argument without `{` take one
+   * token, as in TeX (MathCursorHost.typingTex). Ctrl+M, the toolbar and a click keep LyX's rule.
+   */
+  typedAsLatex = false;
   private dragging = false;
   private deadHat = false;
   private lastLatex: string;
@@ -184,7 +190,7 @@ export class LyxMathField {
     this.readOnly = !!opts.readOnly;
     this.hull = parseFormula(opts.latex, this.macros);
     this.lastLatex = opts.latex;
-    this.cursor = new MathCursor(this.hull, this.macros, { xToPos: (cell, x) => this.xToPos(cell, x) });
+    this.cursor = this.newCursor();
     this.cursor.idx = this.cursor.lastidx; this.cursor.pos = this.cursor.lastpos;
     this.dom = document.createElement('span');
     this.dom.className = 'lm-field' + (opts.display ? ' display' : '');
@@ -210,6 +216,10 @@ export class LyxMathField {
     this.render();
   }
 
+  private newCursor(): MathCursor {
+    return new MathCursor(this.hull, this.macros, { xToPos: (cell, x) => this.xToPos(cell, x), typingTex: () => !!this.dollar || this.typedAsLatex });
+  }
+
   /* ------------------------------------------------------------ public API */
   get latex(): string { return writeFormula(this.hull); }
   /** replace the content (external change); the cursor stays where possible */
@@ -218,7 +228,7 @@ export class LyxMathField {
     const path = this.pathOf(this.cursor.slices);
     this.hull = parseFormula(latex, this.macros);
     this.lastLatex = latex;
-    this.cursor = new MathCursor(this.hull, this.macros, { xToPos: (cell, x) => this.xToPos(cell, x) });
+    this.cursor = this.newCursor();
     if (!this.restorePath(path)) { this.cursor.idx = this.cursor.lastidx; this.cursor.pos = this.cursor.lastpos; }
     this.render();
   }
@@ -233,7 +243,7 @@ export class LyxMathField {
     const path = this.pathOf(this.cursor.slices);
     this.hull = parseFormula(latex, this.macros);
     this.lastLatex = latex;
-    this.cursor = new MathCursor(this.hull, this.macros, { xToPos: (cell, x) => this.xToPos(cell, x) });
+    this.cursor = this.newCursor();
     if (!this.restorePath(path)) { this.cursor.idx = this.cursor.lastidx; this.cursor.pos = this.cursor.lastpos; }
     this.render();
   }
@@ -360,7 +370,8 @@ export class LyxMathField {
     const c = this.cursor;
     const change = (kind: string, f: () => void) => { this.snapshot(kind); f(); this.commit(); return true; };
     switch (cmd) {
-      case 'insert': return change('insert', () => this.insertLatex(String(args[0] ?? '')));
+      // (a symbol from the palette is a script's token as a typed one is: the cursor goes on past it)
+      case 'insert': return change('insert', () => { this.insertLatex(String(args[0] ?? '')); c.tokenDone(); });
       // clipboard text: rows / cells copied from a grid go in cell by cell (MathCursor.paste)
       case 'paste': { const t = stripMathDelims(String(args[0] ?? '')); return t ? change('paste', () => c.paste(t)) : false; }
       case 'moveToMathfieldStart': this.focus('start'); return true;
@@ -387,7 +398,7 @@ export class LyxMathField {
       case 'replaceFormula': {
         this.snapshot('replace');
         this.hull = parseFormula(String(args[0] ?? ''), this.macros);
-        this.cursor = new MathCursor(this.hull, this.macros, { xToPos: (cell, x) => this.xToPos(cell, x) });
+        this.cursor = this.newCursor();
         this.cursor.idx = this.cursor.lastidx; this.cursor.pos = this.cursor.lastpos;
         this.commit();
         return true;
@@ -645,28 +656,33 @@ export class LyxMathField {
   private snapshot(kind: string): void {
     const now = Date.now();
     if (kind === 'type' && this.lastEdit.kind === 'type' && now - this.lastEdit.time < 800) { this.lastEdit.time = now; return; }
-    this.undoStack.push({ hull: JSON.stringify(this.hull), path: this.pathOf(this.cursor.slices), tex: this.texTyped });
+    this.undoStack.push(this.state());
     if (this.undoStack.length > 200) this.undoStack.shift();
     this.redoStack = [];
     this.lastEdit = { kind, time: now };
   }
-  private restore(s: { hull: string; path: number[][]; tex: boolean }): void {
+  /** what undo goes back to: the content, the cursor, whether it was typed as TeX and whether the cursor waited for a script's token (`x^` then a pause) */
+  private state(): { hull: string; path: number[][]; tex: boolean; token: boolean } {
+    return { hull: JSON.stringify(this.hull), path: this.pathOf(this.cursor.slices), tex: this.texTyped, token: this.cursor.pendingToken() };
+  }
+  private restore(s: { hull: string; path: number[][]; tex: boolean; token: boolean }): void {
     this.texTyped = s.tex;
     this.hull = JSON.parse(s.hull);
-    this.cursor = new MathCursor(this.hull, this.macros, { xToPos: (cell, x) => this.xToPos(cell, x) });
+    this.cursor = this.newCursor();
     if (!this.restorePath(s.path)) { this.cursor.idx = this.cursor.lastidx; this.cursor.pos = this.cursor.lastpos; }
+    else if (s.token) this.cursor.awaitToken();
   }
   undo(): boolean {
     const s = this.undoStack.pop();
     if (!s) return false;
-    this.redoStack.push({ hull: JSON.stringify(this.hull), path: this.pathOf(this.cursor.slices), tex: this.texTyped });
+    this.redoStack.push(this.state());
     this.restore(s); this.lastEdit = { kind: '', time: 0 }; this.commit();
     return true;
   }
   redo(): boolean {
     const s = this.redoStack.pop();
     if (!s) return false;
-    this.undoStack.push({ hull: JSON.stringify(this.hull), path: this.pathOf(this.cursor.slices), tex: this.texTyped });
+    this.undoStack.push(this.state());
     this.restore(s); this.commit();
     return true;
   }
@@ -965,12 +981,12 @@ export class LyxMathField {
           const p = c.activeMacro()!;
           this.snapshot('complete');
           if (p.hint && !isKnownCommand(p.n.slice(1), this.macros)) { p.n += p.hint; this.commit(); return; }
-          c.macroModeClose(); c.editInsertedInset(); this.commit(); return;
+          c.finishMacro(); this.commit(); return;
         }
         if (ev.shiftKey) c.cellBackward(); else c.cellForward(); this.moved(old); return;
       }
       case 'Escape': if (this.ghost) { this.clearGhost(); this.render(); handled(); return; } if (c.selection) { c.clearSelection(); this.scheduleLayout(); } else if (c.inMacroMode()) { c.macroModeClose(!c.macroNameKnown()); this.commit(); } else { this.commit(); this.opts.onMoveOut?.('forward', {}); } handled(); return;
-      case 'Enter': if (this.readOnly) return; handled(); if (c.inMacroMode()) { this.snapshot('macro'); c.macroModeClose(); c.editInsertedInset(); this.commit(); return; } if (mod || ev.shiftKey || this.display) { this.snapshot('newline'); c.newline(); this.commit(); } else { this.commit(); this.opts.onMoveOut?.('forward', {}); } return;
+      case 'Enter': if (this.readOnly) return; handled(); if (c.inMacroMode()) { this.snapshot('macro'); c.finishMacro(); this.commit(); return; } if (mod || ev.shiftKey || this.display) { this.snapshot('newline'); c.newline(); this.commit(); } else { this.commit(); this.opts.onMoveOut?.('forward', {}); } return;
       case 'Backspace': if (this.readOnly) return; handled(); this.snapshot('delete'); if (!c.backspace()) { const dissolve = this.isEmpty(); this.commit(); this.opts.onMoveOut?.('backward', { dissolve, putBack: dissolve && this.dollar ? this.dollar : undefined }); return; } this.commit(); return;
       case 'Delete': if (this.readOnly) return; handled(); this.snapshot('delete'); if (!c.erase()) { const dissolve = this.isEmpty(); this.commit(); this.opts.onMoveOut?.('forward', { dissolve }); return; } this.commit(); return;
       default: break;

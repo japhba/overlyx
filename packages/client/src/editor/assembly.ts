@@ -146,7 +146,7 @@ export function assemblePlugins(o: AssemblyOptions): Plugin[] {
     spellPlugin(),
     markdownRulesPlugin(),   // `- ` / `1. ` / `# ` at a paragraph start, before autocorrect looks at the space
     // `\textbf{…}`, `\section{…}`, `\cite{…}`, `\alpha`, `\begin{figure}` … typed in a LaTeX document's text become what they mean
-    typedTexPlugin({ displayMath: (view, env) => insertMath(true, env, { texSpaces: true })(view) }),
+    typedTexPlugin({ displayMath: (view, env) => insertMath(true, env, { texSpaces: true, typed: true })(view) }),
     ...(o.markdown || o.article ? markdownPlugins({ article: !!o.article }) : []),   // `**bold**`, ``` + Enter …; markdown's blocks and marks only (before the LyX keymap)
     autocorrectPlugin(),
     arrowsPlugin(),   // -> → and <- ←, --> ⟶, <-- ⟵ as they are typed; ⌘Z or Backspace right after gives the characters back (before the keymap's Backspace)

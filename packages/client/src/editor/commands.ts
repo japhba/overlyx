@@ -937,7 +937,7 @@ export const smartQuote: Command = (state, dispatch) => {
  * A new formula at the selection (the selected text becomes its content), with the keyboard in it.
  * `then` runs in its field once it has the keyboard — a fraction, a palette's symbol.
  */
-export function insertMath(display: boolean, env?: string, opts: { texSpaces?: boolean; then?: (f: LyxMathField) => void } = {}): (view: EditorView) => boolean {
+export function insertMath(display: boolean, env?: string, opts: { texSpaces?: boolean; typed?: boolean; then?: (f: LyxMathField) => void } = {}): (view: EditorView) => boolean {
   return (view) => {
     const { state } = view;
     let node: PMNode;
@@ -960,7 +960,7 @@ export function insertMath(display: boolean, env?: string, opts: { texSpaces?: b
     // a selected object stays (keepSelectedObjects): the formula goes after it
     const tr = keepSelectedObjects(state.tr);
     const pos = tr.selection.from;   // the node is inserted where the selection starts
-    pendingFocus.pos = pos; pendingFocus.then = opts.then; pendingFocus.texSpaces = !!opts.texSpaces;
+    pendingFocus.pos = pos; pendingFocus.then = opts.then; pendingFocus.texSpaces = !!opts.texSpaces; pendingFocus.typed = !!opts.typed;
     tr.replaceSelectionWith(node, false);
     view.dispatch(tr);
     // focus the mathfield (the node view DOM exists right after dispatch; retry on the next frame)

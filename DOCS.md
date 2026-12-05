@@ -35,7 +35,14 @@ blend.
   too: `$` opens an inline formula, `$` inside it closes it (Space does not leave such a formula —
   `$r \ll d$` types as written), `$$` opens a display formula, and
   Backspace in the empty formula gives the typed dollar back as text (the way to type a literal
-  `$`; in TeX code and listings the dollar is always a character). The math toolbar's ( )↑ / ( )↓
+  `$`; in TeX code and listings the dollar is always a character). In a formula opened by typing
+  (`$`, `$$`, `\begin{equation}` in the text — also on slides) `^`, `_` and a command's argument
+  without `{` take one token, as in TeX: `$O(n^2)$`, `$x^2+y^2$`, `$x^\alpha y$`, `\frac12`,
+  `\mathbb R^n`, `\sqrt[3]{x}` are what they would be in a `.tex` file, `x^12` is x¹2 and `x^2^3`
+  is x^{2^3}; Backspace right after such a token goes back in and takes it, and in an empty script
+  removes the script (`core/math/cursor.ts` `tokenDone`, `MathCursorHost.typingTex`). Formulas
+  opened with Ctrl+M, the toolbar or a click keep LyX's rule: the cursor stays in a script until
+  → or Space. The math toolbar's ( )↑ / ( )↓
   grow and shrink the delimiter pair around the cursor (`( )` → `\big` → `\Big` → `\bigg` →
   `\Bigg` → `\left…\right` and back). A script on a macro whose definition ends in a script
   (`\q := q_{a}`, typed `\q^x_y`) is drawn greedily on screen — `x` above the `q`, `y` appended to
