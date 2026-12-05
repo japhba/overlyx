@@ -636,6 +636,9 @@ html.lyx-list-dragging, html.lyx-list-dragging * { cursor: grabbing !important; 
 .lyx-layout-bibliography { font-size: 0.95em; margin-left: 2em; text-indent: -2em; }
 .lyx-theorem[data-label]::before { font-weight: 700; content: attr(data-label) " "; }
 .lyx-theorem { font-style: italic; }
+/* amsthm's proof: "Proof." in italic, the text upright (it was drawn as a theorem's, all italic) */
+.lyx-theorem.lyx-layout-proof { font-style: normal; }
+.lyx-theorem.lyx-layout-proof[data-label]::before { font-weight: 400; font-style: italic; }
 .lyx-par[data-label=""]::before { content: none; }
 
 /* ------------------------------------------------------------ marks */
