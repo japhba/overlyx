@@ -140,8 +140,20 @@ function applyReplacement(tr: import('prosemirror-state').Transaction, m: FindMa
   return tr.insertText(replacement, m.from, m.to);
 }
 
-/** Resolves `$1`/`$2`… in `replacement` against the text actually matched (regex mode only). */
+/**
+ * The replacement in the found text's case when Match case is off, as Word does it: "Sparse" replaced
+ * by "banded" is "Banded", "SPARSE" is "BANDED"; otherwise as typed. (A replacement that has capitals
+ * of its own is left alone.)
+ */
+export function inFoundCase(found: string, replacement: string): string {
+  if (!/\p{Ll}/u.test(found) && /\p{Lu}.*\p{Lu}/u.test(found) && replacement === replacement.toLowerCase()) return replacement.toUpperCase();
+  if (/^\p{Lu}/u.test(found) && /^\p{Ll}/u.test(replacement) && replacement.slice(1) === replacement.slice(1).toLowerCase()) return replacement[0].toUpperCase() + replacement.slice(1);
+  return replacement;
+}
+
+/** Resolves `$1`/`$2`… in `replacement` against the text actually matched (regex mode only); in the found text's case when Match case is off. */
 function resolveReplacement(view: EditorView, m: FindMatch, replacement: string, s: FindState): string {
+  if (!s.regex && !s.caseSensitive && m.kind !== 'math') return inFoundCase(view.state.doc.textBetween(m.from, m.to, '\ufffc'), replacement);
   if (!s.regex || !replacement.includes('$')) return replacement;
   const { re } = buildRegex(s.query, s.caseSensitive, true);
   if (!re) return replacement;

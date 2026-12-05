@@ -116,6 +116,7 @@ import { acceptAllChanges, rejectAllChanges, changeAt, hasChanges, changesFilter
 import * as T from '../editor/tablecommands';
 import type { PresenceUser } from '../editor/editor';
 import { setQuery, findNext, replaceCurrent, replaceAll, findKey } from '../editor/plugins/find';
+import { undo as historyUndo, redo as historyRedo } from '../editor/collab';
 import { schema, unquote, projectOfDoc, docPathOf, docDirOf, projectShortName, spacingStretch, spacingValue, splitDocId, isProjectKey } from '@overlyx/core';
 
 /** Save a file made in this browser (an end-to-end encrypted document's .tex or PDF): a Blob or a blob: URL. */
@@ -729,6 +730,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   // cursor moves inside a formula count as selection changes (source pane, status bar)
   useEffect(() => { const l = () => setSelTick(t => t + 1); mathCursorListeners.add(l); return () => { mathCursorListeners.delete(l); }; }, []);
   const [findQ, setFindQ] = useState(''), [replQ, setReplQ] = useState('');
+  /** the find bar's last act was a replacement (nothing typed into its fields since): Ctrl+Z there takes the replacement back, not the field's typing */
+  const findReplaced = useRef(false);
   const [findCase, setFindCase] = useState(false), [findWord, setFindWord] = useState(false);
   const [findRegex, setFindRegex] = useState(false), [findMath, setFindMath] = useState(false), [findSel, setFindSel] = useState(false);
   const [findAdv, setFindAdv] = useState(false);
@@ -2120,8 +2123,19 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
           if (!view) return;
           setQuery(view, { query: findQ, caseSensitive: findCase, wholeWord: findWord, regex: findRegex, searchMath: findMath, selectionOnly: findSel, ...patch, ...(useSelection !== undefined ? { useSelection } : {}) });
         };
+        // Ctrl+Z / Ctrl+Y (⌘Z / ⇧⌘Z) right after Replace or Replace all: the replacement, in the text — the
+        // focus is still in the bar, whose fields would undo their own typing (nothing in the document)
+        const undoKey = (e: KeyboardEvent) => {
+          const mod = /Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
+          const k = e.key.toLowerCase();
+          if (!view || !mod || e.altKey || !findReplaced.current || (k !== 'z' && k !== 'y')) return;
+          e.preventDefault();
+          (k === 'y' || e.shiftKey ? historyRedo : historyUndo)(view.state, view.dispatch, view);
+          requery({});
+        };
+        const typedIn = () => { findReplaced.current = false; };
         return (
-        <div class="find-bar-wrap">
+        <div class="find-bar-wrap" onKeyDown={undoKey} onInput={typedIn}>
         <div class="find-bar">
           <span>Find:</span><input ref={findInput} value={findQ} onInput={e => { const v = (e.target as HTMLInputElement).value; setFindQ(v); requery({ query: v }); }} onKeyDown={e => { if (e.key === 'Enter' && view) findNext(view, e.shiftKey ? -1 : 1); if (e.key === 'Escape') { setFindOpen(false); if (view) { setQuery(view, { query: '' }); view.focus(); } } }} />
           <label title="Case sensitive"><input type="checkbox" checked={findCase} onChange={e => { const v = (e.target as HTMLInputElement).checked; setFindCase(v); requery({ caseSensitive: v }); }} /> Aa</label>
@@ -2129,8 +2143,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
           <button class="small-btn" onClick={() => view && findNext(view, 1)}>Next</button>
           <button class="small-btn" onClick={() => view && findNext(view, -1)}>Prev</button>
           <span>Replace:</span><input value={replQ} onInput={e => setReplQ((e.target as HTMLInputElement).value)} />
-          <button class="small-btn" onClick={() => view && replaceCurrent(view, replQ)}>Replace</button>
-          <button class="small-btn" onClick={() => { if (view) notify(`Replaced ${replaceAll(view, replQ)} occurrence(s)`); }}>Replace all</button>
+          <button class="small-btn" onClick={() => { if (view) { replaceCurrent(view, replQ); findReplaced.current = true; } }}>Replace</button>
+          <button class="small-btn" onClick={() => { if (view) { notify(`Replaced ${replaceAll(view, replQ)} occurrence(s)`); findReplaced.current = true; } }}>Replace all</button>
           <span style="color:#666">{st ? (st.error ? `regex error` : `${st.matches.length} matches`) : ''}</span>
           <button class={'small-btn' + (findAdv ? ' active' : '')} title="Advanced options" onClick={() => setFindAdv(a => !a)}>Advanced ▾</button>
           <span style="flex:1" /><button class="small-btn" onClick={() => { setFindOpen(false); if (view) { setQuery(view, { query: '' }); view.focus(); } }}>✕</button>

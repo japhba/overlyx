@@ -3929,7 +3929,11 @@ blend.
   library (its local bridge does not serve `/api/library`), so it shows neither the pane nor the
   library rows.
 * **Find & replace** (`Ctrl+F`): find next/previous, replace, replace all, case-sensitive and
-  whole-word options, live match count and highlighting. *Document ▸ Statistics* counts words and
+  whole-word options, live match count and highlighting. Without *Aa* (match case) a replacement
+  takes the found word's case, as Word's does: "Sparse" → "Banded", "SPARSE" → "BANDED"
+  (`find.ts inFoundCase`; a replacement with capitals of its own, regular expressions and formulas
+  as typed). Ctrl+Z / Ctrl+Y right after Replace or Replace all, the focus still in the bar, take the
+  replacement back in the text — not the field's typing — until something is typed into the bar. *Document ▸ Statistics* counts words and
   characters of the selection / the document (notes excluded).
 * **LyX keyboard bindings** (`cua.bind`/`menus.bind`/`math.bind`): `Ctrl+M`, `Ctrl+Shift+M`,
   `Alt+P …` layouts, `Alt+M …` math, `Alt+A …` paragraph, `Ctrl+E/I/B/U` (emphasis, italic, bold, underline), `Ctrl+L` (TeX code),

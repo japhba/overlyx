@@ -100,6 +100,17 @@ describe('find & replace', () => {
     expect(view.state.doc.textContent.includes('x')).toBe(false);
   });
 
+  it('without Match case the replacement takes the found word\'s case, as Word does ("Sparse" → "Banded")', () => {
+    const view = fakeView(pmDoc('\\begin_layout Standard\nSparse attention is sparse; SPARSE.\n\\end_layout\n'));
+    setQuery(view as any, { query: 'sparse' });
+    expect(replaceAll(view as any, 'banded')).toBe(3);
+    expect(view.state.doc.textContent).toBe('Banded attention is banded; BANDED.');
+    const cased = fakeView(pmDoc('\\begin_layout Standard\nSparse attention\n\\end_layout\n'));
+    setQuery(cased as any, { query: 'Sparse', caseSensitive: true });
+    replaceAll(cased as any, 'banded');
+    expect(cased.state.doc.textContent).toBe('banded attention');
+  });
+
   it('findNext wraps around and selects the match', () => {
     const view = fakeView(pmDoc('\\begin_layout Standard\nfoo bar foo\n\\end_layout\n'));
     setQuery(view as any, { query: 'foo' });
