@@ -446,7 +446,7 @@ export function pruneAgents(): void {
   for (const { id } of old) { db.prepare('DELETE FROM mcp_agent_messages WHERE agent_id = ?').run(id); db.prepare('DELETE FROM mcp_agents WHERE id = ?').run(id); }
 }
 
-/** Routes under /api (signed in; guests are refused before they get here — index.ts GUEST_DENIED). */
+/** Routes under /api (signed in; guests are refused before they get here — guests.ts, not on its list). */
 export function mcpAgentRoutes(): express.Router {
   const r = express.Router();
   const own = (req: Request, res: Response): AgentRow | null => {
