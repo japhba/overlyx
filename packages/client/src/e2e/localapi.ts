@@ -42,6 +42,9 @@ export function routeLocal(method: string, url: string, body: unknown, raw: Body
     if (!isE2eDocId(id)) return undefined;
     return docRoute(method, id, d[2], q, body).catch(e => { throw normalize(e); });
   }
+  // a document action not listed above (one added to the server since): for an encrypted project's
+  // document refused here all the same — never sent, its body could be the content
+  if (path.startsWith('/api/docs/') && isE2eProject(docProjectOf(path))) return Promise.reject(normalize(Object.assign(new Error(NOT_HERE), { status: 403, data: { error: NOT_HERE, code: 'e2e' } })));
   const p = PROJECT.exec(path);
   if (p) {
     let project: string;
@@ -56,6 +59,15 @@ export function routeLocal(method: string, url: string, body: unknown, raw: Body
     return projectRoute(method, project, rest, q, body, raw).catch(e => { throw normalize(e); });
   }
   return undefined;
+}
+
+/** the project a `/api/docs/<id>/…` path is about: the id as one segment (api.ts encId) or segment by segment */
+function docProjectOf(path: string): string {
+  const seg = path.slice('/api/docs/'.length).split('/');
+  try {
+    const first = decodeURIComponent(seg[0] ?? '');
+    return first.includes('/') ? first.split('/').slice(0, 2).join('/') : `${first}/${decodeURIComponent(seg[1] ?? '')}`;
+  } catch { return ''; }
 }
 
 function normalize(e: unknown): Error {
