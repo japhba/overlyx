@@ -187,10 +187,13 @@ export function ParagraphDialog({ initial, indentSeparation, onApply, onClose }:
 /* ---------------------------------------------------------------- table */
 export function TableDialog({ onInsert, onClose }: { onInsert: (rows: number, cols: number) => void; onClose: () => void }) {
   const [rows, setRows] = useState(3), [cols, setCols] = useState(3);
+  const ok = () => { onInsert(Math.max(1, rows || 3), Math.max(1, cols || 3)); onClose(); };
+  // (Ctrl+Alt+T, Enter: the table — Enter in a field inserts, as the Label dialog's does; the number typed replaces the one shown)
+  const enter = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
   return (
-    <Dialog title="Insert Table" onClose={onClose} buttons={<button class="btn primary" onClick={() => { onInsert(rows, cols); onClose(); }}>Insert</button>}>
-      <Row label="Rows"><input type="number" min={1} max={100} value={rows} onInput={e => setRows(Number((e.target as HTMLInputElement).value))} /></Row>
-      <Row label="Columns"><input type="number" min={1} max={30} value={cols} onInput={e => setCols(Number((e.target as HTMLInputElement).value))} /></Row>
+    <Dialog title="Insert Table" onClose={onClose} buttons={<button class="btn primary" onClick={ok}>Insert</button>}>
+      <Row label="Rows"><input type="number" min={1} max={100} value={rows} autofocus onFocus={e => e.currentTarget.select()} onKeyDown={enter} onInput={e => setRows(Number((e.target as HTMLInputElement).value))} /></Row>
+      <Row label="Columns"><input type="number" min={1} max={30} value={cols} onFocus={e => e.currentTarget.select()} onKeyDown={enter} onInput={e => setCols(Number((e.target as HTMLInputElement).value))} /></Row>
     </Dialog>
   );
 }
