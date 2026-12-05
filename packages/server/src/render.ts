@@ -228,7 +228,12 @@ export async function deliverablePdf(project: string, rel: string, userId: numbe
     const rep = await report(page);
     if (rep.kind === 'page') return await page.pdf({ format: 'A4', printBackground: true, margin: { top: '12mm', bottom: '12mm', left: '12mm', right: '12mm' } });
     if (rep.kind === 'deck' && opts.steps) await page.evaluate(() => (window as unknown as { __ol: { printSteps(): void } }).__ol.printSteps());
-    return await page.pdf({ width: `${rep.width}px`, height: `${rep.height}px`, printBackground: true, preferCSSPageSize: false, margin: { top: '0', right: '0', bottom: '0', left: '0' } });
+    // the page's own size as CSS has it, not the report's whole pixels: an A0 poster is 3178.58 px wide, and 3179 px
+    // printed it 841.4 mm wide (Chromium keeps a PDF page to ~0.01 in: the exact size gives 840.99 mm)
+    const size = await page.evaluate(() => { const r = document.querySelector('[data-ol-slide-index="0"]')?.getBoundingClientRect(); return r ? [r.width, r.height] : null; });
+    // (unless something scales the page on the screen: then its whole pixels, as before)
+    const [w, h] = size && Math.abs(size[0] - rep.width) < 1 && Math.abs(size[1] - rep.height) < 1 ? size : [rep.width, rep.height];
+    return await page.pdf({ width: `${w}px`, height: `${h}px`, printBackground: true, preferCSSPageSize: false, margin: { top: '0', right: '0', bottom: '0', left: '0' } });
   });
 }
 
