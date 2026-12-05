@@ -55,7 +55,7 @@ interface Observation {
  */
 const OUTCOME_GRACE_MS = 250;
 
-interface Observer { observe(action: InteractionAction): void; hold(work: Promise<unknown>): void }
+interface Observer { observe(action: InteractionAction, inFormula?: boolean): void; hold(work: Promise<unknown>): void }
 const observers = new WeakMap<EditorView, Observer>();
 
 /**
@@ -81,11 +81,13 @@ function outcomeObserver(view: EditorView): Observer & { applied(trs: readonly T
   };
   const expire = (o: Observation) => { o.timer = null; if (!o.holds) conclude(o, 'unchanged'); };
   return {
-    observe(action) {
+    observe(action, inFormula = false) {
       if (!usageEnabled()) return;
       // the next action: whatever is still open (and not waiting for the server) did nothing
       for (const o of [...open]) if (!o.holds) conclude(o, 'unchanged');
       const { note, notePos, ...state } = editorInteractionState(view);
+      // a key in a formula is the formula's: Enter and Esc leave it, Backspace first selects a fraction — counted apart from the text's
+      if (inFormula) state.target = 'math';
       const o: Observation = { action, state, note, notePos, holds: 0, timer: null };
       open.add(o);
       if (state.access === 'view') { conclude(o, 'denied'); return; }
@@ -136,7 +138,7 @@ export function usagePlugin(): Plugin {
         // a key the input method takes (it composes, or confirms a composition) is not an editing key
         if (ev.isComposing || ev.keyCode === 229) return;
         const action = ev.key === 'Backspace' ? 'backspace' : ev.key === 'Delete' ? 'delete' : ev.key === 'Enter' ? 'enter' : ev.key === 'Escape' ? 'escape' : null;
-        if (action) o.observe(action);
+        if (action) o.observe(action, ev.target instanceof Element && !!ev.target.closest('.lm-field'));
       };
       const paste = () => o.observe('paste'), cut = () => o.observe('cut'), drop = () => o.observe('drop');
       view.dom.addEventListener('keydown', key, true);

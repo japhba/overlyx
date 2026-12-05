@@ -2850,7 +2850,11 @@ blend.
   anywhere else nothing, with one line in the status bar the first time. It used to fall through
   to the browser, whose Tab took the keyboard to a toolbar button and lost the words typed next.
   Keyboard users leave the text with **Esc, then Tab** (or Shift+Tab), as in CodeMirror
-  (`escapeTabPlugin`, first among the plugins: it sees every Escape, whatever the Escape then does). **What is nested in an item starts at the item's text**: non-list paragraphs at depth *n*
+  (`escapeTabPlugin`, first among the plugins: it sees every Escape, whatever the Escape then does).
+  **Backspace at the start of an empty inset** — a footnote, margin note, caption, TeX code box just
+  inserted — takes it away (`removeEmptyInset`; LyX's Backspace there dissolves the inset, and an
+  empty one is simply gone; it did nothing). Not a comment thread, not while suggesting; an inset
+  with text keeps it (LyX would dissolve it into the paragraph). **What is nested in an item starts at the item's text**: non-list paragraphs at depth *n*
   sit at 2*n* + 0.4em (the item's label box), on layout pages at `--ol-leftmargin` × *n* (beamer's
   `\leftmargini`); an image in an item or nested in one is not centred like a figure of its own but
   starts there too (as LaTeX and markdown renderers put it), unless its paragraph has an alignment.

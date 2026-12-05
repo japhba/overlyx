@@ -293,6 +293,27 @@ export const listExitBackspace: Command = (state, dispatch, view) => {
   return leaveList(state, dispatch, view);
 };
 
+/**
+ * Backspace at the start of an empty inset — a footnote, a margin note, a caption, a TeX code box just
+ * inserted — takes it away, as LyX's Backspace there dissolves the inset (an empty one is simply
+ * gone). It did nothing there (one of the places behind the usage statistics' "Backspace changed
+ * nothing" in the text). Comment threads go when they are left empty
+ * (plugins/commentui.ts); while suggesting the inset stays (a deletion there is struck through, not
+ * made).
+ */
+export const removeEmptyInset: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset !== 0 || $from.parent.content.size || $from.depth < 2 || editorContext.trackChanges) return false;
+  const inset = $from.node($from.depth - 1);
+  if (inset.type.name !== 'inset' || inset.childCount !== 1 || (inset.attrs.name === 'Note' && inset.attrs.arg === 'Comment')) return false;
+  if (dispatch) {
+    const pos = $from.before($from.depth - 1);
+    const tr = state.tr.delete(pos, pos + inset.nodeSize);
+    dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size)), -1)).scrollIntoView());
+  }
+  return true;
+};
+
 /** Alt+Enter — "paragraph-break inverse": new paragraph with the default layout (or keep). */
 export const paragraphBreakInverse: Command = (state, dispatch) => {
   if (refuseParagraphBreak(state, dispatch)) return true;

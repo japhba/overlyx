@@ -13,7 +13,7 @@ import {
   paragraphBreak, paragraphBreakInverse, fontCommands, fontDefault, changeDepth, listIndent, insertMath, toggleMathDisplay, typeDollar,
   insertNewline, insertSpace, insertSpecial, insertERT, insertFootnote, insertNote, insertComment, selectInset, toggleInset,
   moveParagraph, setLayout, setKnownLayout, setParagraphAttrs, arrowIntoMath, setValueMark, insertHyphens, insertDash, insertQuote, smartQuote, insertMarginal,
- listExitBackspace } from './commands';
+ listExitBackspace, removeEmptyInset } from './commands';
 import { editorContext } from './context';
 import { ATOMS } from './plugins/dragselect';
 import { trackedDelete, trackedDeleteRange } from './plugins/changes';
@@ -175,7 +175,7 @@ export function chordPlugin(): Plugin<string | null> {
 }
 
 // the marker typed for a markdown trigger comes back first (undoInputRule), then Backspace at the start of a list item leaves the list
-const backspace: Command = chainCommands(undoInputRule, listExitBackspace, trackedDelete(-1), deleteSelection, joinBackward, selectNodeBackward);
+const backspace: Command = chainCommands(undoInputRule, listExitBackspace, removeEmptyInset, trackedDelete(-1), deleteSelection, joinBackward, selectNodeBackward);
 const del: Command = chainCommands(trackedDelete(1), deleteSelection, joinForward, selectNodeForward);
 
 export function lyxKeymap(): Plugin {
