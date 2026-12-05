@@ -23,7 +23,7 @@ import { cliLoginRoutes } from './cliLogin.ts';
 import { userSettings, setUserSettings, userKeys, setUserKeys, docFolds, setDocFolds, docPlace, setDocPlace, markDocOpened, lastOpenedByProject, lastFileByProject, openedFilesByProject } from './userSettings.ts';
 import { authMiddleware, authRouter, requireAuth, createUser, createGuest, generatePassword, setSessionCookie, toSessionUser, type SessionUser } from './auth.ts';
 import { attachWebSocket, originAllowed } from './ws.ts';
-import { manager, docWorkers, projectChangedListeners, graphicsChangedListeners } from './docs.ts';
+import { manager, docWorkers, projectChangedListeners, graphicsChangedListeners, DocumentPaused } from './docs.ts';
 import { writeRescuedEdits } from './rescue.ts';
 import { mountDeliverables, pageToken, splitEntry, createDeliverable, deliverableZip } from './deliverables.ts';
 import { deliverablePdf } from './render.ts';
@@ -1384,7 +1384,11 @@ api.get('/docs/*/meta', needDoc('view'), async (req, res) => {
       files,
       health: m.health,
     });
-  } catch (e) { res.status(400).json({ error: String(e) }); }
+  } catch (e) {
+    // the editor stays read-only until this answers: why it did not belongs in the log (a pause was logged when it began)
+    if (!(e instanceof DocumentPaused)) console.error(`[docs] ${docId(req)}: the editor's metadata failed: ${e instanceof Error ? e.message : String(e)}`);
+    res.status(400).json({ error: String(e) });
+  }
 });
 
 /** Mend mechanically-fixable structural damage (managed-block markers) left by an external edit. */

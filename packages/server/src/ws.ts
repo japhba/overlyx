@@ -230,6 +230,7 @@ async function handleConnection(conn: WebSocket, docId: string, user: SessionUse
     // the document worker could not open it now (gone, or too slow): the editor connects again
     // (1013, try again later) — anything else (no such file, not a document): it is gone (4004)
     const later = e instanceof WorkerFailure;
+    if (!later) console.error(`[ws] ${docId}: could not open the document: ${e instanceof Error ? e.message : String(e)}`);
     // (a close reason over 123 bytes throws)
     try { conn.close(later ? 1013 : 4004, Buffer.from(later ? 'the server could not open the document yet' : String(e)).subarray(0, 120).toString()); } catch { conn.terminate(); }
     return;
