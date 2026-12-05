@@ -22,8 +22,8 @@ const { googleFont, googleFontInfo, googleFontRoutes, setFetch, provideFaceFonts
 const { OLFONT_DEF } = await import('../packages/core/src/fontface.ts');
 const { parseTex, writeTex, writeTexPreserving } = await import('../packages/core/src/tex/index.ts');
 const { stylesJson } = await import('../packages/core/src/textstyles.ts');
-const { typesettingPreamble, mdTypesetting } = await import('../packages/core/src/md/typesetting.ts');
-const { XFONT_FAMILY, XFONT_MEMBERS, XFONT_TEX_FALLBACKS, XFONT_SAMPLE, OLXFONT_DEF, memberRange, parseUnicodeRange, subtractRanges, formatUnicodeRange, xfontDeckCss, xfontGoogleQuery } = await import('../packages/core/src/xfont.ts');
+const { typesettingPreamble, mdTypesetting, applyTypesetting } = await import('../packages/core/src/md/typesetting.ts');
+const { XFONT_FAMILY, XFONT_MEMBERS, XFONT_TEX_FALLBACKS, XFONT_TEX_MATH, XFONT_SAMPLE, OLXFONT_DEF, memberRange, parseUnicodeRange, subtractRanges, formatUnicodeRange, xfontDeckCss, xfontGoogleQuery } = await import('../packages/core/src/xfont.ts');
 const { deckFontFor, fontResource, firstFontFamily } = await import('../packages/client/src/deliverable/deckfonts.ts');
 
 /** css2's answer for a member: its slices as Google cuts them (a Latin one, a CJK one, …) */
@@ -55,6 +55,7 @@ beforeAll(async () => {
     // (the font list's sample: Panacea's name in Google Sans Flex, a few glyphs)
     if (url === 'https://fonts.googleapis.com/css2?family=Google+Sans+Flex&text=Panacea') return new Response("@font-face { src: url(https://fonts.gstatic.com/l/font?kit=panacea) format('truetype'); }");
     // (the TeX files: Google Sans Flex's variable file, the fallback fonts' from google/fonts)
+    if (/^https:\/\/raw\.githubusercontent\.com\/abccsss\/LeteSansMath\/master\/LeteSansMath(-Bold)?\.otf$/.test(url)) return new Response(new Uint8Array([0x4f, 0x54, 0x54, 0x4f]));
     if (/^https:\/\/raw\.githubusercontent\.com\/google\/fonts\/main\/ofl\/(googlesansflex\/GoogleSansFlex\[ROND,opsz,slnt,wdth,wght\]|notosans\/NotoSans\[wdth,wght\]|notosans(sc|jp|kr)\/NotoSans(SC|JP|KR)\[wght\])\.ttf$/.test(url)) return new Response(new Uint8Array([0, 1, 0, 0, 9]));
     const fam = /css2\?family=([^:&]+):/.exec(url)?.[1];
     if (fam && SLICES[fam]) return new Response(css2(fam));
@@ -167,8 +168,8 @@ describe('the everything font', () => {
     asked.length = 0;
     const dir = join(ROOT, 'build');
     expect(await provideFaceFonts(`\\olfont[700]{${XFONT_FAMILY}}{x 中文}`, dir)).toBe(join(dir, 'ol-fonts'));
-    expect(readdirSync(join(dir, 'ol-fonts', 'xfont')).sort()).toEqual(['google-sans-flex-var.ttf', ...XFONT_TEX_FALLBACKS.map(f => f.file)].sort());
-    expect(asked.filter(u => u.startsWith('https://raw.githubusercontent.com/'))).toHaveLength(5);
+    expect(readdirSync(join(dir, 'ol-fonts', 'xfont')).sort()).toEqual(['google-sans-flex-var.ttf', ...XFONT_TEX_FALLBACKS.map(f => f.file), ...XFONT_TEX_MATH.map(f => f.file)].sort());
+    expect(asked.filter(u => u.startsWith('https://raw.githubusercontent.com/'))).toHaveLength(7);
     asked.length = 0;
     await provideFaceFonts(`\\olfont{${XFONT_FAMILY}}{y}`, join(ROOT, 'build2'));
     expect(asked).toEqual([]);
@@ -236,6 +237,29 @@ describe('the everything font in the managed block', () => {
     expect(OLXFONT_DEF).toContain(`{${XFONT_FAMILY}} { \\__olxfont_set:nn {#1} {#2} } { \\__olxfont_olfontset:w [#1] [#2] {#3} }`);
     expect(OLXFONT_DEF).toContain('"file:xfont-noto-sans.ttf:mode=harf;axis={wght="~..~w~..~",wdth="~..~wd~..~"}"~..~s');
     expect(OLXFONT_DEF).toContain('Panacea~needs~LuaLaTeX');
+  });
+
+  it('as the body: formulas in Lete Sans Math, in the PDF as in the editor — unless the document chose a math font', async () => {
+    expect(OLXFONT_DEF).toContain('\\setmathfont { xfont-lete-sans-math.otf }');
+    expect(OLXFONT_DEF).toContain('\\setmathfont { xfont-lete-sans-math-bold.otf } [ version = bold ]');
+    expect(OLXFONT_DEF).toMatch(/clist_map_inline:nn \{ unicode-math, newtxmath,[^}]*\}\s*\{ \\@ifpackageloaded \{##1\}/);
+    const { editorFace, mathFont } = await import('../packages/client/src/fonts/catalog.ts');
+    expect(editorFace('gf:' + XFONT_FAMILY).math).toBe('letesans');
+    expect(mathFont('letesans').label).toBe('Lete Sans Math');
+    expect(editorFace('gf:Inter').math).toBe('newcm');
+    // (where the document chose its formulas' font, the PDF keeps it — and so does the editor: client fonts/editorfont.ts)
+    const { choosesMathFont } = await import('../packages/core/src/xfont.ts');
+    expect(choosesMathFont('\\usepackage{amsmath}\n\\usepackage[T1]{fontenc}')).toBe(false);
+    expect(choosesMathFont('\\usepackage{amsmath,newtxmath}')).toBe(true);
+    expect(choosesMathFont('\\usepackage[warnings-off={mathtools-colon}]{unicode-math}')).toBe(true);
+    expect(choosesMathFont('% \\usepackage{newtxmath}\n\\usepackage{amsmath}')).toBe(false);
+    expect(choosesMathFont('', 'STIX Two Math')).toBe(true);
+    expect(choosesMathFont('', 'auto')).toBe(false);
+    // (a markdown document's mathfont reaches the editor as \overlyx_mathfont, never LaTeX)
+    const md = { ...mdTypesetting([]), mainfont: XFONT_FAMILY, mathfont: 'STIX Two Math' };
+    const h = { lines: [] as string[] };
+    applyTypesetting(h, md);
+    expect(h.lines).toContain('\\overlyx_mathfont STIX Two Math');
   });
 });
 

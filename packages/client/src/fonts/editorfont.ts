@@ -11,7 +11,8 @@
  * (`documentSetsFont`: the document is Settings' most specific scope).
  */
 import { getPrefs, subscribePrefs, type Prefs } from '../prefs';
-import { editorFace, documentFace, faceForFontName, resolvedMathFont, mathScale, mathFont, FOLLOW_DOCUMENT, GOOGLE_FACE } from './catalog';
+import { editorFace, documentFace, faceForFontName, resolvedMathFont, mathScale, mathFont, fontValues, FOLLOW_DOCUMENT, GOOGLE_FACE, MATCH_TEXT } from './catalog';
+import { choosesMathFont, isXfont } from '@overlyx/core/xfont.ts';
 import { readTexStyles, headerPreamble, FAMILY_FONTS, validFontFamily } from '@overlyx/core';
 import { loadGoogleFont } from './googlefont';
 import { setMathFont } from '../editor/lyxmath/mathjax';
@@ -34,15 +35,27 @@ export const documentSetsFont = () => docFace !== 'cm';
 /** the face the editor draws for the text font that applies (prefs.getPrefs: the project's over the person's) */
 export const shownFace = (pref: string): string => resolvedFace(documentSetsFont() ? FOLLOW_DOCUMENT : pref);
 
+/** has the open document chosen its formulas' font (core xfont.ts choosesMathFont) */
+let docMathChosen = false;
+/**
+ * The math font for a preference and a face: as catalog.ts says — but a body in Panacea draws Lete Sans
+ * Math only where its PDF does, when the document chose no math font of its own (core xfont.ts
+ * OLXFONT_DEF); else New Computer Modern, as for any Google font.
+ */
+function mathFor(pref: string, face: string) {
+  if (pref === MATCH_TEXT && docMathChosen && face.startsWith(GOOGLE_FACE) && isXfont(face.slice(GOOGLE_FACE.length).split('|')[0])) return mathFont('newcm');
+  return resolvedMathFont(pref, face);
+}
+
 /** The math font shown for the preferences. */
 export function resolvedMath(p: Pick<Prefs, 'editorFont' | 'editorMathFont'> = getPrefs()): string {
-  return resolvedMathFont(p.editorMathFont, shownFace(p.editorFont)).id;
+  return mathFor(p.editorMathFont, shownFace(p.editorFont)).id;
 }
 
 function apply(p: Prefs): void {
   const face = editorFace(shownFace(p.editorFont));
   if (face.id.startsWith(GOOGLE_FACE)) loadGoogleFont(face.id.slice(GOOGLE_FACE.length));
-  const math = layoutMath ? mathFont(layoutMath) : resolvedMathFont(p.editorMathFont, face.id);
+  const math = layoutMath ? mathFont(layoutMath) : mathFor(p.editorMathFont, face.id);
   setMathFont(math.id);
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
@@ -63,8 +76,13 @@ export function setDocumentFonts(headerLines: string[]): void {
   // (a \setmainfont of the preamble's own has the last word in the PDF: core textstyles.ts)
   const tex = readTexStyles(headerPreamble(headerLines)).body?.set.font;
   const face = tex && !FAMILY_FONTS[tex] ? faceForFontName(tex)?.id ?? (validFontFamily(tex) ? GOOGLE_FACE + tex : documentFace(headerLines)) : documentFace(headerLines);
-  if (face === docFace) return;
+  // (LyX's math font with non-TeX fonts, a markdown document's mathfont, a math font package of the preamble)
+  const line = (key: string) => headerLines.find(l => l.startsWith(`\\${key} `))?.slice(key.length + 2) ?? '';
+  const nonTex = line('use_non_tex_fonts') === 'true';
+  const chosen = !!line('overlyx_mathfont') || choosesMathFont(headerPreamble(headerLines), nonTex ? fontValues(line('font_math'))[1] : 'auto');
+  if (face === docFace && chosen === docMathChosen) return;
   docFace = face;
+  docMathChosen = chosen;
   apply(getPrefs());
 }
 

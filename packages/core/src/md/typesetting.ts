@@ -274,10 +274,12 @@ export function applyTypesetting(h: Header, t: MdTypesetting): void {
   const styles = mdStyles(t);
   if (Object.keys(styles).length) set('overlyx_styles', stylesJson(styles));
   if (t.headerIncludes.length) set('overlyx_includes', JSON.stringify(t.headerIncludes));
+  // (the editor's formulas follow it where it matters: a body in Panacea — client fonts/editorfont.ts)
+  if (t.mathfont) set('overlyx_mathfont', t.mathfont);
 }
 
 /** the header keys the typesetting decides */
-const TYPESET_KEYS = ['papersize', 'paperfontsize', 'spacing', 'secnumdepth', 'use_non_tex_fonts', 'font_roman', 'font_sans', 'font_typewriter', 'overlyx_headings', 'overlyx_styles', 'overlyx_includes', 'justification', 'overlyx_justify'];
+const TYPESET_KEYS = ['papersize', 'paperfontsize', 'spacing', 'secnumdepth', 'use_non_tex_fonts', 'font_roman', 'font_sans', 'font_typewriter', 'overlyx_headings', 'overlyx_styles', 'overlyx_includes', 'overlyx_mathfont', 'justification', 'overlyx_justify'];
 
 /** A markdown document's header after its front matter changed: those keys as a markdown document has them, then as the front matter says. */
 export function withTypesetting(headerLines: string[], preamble: string[]): string[] {

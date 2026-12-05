@@ -92,6 +92,37 @@ export const XFONT_TEX_FALLBACKS: { family: string; file: string; repo: string }
   { family: 'Noto Sans KR', file: 'xfont-noto-sans-kr.ttf', repo: 'ofl/notosanskr/NotoSansKR[wght].ttf' },
 ];
 
+/**
+ * Its formulas: Lete Sans Math (Chenjing Bu, Daniel Flipo; Lato's design, OFL — x-height and cap height
+ * within 1 % of Google Sans Flex's) — in the PDF when the family is the body's font and the document
+ * chose no math font (OLXFONT_DEF), in the editor for such a document (client fonts/catalog.ts, the
+ * MathJax font `letesans` built from it by scripts/build-mathjax-font.py). Optional: without them the
+ * formulas stay the document's.
+ */
+export const XFONT_TEX_MATH: { family: string; file: string; url: string }[] = [
+  { family: 'Lete Sans Math', file: 'xfont-lete-sans-math.otf', url: 'https://raw.githubusercontent.com/abccsss/LeteSansMath/master/LeteSansMath.otf' },
+  { family: 'Lete Sans Math Bold', file: 'xfont-lete-sans-math-bold.otf', url: 'https://raw.githubusercontent.com/abccsss/LeteSansMath/master/LeteSansMath-Bold.otf' },
+];
+/** packages that choose a document's formula font: with one of them loaded, the body in Panacea leaves the formulas alone */
+export const MATH_FONT_PACKAGES = ['unicode-math', 'newtxmath', 'newpxmath', 'newtx', 'mathpazo', 'mathptmx', 'mathpple', 'eulervm', 'euler', 'fourier', 'fouriernc',
+  'kpfonts', 'mathdesign', 'libertinust1math', 'stix', 'stix2', 'txfonts', 'pxfonts', 'cmbright', 'ccfonts', 'concmath', 'arev', 'mathastext', 'notomath',
+  'firamath', 'firamath-otf', 'fdsymbol', 'MnSymbol', 'mtpro2', 'lucidabr', 'lxfonts', 'sfmath', 'sansmathfonts', 'gfsneohellenicot', 'boisik'];
+
+/**
+ * Has the document chosen its formulas' font — LyX's math font with non-TeX fonts (`font_math`'s second
+ * value), a markdown document's `mathfont`, or a package of MATH_FONT_PACKAGES its preamble loads? The
+ * editor's rule for drawing a Panacea body's formulas in Lete Sans Math (client fonts/editorfont.ts), the
+ * same as OLXFONT_DEF's in the PDF: with a choice, both keep the document's.
+ */
+export function choosesMathFont(preamble: string, mathFont = 'auto'): boolean {
+  if (mathFont && mathFont !== 'auto' && mathFont !== 'default') return true;
+  const live = preamble.replace(/(^|[^\\])%.*$/gm, '$1');
+  for (const m of live.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g)) {
+    if (m[1].split(',').some(p => MATH_FONT_PACKAGES.includes(p.trim()))) return true;
+  }
+  return false;
+}
+
 /** does a family named in LaTeX (\olfont, a text style's font, the body's) mean this family */
 export const usesXfont = (families: (string | undefined)[]) => families.some(f => !!f && isXfont(f.split('|')[0]));
 
@@ -187,6 +218,26 @@ export const OLXFONT_DEF = String.raw`\ExplSyntaxOn
             \__olxfont_opts:nn {#1} {#2}
             \cs_set:Npn \encodingdefault {TU}
             \use:e { \exp_not:N \setmainfont {${XFONT_TEX_LATIN.replace(/ /g, '~')}} [ \exp_not:V \l__olxfont_opts_tl ] }
+            \__olxfont_math:
+          }
+      }
+    % the body in it: formulas in Lete Sans Math (as the editor draws them), unless the document chose a math font
+    \bool_new:N \l__olxfont_math_bool
+    \cs_new_protected:Npn \__olxfont_math:
+      {
+        \bool_set_false:N \l__olxfont_math_bool
+        \clist_map_inline:nn { ${MATH_FONT_PACKAGES.join(', ')} }
+          { \@ifpackageloaded {##1} { \bool_set_true:N \l__olxfont_math_bool \clist_map_break: } { } }
+        \bool_if:NF \l__olxfont_math_bool
+          {
+            \IfFontExistsTF { ${XFONT_TEX_MATH[0].file} }
+              {
+                \RequirePackage { amsmath }
+                \RequirePackage { unicode-math }
+                \setmathfont { ${XFONT_TEX_MATH[0].file} }
+                \IfFontExistsTF { ${XFONT_TEX_MATH[1].file} } { \setmathfont { ${XFONT_TEX_MATH[1].file} } [ version = bold ] } { }
+              }
+              { }
           }
       }
   }

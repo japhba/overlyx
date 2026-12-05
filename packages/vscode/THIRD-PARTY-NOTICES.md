@@ -37,6 +37,9 @@ It contains, or is a derivative of, the following third-party material:
   EB Garamond), subset by `scripts/build-editor-fonts.py` under family names of their own. SIL OFL 1.1,
   GUST Font License, the Bitstream Charter and Vera licences and CC BY 4.0 (Luciole). Every font's
   copyright and licence: `dist/webview/licenses/editor-fonts.txt`.
+- **Lete Sans Math** (https://github.com/abccsss/LeteSansMath) — SIL OFL 1.1. Converted to a MathJax font
+  (`letesans`, `scripts/build-mathjax-font.py`) for the formulas of documents set in Panacea; copyright and
+  licence: `dist/webview/licenses/panacea-OFL.txt`.
 
 Corresponding source: the extension is built from the OverLyX source tree. A copy of the
 complete corresponding source for any released .vsix is available to anyone on request —

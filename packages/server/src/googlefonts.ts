@@ -38,7 +38,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config, REPO_ROOT } from './config.ts';
 import { fontFileInfo, type FontFileInfo } from './fontinfo.ts';
-import { XFONT_AXES, XFONT_FAMILY, XFONT_FEATURES, XFONT_SAMPLE, XFONT_MEMBERS, XFONT_SLUG, XFONT_TEX_FALLBACKS, XFONT_TEX_LATIN, isXfont, memberRange, type XfontMember } from '@overlyx/core/xfont.ts';
+import { XFONT_AXES, XFONT_FAMILY, XFONT_FEATURES, XFONT_SAMPLE, XFONT_MEMBERS, XFONT_SLUG, XFONT_TEX_FALLBACKS, XFONT_TEX_LATIN, XFONT_TEX_MATH, isXfont, memberRange, type XfontMember } from '@overlyx/core/xfont.ts';
 
 export interface GoogleFontFile {
   style: 'normal' | 'italic'; weight: number; file: string;
@@ -564,7 +564,8 @@ async function xfontSlice(slug: string, file: string): Promise<boolean> {
 
 /**
  * Panacea's files for TeX (core xfont.ts): Google Sans Flex's variable file as for any Google font,
- * and the fallback fonts' variable files from google/fonts (Noto Sans SC is 17.8 MB: MAX_TEX_FILE),
+ * the fallback fonts' variable files from google/fonts (Noto Sans SC is 17.8 MB: MAX_TEX_FILE) and
+ * Lete Sans Math for its formulas (from its repository, optional),
  * fetched once — side by side, one download however many builds ask at once — and kept under their
  * own names. null: one of them could not be had (the PDF then prints the family's text in the
  * document's font, with a warning: OLXFONT_DEF).
@@ -575,11 +576,12 @@ function xfontTexFiles(): Promise<string[] | null> {
     const latin = await googleFont(XFONT_TEX_LATIN);
     if (!latin?.axes) return null;
     const dir = path.join(ROOT(), XFONT_SLUG + '-tex');
-    const got = await Promise.all(XFONT_TEX_FALLBACKS.map(async f => {
+    const wanted = [...XFONT_TEX_FALLBACKS.map(f => ({ ...f, url: rawUrl(f.repo) })), ...XFONT_TEX_MATH];
+    const got = await Promise.all(wanted.map(async f => {
       const abs = path.join(dir, f.file);
       if (fs.existsSync(abs)) return abs;
       try {
-        const r = await fetchImpl(rawUrl(f.repo), { signal: AbortSignal.timeout(180000) });
+        const r = await fetchImpl(f.url, { signal: AbortSignal.timeout(180000) });
         const data = r.ok ? Buffer.from(await r.arrayBuffer()) : null;
         if (!data?.length || data.length > MAX_TEX_FILE) throw new Error(`google/fonts answered ${r.status}`);
         fs.mkdirSync(dir, { recursive: true });
@@ -591,7 +593,9 @@ function xfontTexFiles(): Promise<string[] | null> {
         return null;
       }
     }));
-    return got.every(Boolean) ? [...latin.files.map(f => path.join(latin.dir, f.file)), ...(got as string[])] : null;
+    // (the formulas' font may be missing: the formulas stay the document's — OLXFONT_DEF)
+    const fallbacks = got.slice(0, XFONT_TEX_FALLBACKS.length);
+    return fallbacks.every(Boolean) ? [...latin.files.map(f => path.join(latin.dir, f.file)), ...got.filter((f): f is string => !!f)] : null;
   })().finally(() => { texTask = null; });
 }
 

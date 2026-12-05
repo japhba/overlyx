@@ -88,6 +88,12 @@ const SOURCES: Record<string, FontSource> = {
     woff2: import.meta.glob('../../fonts/@mathjax/mathjax-anodyne-font/chtml/woff2/*.woff2', { query: '?no-inline', import: 'default', eager: true }),
     dynamic: import.meta.glob('../../fonts/@mathjax/mathjax-anodyne-font/chtml/dynamic/*.js'),
   },
+  // Lete Sans Math (Lato's design, its MATH table): Panacea's formulas (core xfont.ts) — the same conversion
+  letesans: {
+    pkg: 'mathjax-letesans-font', load: () => import('../../fonts/@mathjax/mathjax-letesans-font/chtml.js'),
+    woff2: import.meta.glob('../../fonts/@mathjax/mathjax-letesans-font/chtml/woff2/*.woff2', { query: '?no-inline', import: 'default', eager: true }),
+    dynamic: import.meta.glob('../../fonts/@mathjax/mathjax-letesans-font/chtml/dynamic/*.js'),
+  },
   // beamer's default font theme (and sfmath …): Computer Modern's symbols, big operators and Greek, the
   // letters, digits and operator names from Computer Modern Sans — New Computer Modern has both
   beamer: {

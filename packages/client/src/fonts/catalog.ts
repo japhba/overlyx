@@ -23,6 +23,7 @@
  * "As in the document".
  */
 import { TEXT_X_HEIGHT } from './web/metrics.gen';
+import { isXfont } from '@overlyx/core/xfont.ts';
 
 export interface EditorFace {
   id: string;
@@ -112,6 +113,8 @@ export const MATH_FONTS: MathFont[] = [
   { id: 'fira', label: 'Fira Math', hint: 'sans-serif, Fira Sans', xHeight: 0.527, capHeight: 0.689 },
   // (OverLyX's conversion of Anodyne's MATH table: scripts/build-mathjax-font.py)
   { id: 'anodyne', label: 'Anodyne', hint: 'sans-serif, Anodyne: OverLyX’s own (Noto Sans Math’s design)', xHeight: 0.536, capHeight: 0.714 },
+  // (OverLyX's conversion of Lete Sans Math 0.63: Panacea's formulas, in the editor as in the PDF — core xfont.ts)
+  { id: 'letesans', label: 'Lete Sans Math', hint: 'sans-serif, Lato’s design: Panacea’s formulas', xHeight: 0.506, capHeight: 0.716 },
   // (New Computer Modern with sans-serif letters: editor/lyxmath/mathfonts.ts; beamer slides draw their formulas so)
   { id: 'beamer', label: 'Beamer’s default', hint: 'Computer Modern’s symbols with sans-serif letters, as beamer sets formulas', xHeight: 0.442, capHeight: 0.683 },
 ];
@@ -182,7 +185,12 @@ export const GOOGLE_FACE = 'gf:';
 
 export function editorFace(id: string): EditorFace {
   // (`gf:Inter|wdth=90|+onum`: the family, its axes and features drawn by the text styles — editor/paragraphsep.ts)
-  if (id.startsWith(GOOGLE_FACE)) { const name = id.slice(GOOGLE_FACE.length).split('|')[0]; return { id, label: name, hint: 'Google Fonts', text: `${JSON.stringify(name)}, ${CM}`, math: 'newcm', xHeight: 0.47 }; }
+  if (id.startsWith(GOOGLE_FACE)) {
+    const name = id.slice(GOOGLE_FACE.length).split('|')[0];
+    // (Panacea's formulas are Lete Sans Math, in the PDF too: core xfont.ts OLXFONT_DEF)
+    if (isXfont(name)) return { id, label: name, hint: 'every script', text: `${JSON.stringify(name)}, ${CM}`, math: 'letesans', xHeight: 0.51 };
+    return { id, label: name, hint: 'Google Fonts', text: `${JSON.stringify(name)}, ${CM}`, math: 'newcm', xHeight: 0.47 };
+  }
   id = FORMER_FACES[id] ?? id;
   return EDITOR_FACES.find(f => f.id === id) ?? EDITOR_FACES[0];
 }

@@ -5661,6 +5661,21 @@ selection at once.
     variable files from google/fonts into `ol-fonts/xfont/` (`xfontTexFiles`: fetched once, side by
     side). A build with all of them peaks at ~0.85 GB; the first one takes ~2.5 minutes (43 MB of
     downloads, luaotfload's names database), later ones seconds.
+  - **Its formulas** are Lete Sans Math (Chenjing Bu, Daniel Flipo; Lato's design, OFL; x-height and
+    cap height within 1 % of Google Sans Flex's) where Panacea is a document's *body* font (Text styles ▸
+    Normal text, Document ▸ Fonts, a markdown document's `mainfont`) and the document chose no math font:
+    in the PDF `\olmainfont{Panacea}` loads unicode-math with `\setmathfont{xfont-lete-sans-math.otf}`
+    (and its Bold as the bold math version) — not when unicode-math or a math font package (newtxmath,
+    mathpazo, kpfonts, … `MATH_FONT_PACKAGES`) is loaded; in the editor the face `gf:Panacea` draws
+    formulas in the MathJax font `letesans` (`fonts/@mathjax/mathjax-letesans-font`, made by
+    `scripts/build-mathjax-font.py` from LeteSansMath.otf + -Bold.otf: 10 s, 0.77 MB, 43 woff2 files),
+    which Settings ▸ Editor ▸ Math font also offers — by the same rule as the PDF (`choosesMathFont`:
+    LyX's math font with non-TeX fonts, a markdown `mathfont` — `\overlyx_mathfont` in its header — or
+    such a package in the preamble: then New Computer Modern, as for any Google font;
+    `fonts/editorfont.ts`). The two files come with the TeX files (from
+    github.com/abccsss/LeteSansMath, optional: without them the formulas stay the document's). Runs of
+    Panacea in another body font keep the document's formulas, and decks' formulas are the runtime's
+    MathJax (New Computer Modern) whatever the deck's font.
   - **Disk**: everything lives in `data/cache/google-fonts/` (`<member>-web/` slices, `xfont-tex/`,
     `google-sans-flex/`): fully warmed ~18 MB of slices (367) and 42 MB for TeX; each project that builds
     with it keeps ~21 MB of luaotfload's cache in its sandbox home (`data/sandbox-homes/`). On

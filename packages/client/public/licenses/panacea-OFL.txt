@@ -14,6 +14,14 @@ Noto Sans — Greek, Cyrillic, Devanagari
   Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 Noto Sans SC, Noto Sans JP, Noto Sans KR — Chinese, Japanese, Korean
   Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+Lete Sans Math 0.63 — its formulas, when it is a document's body font (the PDF takes the font as it is;
+  the editor draws them with OverLyX's conversion of it to a MathJax font, `letesans`, made by
+  scripts/build-mathjax-font.py: a Modified Version under the OFL, not named with the Reserved Font Name)
+  Copyright (c) 2010-2019, Łukasz Dziedzic (dziedzic@typoland.com), with Reserved Font Name Lato.
+  Copyright (c) 2018-2021, Xiangdong Zeng <xdzeng96@gmail.com>.
+  Copyright (c) 2020-2024, Chenjing Bu <buchenjing@gmail.com>.
+  Copyright (c) 2024, Daniel Flipo <daniel.flipo@free.fr>
+  (https://github.com/abccsss/LeteSansMath)
 
 All of them under the SIL Open Font License, Version 1.1, reproduced below
 (also at https://openfontlicense.org).
