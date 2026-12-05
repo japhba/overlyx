@@ -102,7 +102,14 @@ blend.
   numbering walk (`plugins/numbering.ts`) records what each label names — LaTeX's `\@currentlabel`
   where it stands, within its group — and puts it on the references (`spec.olRef`;
   `editor/refdisplay.ts` makes the text, `nodeviews/leaf.ts` shows it); typing inside a paragraph
-  maps those decorations, a structural change (a figure inserted above) walks again.
+  maps those decorations, a structural change (a figure inserted above) walks again. The counters
+  number as the document's class and preamble say (`numbering.ts counterScheme`, read when the
+  settings change: book/report by chapter, `\numberwithin`, `\newtheorem`'s shared and `[section]`
+  counters, one counter per float type, a longtable's caption a table's, `\tag`, subequations).
+  Where the editor cannot know the PDF's number it shows the label instead of claiming one: a
+  child document's counts (they continue its master's — "#" on its captions, theorems and
+  formulas), sections of classes that number them their own way (IEEEtran, REVTeX), a label inside
+  raw TeX; `\pageref`'s and `\vref`'s page is "#".
 * **Notes and comments**: LyX-style notes (Note / Comment / Greyed out) and OverLyX comment
   threads (author, time, replies, resolve) are kept in the `.tex` file as `%%` comment blocks.
   On screen a note is a yellow sticky and a greyed-out part a quiet grey box. A comment thread is a
