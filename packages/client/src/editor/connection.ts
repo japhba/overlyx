@@ -24,6 +24,10 @@
  *   again when that could have changed: the tab comes back or gets the focus, the network comes
  *   back, somebody signs in in another tab — and by itself after 5 s, 10 s, 20 s … once a minute
  *   at most (access given a moment later, a race, is not waited out for a minute).
+ * - A document the server could not open yet (its worker gave up on it — too slow, or gone twice:
+ *   server docs.ts pauses it for minutes) is closed with 1013, "try again later". It is no network
+ *   failure either: the editor says so instead of "offline" and tries again on the refusals' back-off
+ *   (5 s, 10 s … once a minute) instead of y-websocket's 2.5 s — which old bundles keep doing.
  */
 import type { WebsocketProvider } from 'y-websocket';
 import { CLOSE_SIGNED_OUT, CLOSE_NO_ACCESS } from '@overlyx/core/collab/connect.ts';
@@ -36,6 +40,8 @@ export const RECONNECT_GRACE_MS = 8000;
 export const PROBE_MS = 4000;
 /** when a refused editor tries again by itself: after REFUSED_FIRST_MS, then twice as long each time, REFUSED_RETRY_MS at most */
 export const REFUSED_FIRST_MS = 5000, REFUSED_RETRY_MS = 60000;
+/** the server could not open the document now (WebSocket's "try again later"; server ws.ts) */
+export const CLOSE_TRY_LATER = 1013;
 /** message type of the server's heartbeat, and of the ping it answers with one (server ws.ts) */
 const MSG_PING = 4;
 
@@ -89,6 +95,10 @@ export function watchConnection(provider: WebsocketProvider, opts: WatchOptions,
   let probeTimer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   const clear = (t: ReturnType<typeof setTimeout> | null) => { if (t) clearTimeout(t); return null; };
+  // y-websocket asks whether to reconnect after a server's close (its own rule: not after 4400–4499);
+  // after "try again later" this watch does, on its own back-off
+  const reconnects = provider.shouldReconnect;
+  provider.shouldReconnect = (ev, p) => ev.code !== CLOSE_TRY_LATER && reconnects(ev, p);
 
   /** a new socket now, whatever the back-off says */
   const restart = () => { if (!usable()) return; provider.disconnect(); provider.connect(); };
@@ -130,7 +140,7 @@ export function watchConnection(provider: WebsocketProvider, opts: WatchOptions,
     probeTimer = clear(probeTimer);
     if (ev) lastInfo = `closed with code ${ev.code}${ev.reason ? ': ' + ev.reason : ''}`;
     noteDisconnected();
-    const why: Refusal | null = ev?.code === CLOSE_SIGNED_OUT ? 'signed-out' : ev?.code === CLOSE_NO_ACCESS ? 'no-access' : null;
+    const why: Refusal | null = ev?.code === CLOSE_SIGNED_OUT ? 'signed-out' : ev?.code === CLOSE_NO_ACCESS ? 'no-access' : ev?.code === CLOSE_TRY_LATER ? 'try-later' : null;
     if (why) {
       retryTimer = clear(retryTimer);
       retryTimer = setTimeout(() => { retryTimer = null; restart(); }, Math.min(REFUSED_RETRY_MS, REFUSED_FIRST_MS * 2 ** refusals++));
@@ -152,8 +162,8 @@ export function watchConnection(provider: WebsocketProvider, opts: WatchOptions,
     if (!provider.wsconnected && !provider.wsconnecting) restart();
     else if (provider.wsconnected) renewPresence();
   };
-  // a refused editor: what could have changed its answer
-  const onChance = () => { if (refused && !provider.wsconnected && !provider.wsconnecting) restart(); };
+  // a refused editor: what could have changed its answer (nothing done here makes the server open a document sooner)
+  const onChance = () => { if (refused && refused !== 'try-later' && !provider.wsconnected && !provider.wsconnecting) restart(); };
   const onStorage = (ev: Event) => { if ((ev as StorageEvent).key === USER_KEY) onChance(); };
   env.window.addEventListener('online', onOnline);
   env.window.addEventListener('offline', onOffline);
@@ -173,6 +183,7 @@ export function watchConnection(provider: WebsocketProvider, opts: WatchOptions,
     detail: () => (env.online() ? 'no WebSocket connection to the server' : 'the browser reports no network connection') + (lastInfo ? ` (${lastInfo})` : '') + ' — reconnecting automatically',
     destroy() {
       destroyed = true;
+      provider.shouldReconnect = reconnects;
       graceTimer = clear(graceTimer); probeTimer = clear(probeTimer); retryTimer = clear(retryTimer);
       provider.off('status', onStatus);
       provider.off('sync', onSync);

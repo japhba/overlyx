@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import type { SaveState, PresenceUser } from '../editor/editor';
-import { refusalLabel, refusalTitle } from '../editor/refusal';
+import { refusalLabel, refusalTitle, refusalWord } from '../editor/refusal';
 import { AvatarContent, AgentBadge, initials } from './Avatar';
 import { inkOn } from './contrast';
 import { pdfStatus, useTicker, type PdfStatusInput } from './pdfstatus';
@@ -171,7 +171,7 @@ export function StatusBar({ layout, markdown, status, chord, message, save, trac
   return (
     <div class="statusbar">
       {start}
-      <span><span class={'dot' + (status.connected ? ' on' : '')} />{status.connected ? (status.synced ? 'connected' : 'syncing…') : save.state === 'connecting' ? 'connecting…' : save.refused ? (save.refused === 'signed-out' ? 'signed out' : 'no access') : 'offline'}</span>
+      <span><span class={'dot' + (status.connected ? ' on' : '')} />{status.connected ? (status.synced ? 'connected' : 'syncing…') : save.state === 'connecting' ? 'connecting…' : save.refused ? refusalWord(save.refused) : 'offline'}</span>
       {docLabel && <span class="doclabel" title="Document under the cursor">{docLabel}</span>}
       {document.documentElement.dataset.ui === 'modern' ? <span class="sb-style" title="Paragraph style at the cursor">{styleLabel(layout, 'modern', markdown)}</span> : <span class="sb-style" title="Current paragraph layout">{styleLabel(layout, 'classic', markdown)}</span>}
       {readOnly && <span class="readonly-badge" title="This project was shared with you for viewing: you can read and compile it, but not change it">👁 view only</span>}

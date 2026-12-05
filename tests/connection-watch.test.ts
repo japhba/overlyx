@@ -10,7 +10,7 @@ import * as Y from 'yjs';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import { WebsocketProvider } from 'y-websocket';
-import { watchConnection, PROBE_MS, RECONNECT_GRACE_MS, REFUSED_FIRST_MS, REFUSED_RETRY_MS, type ConnectionWatch, type WatchEnv } from '../packages/client/src/editor/connection';
+import { watchConnection, PROBE_MS, RECONNECT_GRACE_MS, REFUSED_FIRST_MS, REFUSED_RETRY_MS, CLOSE_TRY_LATER, type ConnectionWatch, type WatchEnv } from '../packages/client/src/editor/connection';
 import { CLOSE_SIGNED_OUT, CLOSE_NO_ACCESS } from '../packages/core/src/collab/connect.ts';
 
 class FakeSocket {
@@ -175,6 +175,38 @@ describe('a refused connection', () => {
     expect(FakeSocket.all).toHaveLength(1);
     active = true;
     env.window.dispatchEvent(new Event('focus'));
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+});
+
+describe('a document the server could not open yet (1013, try again later)', () => {
+  it('says so instead of "offline", and tries again 5 s, 10 s … apart instead of every 2.5 s; a sync ends it', () => {
+    last().open(); last().shut(CLOSE_TRY_LATER, 'the server could not open the document yet');
+    expect(watch.refused()).toBe('try-later');
+    expect(refusals).toEqual(['try-later']);
+    const gaps: number[] = [];
+    let since = 0;
+    for (let t = 0; t < 4 * REFUSED_RETRY_MS; t += 100) {
+      vi.advanceTimersByTime(100); since += 100;
+      if (last().readyState === 0) { gaps.push(since); since = 0; last().open(); last().shut(CLOSE_TRY_LATER); }
+    }
+    expect(gaps.slice(0, 5)).toEqual([REFUSED_FIRST_MS, 2 * REFUSED_FIRST_MS, 4 * REFUSED_FIRST_MS, 8 * REFUSED_FIRST_MS, REFUSED_RETRY_MS]);
+    expect(watch.refused()).toBe('try-later');
+    // nothing done in this window opens it sooner: the focus asks nothing
+    const n = FakeSocket.all.length;
+    env.window.dispatchEvent(new Event('focus'));
+    expect(FakeSocket.all).toHaveLength(n);
+    vi.advanceTimersByTime(REFUSED_RETRY_MS);
+    connected();
+    expect(watch.refused()).toBe(null);
+    expect(watch.offline()).toBe(false);
+  });
+
+  it('a close for any other reason is still y-websocket\'s to retry', () => {
+    connected();
+    last().shut(1011, 'internal error');
+    expect(watch.refused()).toBe(null);
+    vi.advanceTimersByTime(3000);
     expect(FakeSocket.all).toHaveLength(2);
   });
 });

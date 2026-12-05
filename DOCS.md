@@ -4761,6 +4761,10 @@ How it works, in order of what happens when you open a document:
    by itself 5 s, 10 s, 20 s … apart, once a minute at most. Editors that do not ask (bundles from before, the whiteboard) get the bare 401 /
    403 as before — y-websocket stops for good after a close in 4400–4499, which they would not get
    over.
+   A document the server **could not open yet** (its worker gave up on it, step 1's pause) is closed
+   with 1013, *try again later*: no network failure either. The editor says *Not opened on the server
+   yet — trying again* and tries on the same back-off (5 s … once a minute; it tells y-websocket not to
+   retry after 1013, `shouldReconnect`), not every 2.5 s; bundles from before keep y-websocket's retries.
 4. **Back online.** y-websocket reconnects; the Yjs sync sends the offline edits and receives
    everybody else's. Because the document is a CRDT, concurrent edits merge without conflicts
    (two people editing the same sentence simply both get their words in, one word after the other);

@@ -1,8 +1,23 @@
-/** Why the server refuses an editor's connection (editor/connection.ts), and how the editors' indicators say it. */
-export type Refusal = 'signed-out' | 'no-access';
+/**
+ * Why the server does not take an editor's connection (editor/connection.ts), and how the editors'
+ * indicators say it: the session was signed out, the user has no access to the document, or the
+ * server could not open the document yet (it tries again).
+ */
+export type Refusal = 'signed-out' | 'no-access' | 'try-later';
 
-export const refusalLabel = (r: Refusal): string => (r === 'signed-out' ? 'Signed out — reload the page to sign in' : 'No access');
+const LABELS: Record<Refusal, string> = {
+  'signed-out': 'Signed out — reload the page to sign in',
+  'no-access': 'No access',
+  'try-later': 'Not opened on the server yet — trying again',
+};
+const TITLES: Record<Refusal, string> = {
+  'signed-out': 'This browser’s sign-in has ended (signed out elsewhere, or it expired). Changes made since are kept in this browser: reload the page and sign in, and they are saved.',
+  'no-access': 'You do not have access to this file (any more): changes made here cannot be saved. It reconnects by itself if access is given back.',
+  'try-later': 'The server could not open this document just now (it took too long; the server pauses it for a few minutes). Your connection is fine: changes made here are kept in this browser and saved once the server opens it. It tries again by itself.',
+};
+/** the status bar's word beside its dot */
+const WORDS: Record<Refusal, string> = { 'signed-out': 'signed out', 'no-access': 'no access', 'try-later': 'not opened yet' };
 
-export const refusalTitle = (r: Refusal): string => (r === 'signed-out'
-  ? 'This browser’s sign-in has ended (signed out elsewhere, or it expired). Changes made since are kept in this browser: reload the page and sign in, and they are saved.'
-  : 'You do not have access to this file (any more): changes made here cannot be saved. It reconnects by itself if access is given back.');
+export const refusalLabel = (r: Refusal): string => LABELS[r];
+export const refusalTitle = (r: Refusal): string => TITLES[r];
+export const refusalWord = (r: Refusal): string => WORDS[r];
