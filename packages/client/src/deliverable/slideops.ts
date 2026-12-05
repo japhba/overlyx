@@ -36,6 +36,25 @@ export function pickSlide(s: SlideSel, i: number, how: SlidePick, n: number): Sl
   return { sel: [i], anchor: i, current: i };
 }
 
+/**
+ * The slide an undo or a redo changed, to show it (PowerPoint's and Keynote's undo go to the slide they change;
+ * the editor stayed on the index it was on — after Ctrl+D, Ctrl+Z it showed the slide after the one duplicated):
+ * the first slide whose source differs between `before` and `after`; where slides went, the one before them (the
+ * one duplicated, the one a new slide was made after); null when no slide changed (the stylesheet, the head).
+ * Numbers are read as one first — a slide number or count field on every slide renumbered is no change of those
+ * slides — and only when nothing else differs as written.
+ */
+export function slideChangedBy(before: string, after: string): number | null {
+  const slidesOf = (text: string) => { const { doc, text: t } = parseSource(text); return slideElements(doc).map(e => { const r = outerRange(e); return t.slice(r.from, r.to); }); };
+  const a = slidesOf(before), b = slidesOf(after);
+  const first = (same: (x: string, y: string) => boolean) => { let i = 0; while (i < a.length && i < b.length && same(a[i], b[i])) i++; return i; };
+  const digits = /\d+/g;
+  let i = first((x, y) => x.replace(digits, '0') === y.replace(digits, '0'));
+  if (i === a.length && i === b.length) i = first((x, y) => x === y);
+  if (i === a.length && i === b.length) return null;
+  return b.length < a.length ? Math.max(0, i - 1) : Math.min(i, b.length - 1);
+}
+
 /** the selection kept inside a deck of `n` slides (the slide shown: selected) */
 export function clampSel(sel: readonly number[], current: number, n: number): number[] {
   const out = sorted(sel).filter(k => k >= 0 && k < n);

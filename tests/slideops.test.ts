@@ -4,7 +4,7 @@
  * text — with the master's follow-ups (linked objects, slide numbers) still right.
  */
 import { describe, it, expect } from 'vitest';
-import { pickSlide, clampSel, moveSlidesOps, stepSlidesOps, removeSlidesOps, duplicateSlidesOps, skipSlidesOps } from '../packages/client/src/deliverable/slideops.ts';
+import { pickSlide, clampSel, slideChangedBy, moveSlidesOps, stepSlidesOps, removeSlidesOps, duplicateSlidesOps, skipSlidesOps } from '../packages/client/src/deliverable/slideops.ts';
 import { followUps } from '../packages/client/src/deliverable/deckmaster.ts';
 import { applySplices, opSplices, parseSource, type HtmlOp } from '../packages/core/src/html/source.ts';
 import { reviewOps } from '../packages/core/src/html/review.ts';
@@ -101,5 +101,27 @@ describe('several slides duplicated, deleted, skipped', () => {
     const back = skipSlidesOps(out, [1, 2])!;
     expect(back.on).toBe(false);
     expect(edit(out, back.ops)).not.toContain('data-ol-skip');
+  });
+});
+
+describe('the slide an undo or a redo changed (shown, as PowerPoint and Keynote do)', () => {
+  const titles = (ts: string[]) => deck(ts.map((t, i) => slide(t, i + 1)).join('\n\n'));
+  it('a copy taken back: the slide it was a copy of; put back: the copy', () => {
+    // Ctrl+D on C (index 2), then Ctrl+Z: the copy at 3 goes — the numbers after it renumbered — and C is shown, not D
+    const dup = titles(['A', 'B', 'C', 'C', 'D', 'E']);
+    expect(slideChangedBy(dup, five)).toBe(2);
+    expect(slideChangedBy(five, dup)).toBe(3);
+  });
+  it('a deleted slide back: that slide; a new slide after the cover taken back: the cover', () => {
+    expect(slideChangedBy(titles(['A', 'B', 'D', 'E']), five)).toBe(2);
+    expect(slideChangedBy(titles(['A', 'New', 'B', 'C', 'D', 'E']), five)).toBe(0);
+  });
+  it('a change on one slide: that slide; numbers as such count when nothing else changed; the head alone: none', () => {
+    expect(slideChangedBy(five, five.replace('<h2>D</h2>', '<h2>Dee</h2>'))).toBe(3);
+    expect(slideChangedBy(five, five.replace('<h2>D</h2>', '<h2>D2</h2>'))).toBe(3);
+    expect(slideChangedBy(five, five.replace('<style>', '<style>h2{color:red}'))).toBeNull();
+    // a slide count on every slide ("3 / 5") changes on every slide when one goes: still the slide that went
+    const counted = (ts: string[]) => deck(ts.map((t, i) => `<section class="slide"><h2>${t}</h2><p>${i + 1} / ${ts.length}</p></section>`).join('\n'));
+    expect(slideChangedBy(counted(['A', 'B', 'C', 'C', 'D']), counted(['A', 'B', 'C', 'D']))).toBe(2);
   });
 });

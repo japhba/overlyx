@@ -44,6 +44,7 @@ import { isFromRuntime, RAIL_NUM, ASIDE_ATTR } from './protocol';
 import type { PlaceTo } from './runtime/place';
 import { copyLinkAt, placeQuery, type Place } from '../editor/permalink';
 import { rebasedSplices, rebaseObjectPaths, objectHtml, imageHtml, insertPlace, newSlideHtml, nextPageHtml, slideDesigns, slidePaths, slideNotes, notesOp, sourceRange, inlineSvgHtml, guidesIn } from './sourceops';
+import { slideChangedBy } from './slideops';
 import { GUIDES_ATTR, LAYOUT_MARGINS_ATTR, layoutMarginGuides, parseGuides, masterGuides, formatGuides, withGuide, type Guide } from './guides';
 import { deckMargins, deckDesign, builtInLayouts, savedLayouts, isTitleSlide, titleAndBody, layoutFromSlide, saveLayoutOp, applyLayoutOp, placeholderObject, layoutThumb, deckColors, PH_ATTR, PH_LABELS, PH_ROLES, LAYOUT_ATTR, type PhRole, type DesignLooks, type DeckDesign, type Layout } from './decklayouts';
 import { LayoutPicker, type LayoutCard } from './LayoutPicker';
@@ -865,6 +866,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
    * that slide's new element parsed in the frame, not the whole page (half a MB on a deck with much ink)
    */
   const patches = useRef(new Map<number, SourcePatch | null>());
+  /** an undo or a redo changed this slide: shown when the canvas lays out this version (its 'layout') */
+  const undoneAt = useRef<{ version: number; slide: number } | null>(null);
   /** the version each frame was sent last */
   const sentTo = useRef({ canvas: -1, rail: -1, present: -1 });
   /** the presenting frame has started and takes the versions of the text (presentReady) */
@@ -920,7 +923,13 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
   useEffect(() => {
     const offs = [
       // (strokes following one another: the editor's own panels brought up to date once the pen rests — the frames have them at once)
-      host.onChange(origin => { sendSource(origin === 'canvas'); codeSync(origin); if (origin === 'canvas' && performance.now() - lastInkAt.current < 800) rerenderSoon(); else rerender(); }),
+      host.onChange(origin => {
+        // (an undo or a redo: the slide it changed is shown once the canvas has it — slideops slideChangedBy)
+        const before = origin === 'undo' && kindRef.current === 'deck' ? versions.current.get(version.current) : undefined;
+        sendSource(origin === 'canvas'); codeSync(origin);
+        if (before !== undefined) { const slide = slideChangedBy(before, host.text()); undoneAt.current = slide === null ? null : { version: version.current, slide }; }
+        if (origin === 'canvas' && performance.now() - lastInkAt.current < 800) rerenderSoon(); else rerender();
+      }),
       host.onStatus(() => setOnline(host.online())),
       host.onReady(() => { setSynced(true); sendSource(true); }),
       host.onPeers(peers => { peersRef.current = peers; toCanvas({ ol: 'peers', peers }); toRail({ ol: 'peers', peers }); }),
@@ -1389,6 +1398,13 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
             if (m.width) setPageW(m.width);
             if (m.height) setPageH(m.height);
             setSolo(prev => sameSolo(prev, m.solo ?? null) ? prev : m.solo ?? null);
+            // the slide an undo or a redo changed, once the canvas has laid out its version
+            const u = undoneAt.current;
+            if (u && m.version !== null && m.version >= u.version) {
+              undoneAt.current = null;
+              const k = Math.min(u.slide, m.slides.length - 1);
+              if (k >= 0 && k !== currentRef.current) { setCurrent(k); toCanvas({ ol: 'scrollTo', slide: k, smooth: false }); toRail({ ol: 'current', slide: k }); }
+            }
             const p = pending.current;
             // An older layout cannot acknowledge an insertion the canvas has not applied yet.
             if (p && m.version === version.current) {

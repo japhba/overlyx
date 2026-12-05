@@ -84,7 +84,7 @@ function setup(pendingValue: Pending | null = null) {
   runtime.link(slide.firstElementChild, sourceSlide.firstElementChild);
   const host = createContext({
     canvasFrame: { current: canvas }, railFrame: { current: rail }, presentFrame: { current: present },
-    pending, version, host: { setSelection }, canvasSelection: { current: null }, themeRef: { current: false },
+    pending, version, host: { setSelection }, canvasSelection: { current: null }, themeRef: { current: false }, undoneAt: { current: null },
     setKind: vi.fn(), setSlides: vi.fn(), setPageW: vi.fn(), setPageH: vi.fn(),
     setSolo: (update: (previous: null) => unknown) => update(null), setSel,
     toCanvas: (message: ToRuntime) => {

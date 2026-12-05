@@ -90,7 +90,7 @@ function setup() {
     pending, version: { current: 7 }, selRef, tool: 'select', presenting: false,
     typeAhead: { current: null }, textAhead: { current: false }, editingTextRef: { current: false },
     nodeEdRef: { current: null }, readOnlyRef: { current: false }, setToolState,
-    themeRef: { current: false }, setTheme: vi.fn(),
+    themeRef: { current: false }, setTheme: vi.fn(), undoneAt: { current: null },
     // (the slide rail's keys — arrows, Delete, Ctrl+D after a click on a slide there: no slide was clicked here)
     railKeys: { current: false }, railKey: () => false,
     setKind: vi.fn(), setSlides: vi.fn(), setPageW: vi.fn(), setPageH: vi.fn(),

@@ -15,7 +15,8 @@ import type { Refusal } from '../editor/refusal';
 export type { Splice };
 
 /** what made a change: the canvas or the toolbar ('canvas'), the code view ('code'), anybody else */
-export type ChangeOrigin = 'canvas' | 'code' | 'remote';
+/** who changed the text: the canvas, the Code view, an undo or a redo here (shown where it was: slideops slideChangedBy), anybody else */
+export type ChangeOrigin = 'canvas' | 'code' | 'undo' | 'remote';
 
 export type Peer = PeerInfo;
 export interface DeliverableSaveState { pending: boolean; localPending?: boolean; localError?: string; state: 'saved' | 'saving' | 'offline' | 'connecting' | 'stale';

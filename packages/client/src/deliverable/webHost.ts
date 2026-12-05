@@ -303,7 +303,7 @@ export function webHost(id: string, user: User): DeliverableHost & { destroy(): 
       } finally { if (separateUndo) undo.stopCapturing(); }
     },
     onChange(cb) {
-      const f = (_e: Y.YTextEvent, tr: Y.Transaction) => cb((tr.origin === 'canvas' || tr.origin === 'code' ? tr.origin : 'remote') as ChangeOrigin);
+      const f = (_e: Y.YTextEvent, tr: Y.Transaction) => cb((tr.origin === 'canvas' || tr.origin === 'code' ? tr.origin : tr.origin === undo ? 'undo' : 'remote') as ChangeOrigin);
       text.observe(f);
       return () => text.unobserve(f);
     },
