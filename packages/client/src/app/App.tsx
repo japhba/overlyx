@@ -87,7 +87,7 @@ import { clearLocalData } from './localData';
 import { createEditor, moveLocalCopies, type EditorHandle, type SaveState } from '../editor/editor';
 import { refreshMacros } from '../editor/macrodefs';
 import { describeChange } from '../editor/assembly';
-import { useProjectEvents, deletedHere, siblingDocument, SHARE_FOLDER_EVENT } from './FileBrowser';
+import { useProjectEvents, deletedHere, movedHere, siblingDocument, SHARE_FOLDER_EVENT } from './FileBrowser';
 import { newerVersionAvailable, onUpdateCheckAsked, reloadHeld } from './update';
 import { generateLyx } from './SourcePane';
 import { editorContext, viewDocId } from '../editor/context';
@@ -1077,6 +1077,9 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
       onGone: (reason) => {
         if (cancelled) return;
         if (/reset/.test(reason)) return;   // handled by the epoch / stale-history flow
+        // renamed or moved in the explorer here: the tab opens it under its new name
+        const moved = movedHere.get(docId);
+        if (moved) { movedHere.delete(docId); location.hash = '#/' + moved; return; }
         // deleted in the explorer here: no alarm; elsewhere: say so. Either way the tab goes on to
         // another document of the folder (the start screen only when the project has none left)
         const mine = deletedHere.delete(docId);

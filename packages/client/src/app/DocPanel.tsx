@@ -128,7 +128,7 @@ export function DocPanel({ current, currentDoc, refreshKey, outline, activePos, 
 
   const fetchStatic = (id: string) => {
     // (offline — no answer at all — the entry just stays without headings; a server's refusal is said, with the file)
-    api.docOutline(id).then(r => setStatics(s => ({ ...s, [id]: r.headings }))).catch(e => { setStatics(s => ({ ...s, [id]: s[id] ?? [] })); if ((e as { status?: number }).status) notify(`Could not read the outline of ${id.split('/').pop()}: ${(e as Error).message}`, 'error'); });
+    api.docOutline(id).then(r => setStatics(s => ({ ...s, [id]: r.headings }))).catch(e => { setStatics(s => ({ ...s, [id]: s[id] ?? [] })); if ((e as { status?: number }).status && (e as { status?: number }).status !== 404) notify(`Could not read the outline of ${id.split('/').pop()}: ${(e as Error).message}`, 'error'); });
   };
   const toggle = (id: string) => {
     const open = !expanded[id];
