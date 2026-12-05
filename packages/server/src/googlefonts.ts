@@ -28,15 +28,16 @@
  * it) and "Anodyne Variable", its text as a variable font, which \olfont takes for any weight, width
  * and grade (core fontface.ts). LuaTeX caches a font the first time a build loads it, and Anodyne's
  * faces take ~0.8 GB each to cache — all at once is more than a build may use: houseFontWarmups.
- * The everything font (core xfont.ts, a prototype) is a house family made of Google's fonts instead:
- * one family of its members' css2 slices by Unicode range, fetched slice by slice (xfontFont).
+ * Panacea, the everything font (core xfont.ts), is a house family made of Google's fonts instead:
+ * one family of its members' css2 slices by Unicode range, fetched slice by slice (xfontFont); to TeX
+ * Google Sans Flex and its fallback fonts' variable files (xfontTexFiles).
  */
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, REPO_ROOT } from './config.ts';
 import { fontFileInfo, type FontFileInfo } from './fontinfo.ts';
-import { XFONT_AXES, XFONT_FAMILY, XFONT_FEATURES, XFONT_MEMBERS, XFONT_SLUG, isXfont, memberRange, type XfontMember } from '@overlyx/core/xfont.ts';
+import { XFONT_AXES, XFONT_FAMILY, XFONT_FEATURES, XFONT_MEMBERS, XFONT_SLUG, XFONT_TEX_FALLBACKS, XFONT_TEX_LATIN, isXfont, memberRange, type XfontMember } from '@overlyx/core/xfont.ts';
 
 export interface GoogleFontFile {
   style: 'normal' | 'italic'; weight: number; file: string;
@@ -407,8 +408,21 @@ export async function provideFaceFonts(tex: string, buildDir: string): Promise<s
   const root = path.join(buildDir, 'ol-fonts');
   let provided = 0;
   for (const name of families) {
-    // (the everything font has no files for TeX yet: the PDF prints its text in the document's font)
-    const g = isXfont(name) ? null : await googleFont(name);
+    // (the everything font: Google Sans Flex and its fallback fonts, OLFONT_DEF finds them by name and file)
+    if (isXfont(name)) {
+      const x = await xfontTexFiles();
+      if (!x) continue;
+      provided++;
+      const sub = path.join(root, XFONT_SLUG);
+      fs.mkdirSync(sub, { recursive: true });
+      for (const from of x) {
+        const dest = path.join(sub, path.basename(from));
+        try { if (fs.statSync(dest).size === fs.statSync(from).size) continue; } catch { /* not there */ }
+        fs.copyFileSync(from, dest);
+      }
+      continue;
+    }
+    const g = await googleFont(name);
     if (!g) continue;
     provided++;
     const sub = path.join(root, g.slug);
@@ -513,6 +527,36 @@ async function xfontSlice(slug: string, file: string): Promise<boolean> {
   })();
   sliceTasks.set(key, task);
   return task;
+}
+
+/**
+ * The everything font's files for TeX (core xfont.ts): Google Sans Flex's variable file as for any
+ * Google font, and the fallback fonts' variable files from google/fonts (Noto Sans SC is 17.8 MB:
+ * MAX_TEX_FILE), fetched once and kept under their own names. null: one of them could not be had.
+ */
+async function xfontTexFiles(): Promise<string[] | null> {
+  const latin = await googleFont(XFONT_TEX_LATIN);
+  if (!latin?.axes) return null;
+  const dir = path.join(ROOT(), XFONT_SLUG + '-tex');
+  const files = latin.files.map(f => path.join(latin.dir, f.file));
+  for (const f of XFONT_TEX_FALLBACKS) {
+    const abs = path.join(dir, f.file);
+    if (!fs.existsSync(abs)) {
+      try {
+        const r = await fetchImpl(rawUrl(f.repo), { signal: AbortSignal.timeout(180000) });
+        const data = r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+        if (!data?.length || data.length > MAX_TEX_FILE) return null;
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(abs + '.part', data);
+        fs.renameSync(abs + '.part', abs);
+      } catch (e) {
+        console.warn(`[fonts] ${f.family} for ${XFONT_FAMILY}: ${(e as Error).message}`);
+        return null;
+      }
+    }
+    files.push(abs);
+  }
+  return files;
 }
 
 /** the family's name in its own face: Google Sans Flex's slice with the capitals */

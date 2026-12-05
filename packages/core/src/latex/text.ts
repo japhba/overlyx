@@ -9,6 +9,7 @@ import type { ExportContext, RunParams } from './context.ts';
 import type { TexStream } from './stream.ts';
 import { isForced } from './unicode.ts';
 import { parseFace, faceLatexOpen } from '../fontface.ts';
+import { isXfont } from '../xfont.ts';
 
 /* ------------------------------------------------------------ characters */
 
@@ -260,7 +261,7 @@ export function openFont(ctx: ExportContext, os: TexStream, rp: RunParams, f: Ef
     }
   }
   // a font by name: \olfont[axes][features]{Family}{…} (the managed block defines it: OLFONT_DEF)
-  if (f.face) { const face = parseFace(f.face); if (face) { ctx.features.require('olfont'); w(faceLatexOpen(face)); } }
+  if (f.face) { const face = parseFace(f.face); if (face) { ctx.features.require(isXfont(face.family) ? ['olfont', 'olxfont'] : 'olfont'); w(faceLatexOpen(face)); } }
   if (f.family) { const cmd = FAMILY_CMDS[f.family]; if (cmd) w('\\' + cmd + '{'); }
   if (f.series) { const cmd = SERIES_CMDS[f.series]; if (cmd) w('\\' + cmd + '{'); }
   if (f.shape) { const cmd = SHAPE_CMDS[f.shape]; if (cmd) w('\\' + cmd + '{'); }

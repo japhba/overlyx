@@ -2,10 +2,11 @@
  * The everything font (core xfont.ts, server googlefonts.ts): one family made of its members' css2
  * slices by Unicode range — Google Sans Flex for Latin, Noto Sans for Greek and Cyrillic, Noto Sans
  * SC / JP / KR for CJK — fetched from Google only when a page asks for a slice; decks link the
- * members from Google Fonts.
+ * members from Google Fonts; a PDF gets Google Sans Flex with the others as luaotfload fallback fonts.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -18,7 +19,11 @@ const ROOT = vi.hoisted(() => {
 });
 rmSync(ROOT, { recursive: true, force: true });
 const { googleFont, googleFontInfo, googleFontRoutes, setFetch, provideFaceFonts } = await import('../packages/server/src/googlefonts.ts');
-const { XFONT_FAMILY, XFONT_MEMBERS, memberRange, parseUnicodeRange, subtractRanges, formatUnicodeRange, xfontDeckCss, xfontGoogleQuery } = await import('../packages/core/src/xfont.ts');
+const { OLFONT_DEF } = await import('../packages/core/src/fontface.ts');
+const { parseTex, writeTex, writeTexPreserving } = await import('../packages/core/src/tex/index.ts');
+const { stylesJson } = await import('../packages/core/src/textstyles.ts');
+const { typesettingPreamble, mdTypesetting } = await import('../packages/core/src/md/typesetting.ts');
+const { XFONT_FAMILY, XFONT_MEMBERS, XFONT_TEX_FALLBACKS, OLXFONT_DEF, memberRange, parseUnicodeRange, subtractRanges, formatUnicodeRange, xfontDeckCss, xfontGoogleQuery } = await import('../packages/core/src/xfont.ts');
 const { deckFontFor, fontResource, firstFontFamily } = await import('../packages/client/src/deliverable/deckfonts.ts');
 
 /** css2's answer for a member: its slices as Google cuts them (a Latin one, a CJK one, …) */
@@ -31,14 +36,19 @@ const SLICES: Record<string, [string, string][]> = {
 };
 const css2 = (fam: string) => SLICES[fam].map(([name, range]) =>
   `/* ${name} */\n@font-face {\n  font-family: '${fam}';\n  font-style: normal;\n  font-weight: 100 900;\n  src: url(https://fonts.gstatic.com/s/${fam.toLowerCase()}/v1/${name}.woff2) format('woff2');\n  unicode-range: ${range};\n}\n`).join('');
+const CATALOG = ")]}'" + JSON.stringify({ familyMetadataList: [{ family: 'Google Sans Flex', category: 'Sans Serif', fonts: { 400: {} }, popularity: 50,
+  axes: [['ROND', 0, 100, 0], ['opsz', 1, 144, 18], ['slnt', -10, 0, 0], ['wdth', 25, 151, 100], ['wght', 1, 1000, 400]].map(([tag, min, max, defaultValue]) => ({ tag, min, max, defaultValue })) }] });
 const asked: string[] = [];
 let base = '';
 let server: import('node:http').Server;
 
 beforeAll(async () => {
   setFetch((async (u: string) => {
-    const url = String(u);
+    const url = decodeURIComponent(String(u));
     asked.push(url);
+    if (url === 'https://fonts.google.com/metadata/fonts') return new Response(CATALOG);
+    // (the TeX files: Google Sans Flex's variable file, the fallback fonts' from google/fonts)
+    if (/^https:\/\/raw\.githubusercontent\.com\/google\/fonts\/main\/ofl\/(googlesansflex\/GoogleSansFlex\[ROND,opsz,slnt,wdth,wght\]|notosans\/NotoSans\[wdth,wght\]|notosans(sc|jp|kr)\/NotoSans(SC|JP|KR)\[wght\])\.ttf$/.test(url)) return new Response(new Uint8Array([0, 1, 0, 0, 9]));
     const fam = /css2\?family=([^:&]+):/.exec(url)?.[1];
     if (fam && SLICES[fam]) return new Response(css2(fam));
     if (url.startsWith('https://fonts.gstatic.com/')) return new Response(new Uint8Array([0x77, 0x4f, 0x46, 0x32, 1]));
@@ -114,8 +124,79 @@ describe('the everything font', () => {
     expect((await fetch(base + 'google/some-font-web/s0.woff2')).status).toBe(404);
   });
 
-  it('has no files for TeX yet: a PDF prints its text in the document\'s font', async () => {
-    expect(await provideFaceFonts(`\\olfont{${XFONT_FAMILY}}{x}`, join(ROOT, 'build'))).toBeNull();
+  it('puts Google Sans Flex and its fallback fonts into a build that names it, fetched once', async () => {
+    asked.length = 0;
+    const dir = join(ROOT, 'build');
+    expect(await provideFaceFonts(`\\olfont[700]{${XFONT_FAMILY}}{x 中文}`, dir)).toBe(join(dir, 'ol-fonts'));
+    expect(readdirSync(join(dir, 'ol-fonts', 'xfont')).sort()).toEqual(['google-sans-flex-var.ttf', ...XFONT_TEX_FALLBACKS.map(f => f.file)].sort());
+    expect(asked.filter(u => u.startsWith('https://raw.githubusercontent.com/'))).toHaveLength(5);
+    asked.length = 0;
+    await provideFaceFonts(`\\olfont{${XFONT_FAMILY}}{y}`, join(ROOT, 'build2'));
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('the everything font in the managed block', () => {
+  const doc = (body: string) => `\\documentclass{article}\n\\begin{document}\n${body}\n\\end{document}\n`;
+  const block = (t: string) => t.slice(t.indexOf('%% OverLyX'), t.indexOf('%% end OverLyX'));
+  const write = (d: import('../packages/core/src/lyx/ast.ts').LyxDocument) => writeTex(d, { basename: 'x' });
+
+  it('leaves every other document as it was: OLFONT_DEF unchanged, no Panacea definitions in its block', () => {
+    // (OLFONT_DEF is in the managed block of every document with a font by name: a change to it is a
+    // change to all of them the next time their block is written — Panacea's definitions are apart)
+    expect(createHash('sha256').update(OLFONT_DEF).digest('hex').slice(0, 16)).toBe('0e83b6f4f21be5a4');
+    for (const body of ['A \\olfont[300][+onum]{Inter}{light} b.', 'A \\olfont{EB Garamond}{x} \\olfont[wght=650,opsz=24]{Inter}{y}.']) {
+      const text = write(parseTex(doc(body)).doc).text;
+      expect(block(text)).toContain(OLFONT_DEF);
+      expect(text).not.toContain('olxfont');
+    }
+    const { doc: d } = parseTex(doc('Text.'));
+    d.header.lines.push('\\overlyx_styles ' + stylesJson({ section: { font: 'Inter' }, title: { font: 'EB Garamond|wght=500' } }));
+    expect(write(d).text).not.toContain('olxfont');
+  });
+
+  it('gains the definitions as lines of their own when Panacea is first used, the rest of the file as it was', () => {
+    const base = write(parseTex(doc('A \\olfont[300]{Inter}{light} word.\n\nB.')).doc).text;
+    const parsed = parseTex(base);
+    parsed.doc.body[1].items = [{ kind: 'text', text: 'B in Panacea.', font: { face: `${XFONT_FAMILY}|700` } }];
+    const out = writeTexPreserving(parsed.doc, { base, parse: t => parseTex(t), write }).text;
+    expect(out).toContain(`\\olfont[700]{${XFONT_FAMILY}}{B in Panacea.}`);
+    expect(block(out)).toContain(OLXFONT_DEF);
+    // (only lines added: the block without them is the file's block)
+    expect(block(out).replace(OLXFONT_DEF + '\n', '')).toBe(block(base));
+    expect(out.slice(0, out.indexOf('%% OverLyX'))).toBe(base.slice(0, base.indexOf('%% OverLyX')));
+    // (after OLFONT_DEF, which it builds on)
+    expect(out.indexOf(OLXFONT_DEF)).toBeGreaterThan(out.indexOf('\\DeclareDocumentCommand \\olfont '));
+    // (and then kept: an edit elsewhere leaves the file but that line)
+    const again = parseTex(out);
+    again.doc.body[0].items = [...again.doc.body[0].items.slice(0, -1), { kind: 'text', text: ' word, edited.', font: {} }];
+    const out2 = writeTexPreserving(again.doc, { base: out, parse: t => parseTex(t), write }).text;
+    expect(out2.split('\n').filter((l, i) => l !== out.split('\n')[i])).toEqual(['A \\olfont[300]{Inter}{light} word, edited.']);
+  });
+
+  it('as a text style\'s font or the body\'s: \\olfontset / \\olmainfont with the definitions, never \\setmainfont{Panacea}', () => {
+    const { doc: d } = parseTex(doc('Text.'));
+    d.header.lines.push('\\overlyx_styles ' + stylesJson({ section: { font: XFONT_FAMILY } }));
+    expect(block(write(d).text)).toContain(OLXFONT_DEF);
+    const { doc: m } = parseTex(doc('Text.'));
+    const set = (k: string, v: string) => { const i = m.header.lines.findIndex(l => l.startsWith(`\\${k} `)); if (i >= 0) m.header.lines[i] = `\\${k} ${v}`; else m.header.lines.push(`\\${k} ${v}`); };
+    set('use_non_tex_fonts', 'true');
+    set('font_roman', `"default" "${XFONT_FAMILY}"`);
+    const text = write(m).text;
+    expect(text).toContain(`\\olmainfont{${XFONT_FAMILY}}`);
+    expect(text).not.toContain(`\\setmainfont[Ligatures=TeX]{${XFONT_FAMILY}}`);
+    expect(block(text)).toContain(OLXFONT_DEF);
+    // (a markdown document's typesetting: the same definitions after OLFONT_DEF)
+    const md = typesettingPreamble({ ...mdTypesetting([]), mainfont: XFONT_FAMILY });
+    expect(md.indexOf(OLXFONT_DEF)).toBeGreaterThan(md.indexOf(OLFONT_DEF));
+    expect(typesettingPreamble({ ...mdTypesetting([]), mainfont: 'Inter', styles: { body: { weight: 300 } } })).not.toContain(OLXFONT_DEF);
+  });
+
+  it('with LuaTeX: Google Sans Flex by its axes, the fallback fonts at the face\'s weight and width, italic by slant', () => {
+    expect(OLXFONT_DEF).toContain('\\NewCommandCopy \\__olxfont_olfontset:w \\olfontset');
+    expect(OLXFONT_DEF).toContain(`{${XFONT_FAMILY}} { \\__olxfont_set:nn {#1} {#2} } { \\__olxfont_olfontset:w [#1] [#2] {#3} }`);
+    expect(OLXFONT_DEF).toContain('"file:xfont-noto-sans.ttf:mode=harf;axis={wght="~..~w~..~",wdth="~..~wd~..~"}"~..~s');
+    expect(OLXFONT_DEF).toContain('Panacea~needs~LuaLaTeX');
   });
 });
 

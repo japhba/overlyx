@@ -30,8 +30,9 @@
  */
 import type { Header } from '../lyx/ast.ts';
 import { markdownHeader } from './common.ts';
-import { HEADING_LEVELS, textStyleOf, readTexStyles, stylesLatex, stylesUseFonts, stylesJson, mergeStyles, bodyFace, type HeadingLevel, type TextStyle, type TextStyles } from '../textstyles.ts';
+import { HEADING_LEVELS, textStyleOf, readTexStyles, stylesLatex, stylesUseFonts, stylesUseXfont, stylesJson, mergeStyles, bodyFace, type HeadingLevel, type TextStyle, type TextStyles } from '../textstyles.ts';
 import { OLFONT_DEF } from '../fontface.ts';
+import { OLXFONT_DEF, usesXfont } from '../xfont.ts';
 
 export { HEADING_LEVELS, type HeadingLevel } from '../textstyles.ts';
 
@@ -306,7 +307,7 @@ export function typesettingPreamble(t: MdTypesetting, files: Record<string, Loca
   if (t.mathfont) out.push('\\usepackage{amsmath}', '\\usepackage{unicode-math}', `\\setmathfont{${t.mathfont}}`);
   // the text styles (fonts by name: \olfontset, defined here — the managed block may define it again: a no-op);
   // what header-includes sets is its own (it has the last word: OverLyX's LaTeX for the same is left out)
-  if (stylesUseFonts(styles) || main) out.push('\\makeatletter', OLFONT_DEF, '\\makeatother');
+  if (stylesUseFonts(styles) || main) out.push('\\makeatletter', OLFONT_DEF, ...(stylesUseXfont(styles) || (main && usesXfont([t.mainfont])) ? [OLXFONT_DEF] : []), '\\makeatother');
   if (main) out.push(main);
   out.push(...stylesLatex(styles, { tex: readTexStyles(t.headerIncludes.join('\n')), bodyFont: styles.body?.font ?? (t.mainfont || undefined) }));
   out.push(...t.headerIncludes);

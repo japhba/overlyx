@@ -14,7 +14,8 @@ import { babelName } from '../latex/text.ts';
 import type { ExportContext, ExportOptions } from '../latex/context.ts';
 import { nativeClassOptions, nativeEarlySettings, nativeSettings } from './settings.ts';
 import { LAYOUT_PACKAGES } from '../layout/latex.ts';
-import { parseStyles, stylesLatex, stylesUseFonts, readTexStyles, texMainFace } from '../textstyles.ts';
+import { parseStyles, stylesLatex, stylesUseFonts, stylesUseXfont, readTexStyles, texMainFace } from '../textstyles.ts';
+import { usesXfont } from '../xfont.ts';
 import { MANAGED_BEGIN, MANAGED_END, preambleFacts, providedFeatures, settingsFromHeader, settingsLine } from './preamble.ts';
 
 export interface WriteTexOptions {
@@ -66,6 +67,7 @@ function managedBlock(ctx: ExportContext, provided: Set<string>, settings: Recor
   // (what the preamble's own LaTeX sets is its: the managed block leaves it out — textstyles.ts)
   const tex = readTexStyles(bp.preamble);
   if (stylesUseFonts(styles) || texMainFace(styles.body, bp)) f.require('olfont');
+  if (stylesUseXfont(styles) || (texMainFace(styles.body, bp) && usesXfont([bp.fontRoman]))) f.require('olxfont');
   let s = '';
   for (const [pkg, po] of dc.packageOptions) if (f.mustProvide(pkg)) s += `\\PassOptionsToPackage{${po}}{${pkg}}\n`;
   if (f.mustProvide('fix-cm')) s += '\\RequirePackage{fix-cm}\n';

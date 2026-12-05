@@ -1,5 +1,6 @@
 /**
- * OverLyX's second house family, "the everything font" (prototype, name not decided): one family
+ * Panacea, OverLyX's second house family — "the everything font", a sibling of Anodyne (the interface
+ * font) for documents and slides, picked like any font and the default of nothing: one family
  * name whose faces are open fonts composed by Unicode range — Google Sans Flex for Latin (weight 1–
  * 1000, width 25–151, optical size 1–144, slant 0…−10, roundness), Noto Sans for Greek, Cyrillic and
  * Devanagari (weight, width), Noto Sans SC / JP / KR for Chinese, Japanese and
@@ -10,12 +11,13 @@
  *   editor    one family of @font-face rules by unicode-range (server googlefonts.ts: css2's slices of
  *             each member, fetched from Google when a page first needs one, kept, served from here)
  *   decks     a font stack of the members, linked from Google Fonts (xfontDeckCss / xfontGoogleQuery)
+ *   PDF       Google Sans Flex with luaotfload fallback fonts at the face's weight (XFONT_TEX_*, OLXFONT_DEF)
  *
  * The members' order is the priority (the browser checks the last @font-face rule that covers a
  * character first, and a face that lacks the glyph sends it on to the one before).
  */
 
-/** the family's working name — the owner names it; everything else follows this constant */
+/** the family's name (everything else follows this constant) */
 export const XFONT_FAMILY = 'Panacea';
 /** the folder its pieces are kept in (server cache) */
 export const XFONT_SLUG = 'xfont';
@@ -71,6 +73,126 @@ export const XFONT_AXES: { t: string; min: number; max: number; d: number }[] = 
 export const XFONT_FEATURES = ['dlig', 'dnom', 'frac', 'lnum', 'numr', 'ordn', 'pnum', 'sinf', 'ss01', 'ss02', 'ss09', 'subs', 'sups', 'tnum', 'zero'];
 
 export const isXfont = (family: string) => family.trim().toLowerCase() === XFONT_FAMILY.toLowerCase();
+
+/* ------------------------------------------------------------------ the PDF */
+
+/**
+ * In LuaLaTeX (\olfont, OLXFONT_DEF below) the family is Google Sans Flex by its axes, and what it
+ * lacks comes from luaotfload fallback fonts loaded at the face's weight (`olxfont<weight>`, first
+ * that has the character wins): these files, which the server puts into the build (googlefonts.ts
+ * provideFaceFonts) — the members' variable TrueType files from google/fonts, renamed.
+ */
+export const XFONT_TEX_LATIN = 'Google Sans Flex';
+export const XFONT_TEX_FALLBACKS: { family: string; file: string; repo: string }[] = [
+  { family: 'Noto Sans', file: 'xfont-noto-sans.ttf', repo: 'ofl/notosans/NotoSans[wdth,wght].ttf' },
+  { family: 'Noto Sans SC', file: 'xfont-noto-sans-sc.ttf', repo: 'ofl/notosanssc/NotoSansSC[wght].ttf' },
+  { family: 'Noto Sans JP', file: 'xfont-noto-sans-jp.ttf', repo: 'ofl/notosansjp/NotoSansJP[wght].ttf' },
+  { family: 'Noto Sans KR', file: 'xfont-noto-sans-kr.ttf', repo: 'ofl/notosanskr/NotoSansKR[wght].ttf' },
+];
+
+/** does a family named in LaTeX (\olfont, a text style's font, the body's) mean this family */
+export const usesXfont = (families: (string | undefined)[]) => families.some(f => !!f && isXfont(f.split('|')[0]));
+
+/**
+ * The Lua that makes the fallback lists (for \directlua inside \ExplSyntaxOn, where a space is `~`):
+ * `olxfont.fallback(weight, width, "i" or "")` names the list for a face — Noto Sans at that weight
+ * and width (62.5–100: the font keeps to its range, as in the browser), the CJK fonts at that weight
+ * (they have no other axis), all slanted like Google Sans Flex's −10° in italic (as the browser
+ * slants every script of an italic run) — and makes it the first time.
+ */
+export const xfontLuaFallbacks = () => [
+  'olxfont = olxfont or {}',
+  'function olxfont.fallback(w, wd, it)',
+  ' local name = "olxfont" .. w .. "w" .. math.floor(wd * 10 + 0.5) .. it',
+  ' if not olxfont[name] and luaotfload.add_fallback then',
+  '  local s = it == "i" and ";slant=0.176" or ""',
+  '  luaotfload.add_fallback(name, {' + XFONT_TEX_FALLBACKS.map(f => `"file:${f.file}:mode=harf;axis={wght=" .. w .. ${f.family === 'Noto Sans' ? '",wdth=" .. wd .. ' : ''}"}" .. s`).join(', ') + '})',
+  '  olxfont[name] = true',
+  ' end',
+  ' tex.sprint(name)',
+  'end',
+].join(' ').replace(/ +/g, '~');
+
+/**
+ * \olfont{Panacea} for the managed block — only in documents that use the family (latex/text.ts,
+ * tex/write.ts require `olxfont`), after OLFONT_DEF, which it leaves as it is: every other document's
+ * block stays byte for byte what it was. It takes over \olfontset and \olmainfont (by their public
+ * names, \NewCommandCopy: whichever OLFONT_DEF a file's block holds) for this family alone and hands
+ * every other family to them. With LuaTeX: Google Sans Flex by its axes, HarfBuzz, the fallback fonts
+ * at the face's weight (bold: its bold weight, as OLFONT_DEF and core boldWeightOf), italic by the slant
+ * axis (the family has no italic). XeTeX cannot take fallback fonts or axes: the text stays in the
+ * document's font, with one warning in the log. pdfTeX: OLFONT_DEF prints every font by name as the
+ * document's font already (no fontspec), and this does nothing.
+ */
+export const OLXFONT_DEF = String.raw`\ExplSyntaxOn
+\cs_if_exist:NT \fontspec { \cs_if_exist:NT \olfontset { \cs_if_exist:NT \NewCommandCopy { \cs_if_exist:NF \__olxfont_set:nn {
+\bool_new:N \g__olxfont_warned_bool
+\tl_new:N \l__olxfont_opts_tl
+\tl_new:N \l__olxfont_w_tl
+\tl_new:N \l__olxfont_wd_tl
+\tl_new:N \l__olxfont_axes_tl
+\prop_new:N \l__olxfont_axes_prop
+\int_new:N \l__olxfont_w_int
+\int_new:N \l__olxfont_b_int
+\sys_if_engine_luatex:TF
+  {
+    % (${XFONT_FAMILY}, OverLyX's core xfont.ts) the fallback fonts at a face's weight, width and slant: a list made the first time a face asks for it
+    \directlua { ${xfontLuaFallbacks()} }
+    \cs_new:Npn \__olxfont_axis:nn #1#2 { , #1 = #2 }
+    % fontspec's options for axes #1 (\olfont's: 350 or wght=350,opsz=32) and features #2
+    \cs_new_protected:Npn \__olxfont_opts:nn #1#2
+      {
+        \prop_clear:N \l__olxfont_axes_prop
+        \tl_if_in:nnTF {#1} {=}
+          { \prop_set_from_keyval:Nn \l__olxfont_axes_prop {#1} }
+          { \tl_if_blank:nF {#1} { \prop_put:Nnn \l__olxfont_axes_prop {wght} {#1} } }
+        \prop_pop:NnNF \l__olxfont_axes_prop {wght} \l__olxfont_w_tl { \tl_set:Nn \l__olxfont_w_tl {400} }
+        \tl_set:Ne \l__olxfont_axes_tl { \prop_map_tokens:Nn \l__olxfont_axes_prop { \__olxfont_axis:nn } }
+        \int_set:Nn \l__olxfont_w_int { \fp_eval:n { max(100, min(900, round(\l__olxfont_w_tl / 100) * 100)) } }
+        \int_set:Nn \l__olxfont_b_int { \int_compare:nNnTF { \l__olxfont_w_int } < {700} {700} {900} }
+        \prop_get:NnNF \l__olxfont_axes_prop {wdth} \l__olxfont_wd_tl { \tl_set:Nn \l__olxfont_wd_tl {100} }
+        \tl_set:Ne \l__olxfont_opts_tl
+          {
+            Renderer = HarfBuzz , Ligatures = TeX ,
+            BoldFont = {${XFONT_TEX_LATIN.replace(/ /g, '~')}} , ItalicFont = {${XFONT_TEX_LATIN.replace(/ /g, '~')}} , BoldItalicFont = {${XFONT_TEX_LATIN.replace(/ /g, '~')}} ,
+            UprightFeatures = { RawFeature = { axis = { wght = \l__olxfont_w_tl \l__olxfont_axes_tl } } , RawFeature = { fallback = \__olxfont_fallback:Vn \l__olxfont_w_int {} } } ,
+            ItalicFeatures = { RawFeature = { axis = { wght = \l__olxfont_w_tl \l__olxfont_axes_tl , slnt = -10 } } , RawFeature = { fallback = \__olxfont_fallback:Vn \l__olxfont_w_int {i} } } ,
+            BoldFeatures = { RawFeature = { axis = { wght = \int_use:N \l__olxfont_b_int \l__olxfont_axes_tl } } , RawFeature = { fallback = \__olxfont_fallback:Vn \l__olxfont_b_int {} } } ,
+            BoldItalicFeatures = { RawFeature = { axis = { wght = \int_use:N \l__olxfont_b_int \l__olxfont_axes_tl , slnt = -10 } } , RawFeature = { fallback = \__olxfont_fallback:Vn \l__olxfont_b_int {i} } } ,
+            \tl_if_blank:nF {#2} { RawFeature = { \exp_not:n {#2} } , }
+          }
+      }
+    % the name of the fallback list for weight #1, this face's width, italic #2 (i or empty)
+    \cs_new:Npn \__olxfont_fallback:nn #1#2 { \directlua { olxfont.fallback(#1, \l__olxfont_wd_tl, "#2") } }
+    \cs_generate_variant:Nn \__olxfont_fallback:nn { V }
+    \cs_new_protected:Npn \__olxfont_set:nn #1#2
+      { \__olxfont_opts:nn {#1} {#2} \use:e { \exp_not:N \fontspec {${XFONT_TEX_LATIN.replace(/ /g, '~')}} [ \exp_not:V \l__olxfont_opts_tl ] } }
+    \cs_new_protected:Npn \__olxfont_main:nn #1#2
+      {
+        \__olxfont_opts:nn {#1} {#2}
+        \cs_set:Npn \encodingdefault {TU}
+        \use:e { \exp_not:N \setmainfont {${XFONT_TEX_LATIN.replace(/ /g, '~')}} [ \exp_not:V \l__olxfont_opts_tl ] }
+      }
+  }
+  {
+    \cs_new_protected:Npn \__olxfont_set:nn #1#2
+      {
+        \bool_if:NF \g__olxfont_warned_bool
+          { \bool_gset_true:N \g__olxfont_warned_bool \PackageWarningNoLine { overlyx } { ${XFONT_FAMILY.replace(/ /g, '~')}~needs~LuaLaTeX:~its~text~is~printed~in~the~document's~font } }
+      }
+    \cs_new_eq:NN \__olxfont_main:nn \__olxfont_set:nn
+  }
+\NewCommandCopy \__olxfont_olfontset:w \olfontset
+\DeclareDocumentCommand \olfontset { O{} O{} m }
+  { \str_if_eq:eeTF { \tl_trim_spaces:n {#3} } {${XFONT_FAMILY.replace(/ /g, '~')}} { \__olxfont_set:nn {#1} {#2} } { \__olxfont_olfontset:w [#1] [#2] {#3} } }
+\cs_if_exist:NT \olmainfont
+  {
+    \NewCommandCopy \__olxfont_olmainfont:w \olmainfont
+    \DeclareDocumentCommand \olmainfont { O{} O{} m }
+      { \str_if_eq:eeTF { \tl_trim_spaces:n {#3} } {${XFONT_FAMILY.replace(/ /g, '~')}} { \__olxfont_main:nn {#1} {#2} } { \__olxfont_olmainfont:w [#1] [#2] {#3} } }
+  }
+} } } }
+\ExplSyntaxOff`;
 
 /* ------------------------------------------------------------------ unicode-range arithmetic */
 

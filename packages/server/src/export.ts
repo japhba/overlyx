@@ -358,7 +358,7 @@ export async function exportTex(docId: string, opts: { into?: string } = {}): Pr
     const lyx = doc.toLyxDocument();
     const fontFiles: Record<string, LocalFont> = {};
     for (const name of textFontsOf(mdTypesetting(lyx.preamble)).filter(n => !TEXLIVE_FONTS.has(n))) {
-      // (the everything font has no files for TeX yet: core xfont.ts)
+      // (Panacea is no font file fontspec loads by name: its body is \olmainfont, its files provideFaceFonts' — core xfont.ts)
       const g = isXfont(name) ? null : await googleFont(name);
       if (!g) continue;
       const sub = path.join('ol-fonts', g.slug);

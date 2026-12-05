@@ -4,6 +4,7 @@
  */
 import { LAYOUT_MACROS } from '../layout/latex.ts';
 import { OLFONT_DEF } from '../fontface.ts';
+import { OLXFONT_DEF } from '../xfont.ts';
 import { stylesOfHeader, texMainFace } from '../textstyles.ts';
 import type { ExportContext } from './context.ts';
 import { latexLength } from './lengths.ts';
@@ -378,6 +379,8 @@ export function lyxMacros(ctx: ExportContext): string {
   if (f.mustProvide('olayout')) m += LAYOUT_MACROS + '\n';
   if (f.mustProvide('olsketch')) m += OLSKETCH_DEF + '\n';
   if (f.mustProvide('olfont')) m += OLFONT_DEF + '\n';
+  // (Panacea, core xfont.ts: only in a document that uses it — every other block stays as it was)
+  if (f.mustProvide('olfont') && f.mustProvide('olxfont')) m += OLXFONT_DEF + '\n';
   m += floatDefinitions(ctx);
   if (f.mustProvide('refstyle')) m += LYXREF_DEF + '\n';
   if (f.mustProvide('ct-xcolor-ulem')) {

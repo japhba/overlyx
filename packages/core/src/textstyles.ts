@@ -32,6 +32,7 @@
  * preamble is its header's \begin_preamble block): `styleLayers`.
  */
 import { parseFace, faceValue, validFontFamily } from './fontface.ts';
+import { isXfont, usesXfont } from './xfont.ts';
 
 export const HEADING_LEVELS = ['section', 'subsection', 'subsubsection', 'paragraph'] as const;
 export type HeadingLevel = typeof HEADING_LEVELS[number];
@@ -401,6 +402,8 @@ function formatLatex(st: TextStyle, size: string | undefined, weight: number | u
 
 /** does any style name a font (the preamble then needs \olfontset / \olmainfont: OLFONT_DEF) */
 export const stylesUseFonts = (styles: TextStyles) => TEXT_TYPES.some(t => namedFont(styles[t]?.font));
+/** does any style name Panacea (core xfont.ts: the preamble then needs OLXFONT_DEF too) */
+export const stylesUseXfont = (styles: TextStyles) => usesXfont(TEXT_TYPES.map(t => styles[t]?.font));
 
 /**
  * The body's font by name as \olmainfont (fontface.ts) takes it — with its axes, features and
@@ -411,7 +414,8 @@ export function bodyFace(body: TextStyle | undefined): string | null {
   if (!body || !namedFont(body.font)) return null;
   const f = body.font.includes('|') ? parseFace(body.font) : null;
   const plain = !f || (!Object.keys(f.axes).length && !f.features.length);
-  if (plain && (body.weight === undefined || body.weight === 400)) return null;
+  // (Panacea is no font \setmainfont finds by name: always \olmainfont, core xfont.ts)
+  if (plain && (body.weight === undefined || body.weight === 400) && !isXfont(body.font.split('|')[0])) return null;
   return fontLatex(body.font, body.weight, '\\olmainfont');
 }
 

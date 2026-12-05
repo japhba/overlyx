@@ -5470,19 +5470,33 @@ selection at once.
   files upright), no `smcp` feature — the font button shows an orange "!" beside the name. Its
   tooltip says what is faked (the browser thickens, slants or shrinks the letters; the PDF finds no
   such face and prints the text regular, upright, in lower case) and to pick a font that has it.
-* **The everything font** (prototype; working name `XFONT_FAMILY` in `core/xfont.ts`, "Panacea"): a
-  house family *composed* of unmodified Google fonts — Google Sans Flex for Latin (weight, width,
-  optical size, slant, roundness), Noto Sans for Greek / Cyrillic / Devanagari, Noto Sans SC / JP / KR
-  for CJK. It is first in the catalogue (while Google Fonts is on) with Google Sans Flex's axes.
-  `google.css` for it is one family of the members' css2 woff2 slices, each `unicode-range` narrowed
-  to what the member is for (`memberRange`), all with the same descriptors (weight 1–1000, width
-  25–151 %, upright: browsers pick one composite of equal descriptors per run); later rules win, so
-  CJK comes first and Google Sans Flex last. Each member's css2 stylesheet is asked once a month
-  (`<member>-web/slices.json`) and a slice is fetched from Google when a page first asks for it. The
-  run's weight and other axes apply to every member (a CJK run follows the weight, ignores width and
-  slant); italic is the browser's slanted upright. Decks get the font stack of the members and one
-  css2 link (`xfontDeckCss`, `xfontGoogleQuery`). No files for TeX yet: the PDF prints such text in
-  the document's font (`provideFaceFonts` skips it).
+* **Panacea, the everything font** (`core/xfont.ts`, `XFONT_FAMILY`): a family a person picks for
+  documents and slides (it is no default anywhere; Anodyne stays the interface font), *composed* of
+  unmodified open fonts — Google Sans Flex for Latin (weight 1–1000, width 25–151, optical size 1–144,
+  slant 0…−10, roundness), Noto Sans for Greek / Cyrillic / Devanagari (weight, width 62.5–100), Noto
+  Sans SC / JP / KR for CJK (weight). It is first in the catalogue (while Google Fonts is on) with
+  Google Sans Flex's axes. `google.css` for it is one family of the members' css2 woff2 slices, each
+  `unicode-range` narrowed to what the member is for (`memberRange`), all with the same descriptors
+  (weight 1–1000, width 25–151 %, upright: browsers pick one composite of equal descriptors per run);
+  later rules win, so CJK comes first and Google Sans Flex last. Each member's css2 stylesheet is asked
+  once a month (`<member>-web/slices.json`) and a slice is fetched from Google when a page first asks
+  for it. The run's weight and other axes apply to every member (a CJK run follows the weight, ignores
+  width and slant); italic is the browser's slanted upright. Decks get the font stack of the members
+  and one css2 link (`xfontDeckCss`, `xfontGoogleQuery`).
+  **In the PDF** (LuaLaTeX) `\olfont{Panacea}` is Google Sans Flex by its axes with luaotfload
+  **fallback fonts** at the face's weight — Noto Sans (also at its width), Noto Sans SC / JP / KR —
+  all slanted with the Latin in italic (the family has no italic: the slant axis), HarfBuzz, TeX
+  ligatures. Its definitions are `OLXFONT_DEF`, apart from `OLFONT_DEF`: the managed block holds them
+  only when the document uses the family (as a run's font, a text style's or the body's —
+  `\olmainfont{Panacea}`, never `\setmainfont`), so every other document's block stays byte for byte
+  what it was, and a document that starts using it gains them as lines of their own. They take over
+  `\olfontset` / `\olmainfont` for this family by their public names (`\NewCommandCopy`), whichever
+  version of `OLFONT_DEF` a file's block holds, and hand every other family on; the fallback lists
+  are made in Lua the first time a face asks (`olxfont.fallback(weight, width, italic)`). Under XeLaTeX
+  the text stays in the document's font with one warning ("Panacea needs LuaLaTeX"); under pdfLaTeX
+  every font by name is printed in the document's font, as before. `provideFaceFonts` copies Google
+  Sans Flex's and the fallbacks' variable files from google/fonts into `ol-fonts/xfont/`
+  (`xfontTexFiles`, kept in the cache; 43 MB). A build with all of them peaks at ~0.85 GB.
 
 ### Emoji
 
