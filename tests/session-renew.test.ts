@@ -20,7 +20,7 @@ const ROOT = vi.hoisted(() => {
 });
 rmSync(ROOT, { recursive: true, force: true });
 
-const { authMiddleware, createUser, toSessionUser, signSession, userFromToken } = await import('../packages/server/src/auth.ts');
+const { authMiddleware, createUser, createGuest, toSessionUser, signSession, userFromToken } = await import('../packages/server/src/auth.ts');
 const { JWT_SECRET } = await import('../packages/server/src/config.ts');
 const { bumpSessionGeneration } = await import('../packages/server/src/sessiongen.ts');
 
@@ -62,5 +62,13 @@ describe('a session in use is renewed', () => {
     bumpSessionGeneration(ada.id);
     expect(await ask('/api/me', before)).toEqual({ user: null, renewed: null });
     expect(await ask('/api/me', renewed)).toEqual({ user: null, renewed: null });
+  });
+
+  it('a guest\'s is not: a guest lasts 30 days from coming in, which is when it is deleted (access.ts pruneGuests)', async () => {
+    const guest = toSessionUser(createGuest('Probe'));
+    const old = jwt.sign({ sub: String(guest.id), username: guest.username, iat: Math.floor(Date.now() / 1000) - 29 * 86400 }, JWT_SECRET, { expiresIn: '30d' });
+    const r = await ask('/api/me', old);
+    expect(r.user).toBe(guest.username);
+    expect(r.renewed).toBeNull();
   });
 });

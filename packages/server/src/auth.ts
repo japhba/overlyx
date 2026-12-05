@@ -128,12 +128,14 @@ const RENEW_AFTER_S = 24 * 3600;
  * `sessionDays` from now, once a day on the app's own requests (`/api/…`, never a static file a cache
  * could keep) — so a session ends `sessionDays` after it was last used, not after the sign-in (until
  * 28 Nov 2026 everybody was signed out mid-work a month after signing in, however much they used it).
- * A password change still ends it: the renewed cookie carries the same session generation.
+ * A password change still ends it: the renewed cookie carries the same session generation. A
+ * guest's is not renewed: a guest lasts `sessionDays` from coming in, when access.ts pruneGuests
+ * deletes it at the next start (renewed, it was deleted mid-work at the first deploy after a month).
  */
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
   const session = req.headers.cookie ? verifySession(parseCookie(req.headers.cookie).ol_session) : null;
   req.user = session?.user;
-  if (session && req.path.startsWith('/api/') && Date.now() / 1000 - session.issuedAt > RENEW_AFTER_S) setSessionCookie(req, res, session.user);
+  if (session && !session.user.guest && req.path.startsWith('/api/') && Date.now() / 1000 - session.issuedAt > RENEW_AFTER_S) setSessionCookie(req, res, session.user);
   next();
 }
 
