@@ -31,7 +31,7 @@ import { ArticlePage } from './ArticlePage';
 import { PaneSwitch } from './PaneSwitch';
 import { PaneDividers } from './PaneDividers';
 import { EditModeSwitch, editModeOf, applyEditMode, modeScope, setOwnSuggesting, suggestingFor, switchModeScope, type ModeScope } from './EditModeSwitch';
-import { loadLayout, saveLayout, setPaneShown, togglePane, visiblePanes, paneGrow, applyPreset, presetMatches, parseViewParam, viewParam, type LinkView, type PaneId, type PaneLayout, type ViewKind } from './panes';
+import { loadLayout, saveLayout, setPaneShown, showPaneIn, flipPaneIn, visiblePanes, paneGrow, applyPreset, presetMatches, parseViewParam, viewParam, type LinkView, type PaneId, type PaneLayout, type ViewKind } from './panes';
 import { ShareDialog, FolderShareDialog } from './Share';
 import { CopyLinkDialog } from './CopyLinkDialog';
 import { GuestCallout, ShareInvite, type SharePreview } from './Guest';
@@ -462,8 +462,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     }
   };
   useEffect(() => { const v = parseHash().view; if (v) applyLinkView(v); }, []);
-  const showPane = (id: PaneId, on = true) => changePanes(l => setPaneShown(l, id, on));
-  const flipPane = (id: PaneId) => changePanes(l => togglePane(l, id));
+  const showPane = (id: PaneId, on = true) => changePanes(l => showPaneIn(l, id, on, narrowPanes));
+  const flipPane = (id: PaneId) => changePanes(l => flipPaneIn(l, id, narrowPanes));
   /** The Source switches (Ctrl+Alt+S, the right rail, the panel tabs, the View menu): the LaTeX source beside the document. */
   const toggleRawSplit = () => flipPane('tex');
   /** the panes on screen, left to right (one at a time on a phone-width screen) */
@@ -2316,7 +2316,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         corner={<>{barsPlace === 'bottom' && !filesShown && <CornerButton icon="files" title={LEFT_TITLE} data-rail="outline" onClick={toggleFiles}>Files</CornerButton>}
           {barsPlace === 'bottom' && !docId && !user.guest && !libraryShown && <CornerButton icon="library" title="My library: your references and their PDFs — cite them in any document" data-corner-library onClick={toggleLibrary}>Library</CornerButton>}</>}
         sync={<>{syncChip}<TandemChip /></>}
-        pdf={isLyxDoc ? { state: pdf, onClick: rebuild => { if (rebuild && !pdf.busy) void build(); else if (!pdfPaneVisible) changePanes(l => (narrowPanes ? { ...setPaneShown(l, 'pdf', true), order: ['pdf', ...l.order.filter(p => p !== 'pdf')] } : setPaneShown(l, 'pdf', true))); } } : undefined} />
+        pdf={isLyxDoc ? { state: pdf, onClick: rebuild => { if (rebuild && !pdf.busy) void build(); else if (!pdfPaneVisible) showPane('pdf'); } } : undefined} />
       {renderDialog()}
       {linkAsk && <CopyLinkDialog url={linkAsk.url} what={linkAsk.what} user={user} notify={notify} onClose={() => setLinkAsk(null)} />}
       {shareFor && <ShareDialog project={shareFor} user={user} doc={docId?.replace(/^(text|pdf):/, '') ?? null} view={isLyxDoc ? viewParam(panes, pagesOn, viewKindOf(docId!)) : null} onClose={() => setShareFor(null)} onChanged={() => setRefreshKey(k => k + 1)} />}

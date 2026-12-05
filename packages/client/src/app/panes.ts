@@ -67,6 +67,14 @@ export function setPaneShown(l: PaneLayout, id: PaneId, on: boolean): PaneLayout
   return { ...l, shown };
 }
 export const togglePane = (l: PaneLayout, id: PaneId): PaneLayout => setPaneShown(l, id, !l.shown[id]);
+/**
+ * Show or hide a pane as the screen allows: where only the first shown pane is on screen (a phone,
+ * `narrow`), showing one shows it alone — added beside the document, the PDF a build asked for stayed
+ * behind it, and nothing seemed to happen.
+ */
+export const showPaneIn = (l: PaneLayout, id: PaneId, on: boolean, narrow: boolean): PaneLayout => (on && narrow ? soloPane(l, id) : setPaneShown(l, id, on));
+/** Flip a pane (a rail button, a shortcut): on a phone a pane not on screen comes onto it, the one on screen goes */
+export const flipPaneIn = (l: PaneLayout, id: PaneId, narrow: boolean): PaneLayout => (narrow && visiblePanes(l)[0] !== id ? soloPane(l, id) : togglePane(l, id));
 
 /** Only this pane. */
 export function soloPane(l: PaneLayout, id: PaneId): PaneLayout {

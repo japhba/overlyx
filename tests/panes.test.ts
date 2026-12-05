@@ -9,7 +9,7 @@ import { useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 import { PaneSwitch } from '../packages/client/src/app/PaneSwitch';
 import { PaneDividers } from '../packages/client/src/app/PaneDividers';
-import { DEFAULT_LAYOUT, ARRANGEMENTS, applyArrangement, arrangementMatches, applyPreset, describeView, loadLayout, mirrorPanes, movePane, normalizeLayout, paneGrow, parseViewParam, presetMatches, resizeBetween, saveLayout, setPaneShown, soloPane, togglePane, viewParam, visiblePanes } from '../packages/client/src/app/panes';
+import { DEFAULT_LAYOUT, ARRANGEMENTS, applyArrangement, arrangementMatches, applyPreset, describeView, loadLayout, mirrorPanes, movePane, normalizeLayout, paneGrow, parseViewParam, presetMatches, resizeBetween, saveLayout, setPaneShown, soloPane, togglePane, viewParam, visiblePanes, showPaneIn, flipPaneIn } from '../packages/client/src/app/panes';
 import { formatAge, pdfStatus } from '../packages/client/src/app/pdfstatus';
 
 beforeEach(() => localStorage.clear());
@@ -104,6 +104,16 @@ describe('pane layout', () => {
     expect(togglePane(docOnly, 'doc')).toBe(docOnly);
     expect(visiblePanes(soloPane(togglePane(l, 'tex'), 'tex'))).toEqual(['tex']);
     expect(setPaneShown(l, 'pdf', true)).toBe(l);
+  });
+  it('on a phone (one pane on screen) a pane shown or flipped on comes onto the screen — the PDF built stayed behind the document', () => {
+    const shownFirst = (l: ReturnType<typeof loadLayout>) => visiblePanes(l)[0];
+    expect(shownFirst(showPaneIn(DEFAULT_LAYOUT, 'pdf', true, true))).toBe('pdf');
+    expect(shownFirst(showPaneIn(DEFAULT_LAYOUT, 'pdf', true, false))).toBe('doc');   // side by side on a wide screen
+    const pdfOnly = showPaneIn(DEFAULT_LAYOUT, 'pdf', true, true);
+    expect(visiblePanes(showPaneIn(pdfOnly, 'pdf', false, true))).toEqual(['doc']);  // ✕ on the PDF: back to the text
+    expect(shownFirst(flipPaneIn(DEFAULT_LAYOUT, 'tex', true))).toBe('tex');
+    expect(visiblePanes(flipPaneIn(flipPaneIn(DEFAULT_LAYOUT, 'tex', true), 'tex', true))).toEqual(['doc']);
+    expect(visiblePanes(flipPaneIn(DEFAULT_LAYOUT, 'tex', false))).toEqual(['doc', 'tex']);
   });
   it('moves a pane to any place and mirrors the visible ones', () => {
     const all = applyPreset(DEFAULT_LAYOUT, ['doc', 'tex', 'pdf']);
