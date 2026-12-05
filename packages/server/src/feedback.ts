@@ -35,7 +35,7 @@ import crypto from 'node:crypto';
 import { db } from './db.ts';
 import { config, REPO_ROOT } from './config.ts';
 import { notifyOwner, READ_IT, sendAnswer } from './mailer.ts';
-import { allow as limit } from './ratelimit.ts';
+import { allow as limit, addressKey } from './ratelimit.ts';
 import { glitchReport } from '@overlyx/core/glitch.ts';
 import { typesetReport } from '@overlyx/core/typeset.ts';
 import { inkLabReport } from '@overlyx/core/inklab.ts';
@@ -297,7 +297,7 @@ export function vscodeTelemetryRoutes(): express.Router {
     if (b.schema === 1 && b.event === 'typeset') {
       const t = typesetReport({ ...b.typeset, app: 'vscode' });
       if (!t) { res.status(400).json({ error: 'not a typesetting report' }); return; }
-      if (!allow('vscode-typeset', 120) || !allow(`vscode-typeset:${req.ip ?? 'x'}`, 30)) { res.status(429).json({ error: 'rate limited' }); return; }
+      if (!allow('vscode-typeset', 120) || !allow(`vscode-typeset:${addressKey(req.ip)}`, 30)) { res.status(429).json({ error: 'rate limited' }); return; }
       const extension: Record<string, string> = typeof b.extensionVersion === 'string' ? { Extension: clean(b.extensionVersion, 40) } : {};
       res.json({ id: reportError({ kind: 'client-typeset', message: t.message, details: { ...t.details, ...extension }, keepRepeats: 4, userAgent: req.get('user-agent') ?? '' }) });
       return;
@@ -305,7 +305,7 @@ export function vscodeTelemetryRoutes(): express.Router {
     if (b.schema !== 1 || (b.event !== 'error' && b.event !== 'unhandled-error')) {
       res.status(400).json({ error: 'unsupported diagnostic schema' }); return;
     }
-    const ip = req.ip ?? 'x';
+    const ip = addressKey(req.ip);
     if (!allow('vscode-error', 300) || !allow(`vscode-error:${ip}`, 30)) {
       res.status(429).json({ error: 'rate limited' }); return;
     }

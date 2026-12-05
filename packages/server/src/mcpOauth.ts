@@ -17,7 +17,7 @@ import { createMcpToken } from './mcpTokens.ts';
 import { parseScope, type AccessScope } from './tokenAuth.ts';
 import { SCOPE_CSS, scopeFields, scopeFromForm } from './credentialScope.ts';
 import { setSecurityHeaders } from './security.ts';
-import { allow } from './ratelimit.ts';
+import { allow, addressKey } from './ratelimit.ts';
 import type { SessionUser } from './auth.ts';
 
 const ACCESS_MS = 30 * 24 * 3600 * 1000;   // access tokens; ChatGPT refreshes with the refresh token
@@ -95,7 +95,7 @@ export function oauthRoutes(): express.Router {
    *  a client row grants nothing by itself; every token still requires a user's consent. */
   r.post('/register', (req, res) => {
     // (anybody may register, without a session: a few an hour per address and a ceiling for all, or the table is a way to fill the disk)
-    if (!allow('oauth-register', REGISTRATIONS_PER_HOUR, HOUR_MS) || !allow(`oauth-register:${req.ip ?? 'x'}`, REGISTRATIONS_PER_HOUR_AND_ADDRESS, HOUR_MS)) { res.status(429).json({ error: 'too_many_requests', error_description: 'too many client registrations — try again later' }); return; }
+    if (!allow('oauth-register', REGISTRATIONS_PER_HOUR, HOUR_MS) || !allow(`oauth-register:${addressKey(req.ip)}`, REGISTRATIONS_PER_HOUR_AND_ADDRESS, HOUR_MS)) { res.status(429).json({ error: 'too_many_requests', error_description: 'too many client registrations — try again later' }); return; }
     const name = String(req.body?.client_name ?? 'MCP client').slice(0, 80);
     const uris = Array.isArray(req.body?.redirect_uris) ? (req.body.redirect_uris as unknown[]).map(String).slice(0, 10) : [];
     if (!uris.length || !uris.every(u => u.length <= REDIRECT_URI_MAX && validRedirect(u))) { res.status(400).json({ error: 'invalid_client_metadata', error_description: 'redirect_uris must be https (or localhost) URLs' }); return; }

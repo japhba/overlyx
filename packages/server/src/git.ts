@@ -42,6 +42,7 @@ import { sendFileAt } from './confined.ts';
 import { sealer } from './sealed.ts';
 import { googleFontRoutes } from './googlefonts.ts';
 import { myFontRoutes } from './myfonts.ts';
+import { addressKey } from './ratelimit.ts';
 
 const execFileP = promisify(execFile);
 
@@ -552,7 +553,7 @@ export function gitRouter(): express.Router {
 
 export async function authenticateBasic(req: Request, res: Response): Promise<SessionUser | null> {
   if (!config.git) { res.status(404).type('text').send('git access is disabled on this server\n'); return null; }
-  const ip = req.ip ?? 'x';
+  const ip = addressKey(req.ip);
   const f = failures.get(ip);
   if (f && f.n >= 10 && Date.now() < f.until) { res.status(429).type('text').send('too many failed attempts, try again later\n'); return null; }
   const creds = basicCredentials(req);

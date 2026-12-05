@@ -454,10 +454,12 @@ blend.
   through it, `project_members.link_token`, goes too unless the owner keeps them). A link means *anyone*: a visitor without an account
   lands in the document straight away as a **guest** — `POST /api/share/:token/accept` (outside
   the authenticated router) creates a temporary account ("Anonymous Otter", `users.is_guest`,
-  same-origin only, ≤ 30 per address and hour) and sets the session cookie; the client shows a
-  *Sign in* button top right with a dismissable callout (`app/Guest.tsx`) suggesting Google sign-in
-  to keep the project. Guests act only inside the projects their links opened and get no tour.
-  What they may reach is an allow-list (`guests.ts guestMay`, applied once in index.ts; everything
+  same-origin only, ≤ 30 per address and hour — an IPv6 address counted by its /64, as by every
+  per-address limit: sign-in, git, the VS Code reports, OAuth registrations; ratelimit.ts
+  `addressKey`) and sets the session cookie; the client shows a *Sign in* button top right with
+  a dismissable callout (`app/Guest.tsx`) suggesting Google sign-in to keep the project. Guests
+  act only inside the projects their links opened and get no tour. What they may reach is an
+  allow-list (`guests.ts guestMay`, applied once in index.ts; everything
   else under /api answers 403 "Sign in to do this", so a new route is closed to guests until it is
   listed): their projects' and documents' routes (their role checked there as everybody's) but not
   the agent's or the AI's, the encrypted projects' routes, and what the editor around them reads

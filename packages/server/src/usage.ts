@@ -18,6 +18,7 @@ import express from 'express';
 import { db } from './db.ts';
 import { config } from './config.ts';
 import { allow, appVersion } from './feedback.ts';
+import { addressKey } from './ratelimit.ts';
 import { USAGE_NAMES, scrubDetail, usageSummary, DETAIL_MAX, PER_ROUND_SYNC } from './usageReport.ts';
 import { isReliabilityContext, isReliabilityDurationBucket, parseReliabilityDetail } from '@overlyx/core/reliability.ts';
 import { parseInteractionDetail, isInteractionTarget, isClientBuildVersion } from '@overlyx/core/interactions.ts';
@@ -136,7 +137,7 @@ export function vscodeUsageRoutes(): express.Router {
   const r = express.Router();
   r.post('/vscode-usage', express.json({ limit: '64kb' }), (req, res) => {
     if (!config.usageStats || req.get('Sec-GPC') === '1') { res.status(204).end(); return; }
-    if (!allow('vscode-usage', 2000) || !allow(`vscode-usage:${req.ip ?? 'x'}`, 240)) { res.status(429).end(); return; }
+    if (!allow('vscode-usage', 2000) || !allow(`vscode-usage:${addressKey(req.ip)}`, 240)) { res.status(429).end(); return; }
     const b = req.body ?? {}, meta = vscodeUsageMeta(b);
     if (b.schema !== 1 || !meta || !validUsageSession(b.session) || !Array.isArray(b.events)) { res.status(400).json({ error: 'Invalid anonymous usage schema' }); return; }
     const consent = b.reliabilityConsent === true;

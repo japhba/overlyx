@@ -21,6 +21,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { SMTPServer, type SMTPServerOptions } from 'smtp-server';
 import { simpleParser } from 'mailparser';
+import { addressKey } from './ratelimit.ts';
 
 export interface MailinOptions { dir: string; domain: string; recipients: string[]; port: number; host?: string }
 
@@ -63,7 +64,7 @@ export function mailinServer(o: MailinOptions): SMTPServer {
     closeTimeout: 5_000,
     logger: false,
     onConnect(session, cb) {
-      if (!allow(session.remoteAddress)) { cb(Object.assign(new Error('Too many messages, try later'), { responseCode: 421 })); return; }
+      if (!allow(addressKey(session.remoteAddress))) { cb(Object.assign(new Error('Too many messages, try later'), { responseCode: 421 })); return; }
       cb();
     },
     onMailFrom(_address, _session, cb) {

@@ -75,6 +75,7 @@ import { usageRoutes, vscodeUsageRoutes } from './usage.ts';
 import { searchProject, searchAllProjects, SearchError } from './projectsearch.ts';
 import { accountPrefs, setAccountPrefs } from './accountprefs.ts';
 import { allow as rateLimit } from './feedback.ts';
+import { addressKey } from './ratelimit.ts';
 import { searchLiterature, bibtexFor, addToCitedBib, sourcesAvailable, normTitle, type Hit } from './bibsearch.ts';
 import { identify } from './citelinks.ts';
 import { zoteroRoutes, zoteroStatus, searchZotero } from './zotero.ts';
@@ -132,8 +133,8 @@ const guestBudget = new Map<string, { n: number; until: number }>();
 function admitGuest(req: express.Request, res: express.Response, name?: string | null): SessionUser | null {
   // a cross-site page must not be able to plant a guest session in somebody's browser
   if (!originAllowed(req) || req.headers['sec-fetch-site'] === 'cross-site') { res.status(403).json({ error: 'forbidden' }); return null; }
-  // no account mills: a handful of guests per address and hour
-  const ip = req.ip ?? 'x';
+  // no account mills: a handful of guests per address and hour (an IPv6 address: its /64)
+  const ip = addressKey(req.ip);
   if (guestBudget.size > 5000) { const now = Date.now(); for (const [k, v] of guestBudget) if (v.until < now) guestBudget.delete(k); }
   const b = guestBudget.get(ip);
   if (b && b.until > Date.now() && b.n >= 30) { res.status(429).json({ error: 'too many guests from this address, try again later' }); return null; }

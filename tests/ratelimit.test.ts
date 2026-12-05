@@ -4,7 +4,7 @@
  * choose; the table used to grow for as long as the server ran).
  */
 import { describe, it, expect } from 'vitest';
-import { allow, rateLimitKeys } from '../packages/server/src/ratelimit.ts';
+import { allow, rateLimitKeys, addressKey } from '../packages/server/src/ratelimit.ts';
 
 describe('rate limiter', () => {
   it('lets `max` through in a window, and again as the window slides on', () => {
@@ -27,5 +27,24 @@ describe('rate limiter', () => {
     allow('late', 30, 60_000, t0 + 61_000);                 // past it: swept
     expect(rateLimitKeys()).toBeLessThanOrEqual(2);
     expect(allow('address:0', 1, 60_000, t0 + 30_500)).toBe(false);   // …but not the one used since
+  });
+
+  it('counts an IPv6 address by its /64, an IPv4 address as it is', () => {
+    // every address of one network is one requester (before: 2^64 keys to choose from)
+    expect(addressKey('2001:db8:85a3:4:1:2:3:4')).toBe('2001:db8:85a3:4::/64');
+    expect(addressKey('2001:db8:85a3:4:ffff:ffff:ffff:fffe')).toBe('2001:db8:85a3:4::/64');
+    expect(addressKey('2001:DB8:85A3:0004::9')).toBe('2001:db8:85a3:4::/64');
+    expect(addressKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(addressKey('2001:db8:0:1::1')).not.toBe(addressKey('2001:db8:0:2::1'));
+    expect(addressKey('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(addressKey('::1')).toBe('0:0:0:0::/64');
+    // IPv4, also as the server sees it on a dual-stack socket
+    expect(addressKey('192.0.2.7')).toBe('192.0.2.7');
+    expect(addressKey('::ffff:192.0.2.7')).toBe('192.0.2.7');
+    expect(addressKey('::ffff:c000:207')).toBe('192.0.2.7');
+    expect(addressKey(undefined)).toBe('x');
+    const t0 = 2_000_000_000_000;
+    for (let i = 0; i < 3; i++) expect(allow(`login:${addressKey(`2001:db8:1:2::${(i + 1).toString(16)}`)}`, 3, 1000, t0)).toBe(true);
+    expect(allow(`login:${addressKey('2001:db8:1:2:dead:beef::5')}`, 3, 1000, t0)).toBe(false);
   });
 });

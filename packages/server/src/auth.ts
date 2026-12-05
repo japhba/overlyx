@@ -11,6 +11,7 @@ import { tidy } from '@overlyx/core/agentname.ts';
 import { isDriveCallback, finishConnect } from './gdocs/google.ts';
 import type { AccessScope } from './tokenAuth.ts';
 import { sessionGeneration } from './sessiongen.ts';
+import { addressKey } from './ratelimit.ts';
 
 export interface SessionUser {
   id: number; username: string; name: string; color: string; isAdmin: boolean; avatar?: string | null; email?: string | null;
@@ -178,7 +179,7 @@ export function authRouter(hooks: AuthHooks = {}): Router {
   r.post('/login', express.json(), async (req, res, next) => {
     try {
       const { username, password } = req.body ?? {};
-      const ip = req.ip ?? 'x';
+      const ip = addressKey(req.ip);
       if (loginAttempts.size > 5000) { const now = Date.now(); for (const [k, v] of loginAttempts) if (v.until < now) loginAttempts.delete(k); }
       const la = loginAttempts.get(ip);
       if (la && la.n >= 8 && Date.now() < la.until) { res.status(429).json({ error: 'too many attempts, try again later' }); return; }
