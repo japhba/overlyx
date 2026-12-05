@@ -122,4 +122,16 @@ describe('the numbering walk knows what each label names', () => {
     expect(['fig:cost', 'eq:b', 'sec:m', 'it:two', 'thm:t', 'tab:n'].map(l => targetName(labels.get(l)!))).toEqual(['Figure 1', 'Equation (2)', 'Subsection 2.1', 'Item 2', 'Theorem 1', 'Table 1']);
     expect(displays.get(d.lastChild!.firstChild!)).toEqual(['3']);
   });
+  it('a float\'s panels (subcaption\'s subfigure): captions (a), (b), their labels "1a", "1b", the float\'s own "Figure 1"', () => {
+    const ert = (t: string) => schema.nodes.inset.create({ name: 'ERT', arg: '', params: '[]', status: 'collapsed' }, [par('Plain Layout', t)]);
+    const panels = schema.nodes.inset.create({ name: 'Float', arg: 'figure', params: '[]', status: 'open' }, [
+      par('Plain Layout', '', 0, ert('\\begin{subfigure}{0.48\\textwidth}'), caption('Memory.', label('fig:mem')), ert('\\end{subfigure}\\hfill'), ert('\\begin{subfigure}{0.48\\textwidth}'), caption('Ablation.', label('fig:abl')), ert('\\end{subfigure}')),
+      par('Plain Layout', '', 0, caption('Both.', label('fig:both'))),
+    ]);
+    const d = schema.nodes.doc.create(null, [par('Standard', '', 0, panels), par('Standard', 'See ', 0, ref('fig:mem'), ref('fig:abl', 'formatted', ['package "cleveref"', 'caps "true"']), ref('fig:both', 'formatted'))]);
+    const s = stateOf(d);
+    expect(shown(s)).toEqual(['1a', 'Figure 1b', 'Figure 1']);
+    const captions = (numberingKey.getState(s) as DecorationSet).find().map(x => (x as any).type.attrs['data-caption-label']).filter(Boolean);
+    expect(captions).toEqual(['(a)', '(b)', 'Figure 1:']);
+  });
 });

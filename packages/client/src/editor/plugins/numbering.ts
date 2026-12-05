@@ -35,7 +35,14 @@ function noIndentRule(): (layout: string) => boolean {
 interface Counters { sec: number[]; enumr: number[]; enumOpen: boolean[]; figure: number; table: number; foot: number; eq: number; theorem: number }
 
 /** \@currentlabel in a group: an inset gets its own copy, a caption sets its float's */
-interface Scope { cur: LabelTarget | null; silent: boolean }
+interface Scope { cur: LabelTarget | null; silent: boolean; sub?: Subfigures }
+/**
+ * The panels of a float (subcaption's subfigure / subtable environments, raw TeX around each panel):
+ * their captions are (a), (b) … and do not count as the float's; their labels' numbers ("2a") wait
+ * for the float's own caption, which comes after them.
+ */
+interface Subfigures { open: (LabelTarget | null)[]; n: number; waiting: { t: LabelTarget; letter: string }[] }
+const SUBPANEL = /\\(begin|end)\{sub(?:figure|table)\}/g;
 
 /** what the walk found: the decorations, what each label names, the numbers of each displayed formula */
 interface Numbers { decos: Decoration[]; labels: Map<string, LabelTarget>; displays: Map<PMNode, string[]> }
@@ -99,6 +106,13 @@ function walk(doc: PMNode): Numbers {
         const name = child.attrs.name as string, arg = child.attrs.arg as string;
         /** the group the inset's paragraphs are in (a caption's: its float's) */
         let inner: Scope | undefined;
+        if (name === 'ERT' && scope.sub) {
+          // a panel begins or ends (its \@currentlabel is the panel's inside, the float's after)
+          for (const m of child.textContent.matchAll(SUBPANEL)) {
+            if (m[1] === 'begin') scope.sub.open.push(scope.cur);
+            else if (scope.sub.open.length) scope.cur = scope.sub.open.pop()!;
+          }
+        }
         if (name === 'Foot') {
           // a markdown note referred to again (`[^a]` … `[^a]`: the same label and text) keeps its number
           const label = /^label "(.*)"$/.exec((JSON.parse(String(child.attrs.params || '[]')) as string[]).find(l => l.startsWith('label ')) ?? '')?.[1];
@@ -109,6 +123,14 @@ function walk(doc: PMNode): Numbers {
           // (--fn-number: the number for the label's and the reference's CSS, which attr() cannot reach from inside)
           decos.push(Decoration.node(p, p + child.nodeSize, { 'data-number': String(n), style: `--fn-number:"${n}"`, ...(again ? { 'data-repeat': '' } : {}) }));
           inner = { cur: { counter: 'footnote', num: String(n), title: '' }, silent: scope.silent };
+        } else if (name === 'Caption' && scope.sub?.open.length) {
+          // a panel's caption: (a), (b) …; its labels are "2a" once the float's own caption has its number
+          const letter = String.fromCharCode(97 + (scope.sub.n++ % 26));
+          const label = `(${letter})`;
+          decos.push(Decoration.node(p, p + child.nodeSize, { 'data-caption-label': label, style: `--caption-label:${JSON.stringify(label)}` }));
+          scope.cur = { counter: floatType ?? 'figure', num: letter, title: child.textContent.trim() };
+          scope.sub.waiting.push({ t: scope.cur, letter });
+          inner = scope;
         } else if (name === 'Caption') {
           const ft = floatType ?? 'figure';
           let label = '';
@@ -116,7 +138,11 @@ function walk(doc: PMNode): Numbers {
           else if (ft === 'table') { c.table++; label = `Table ${c.table}:`; }
           else label = `${ft[0].toUpperCase()}${ft.slice(1)}:`;
           // \caption steps the float's counter: the labels after it in the float (and in it) name the float
-          if (ft === 'figure' || ft === 'table') scope.cur = { counter: ft, num: String(ft === 'figure' ? c.figure : c.table), title: child.textContent.trim() };
+          if (ft === 'figure' || ft === 'table') {
+            const num = String(ft === 'figure' ? c.figure : c.table);
+            scope.cur = { counter: ft, num, title: child.textContent.trim() };
+            for (const w of scope.sub?.waiting.splice(0) ?? []) w.t.num = num + w.letter;
+          }
           inner = scope;
           // (--caption-label: the label for the caption's first paragraph's ::before, which attr() cannot reach — it reads the paragraph's own attributes)
           decos.push(Decoration.node(p, p + child.nodeSize, { 'data-caption-label': label, style: `--caption-label:${JSON.stringify(label)}` }));
@@ -142,8 +168,8 @@ function walk(doc: PMNode): Numbers {
           });
         }
         const innerType = name === 'Float' || name === 'Wrap' ? arg : floatType;
-        // (a note is not printed: its labels are not the PDF's)
-        const group: Scope = inner ?? { cur: scope.cur, silent: scope.silent || name === 'Note' };
+        // (a note is not printed: its labels are not the PDF's; a float's panels are counted in it)
+        const group: Scope = inner ?? { cur: scope.cur, silent: scope.silent || name === 'Note', ...(name === 'Float' || name === 'Wrap' ? { sub: { open: [], n: 0, waiting: [] } } : {}) };
         // recurse into paragraphs of the inset
         child.forEach((para, poff) => {
           if (para.type.name === 'paragraph') {
