@@ -5,7 +5,7 @@
  * members from Google Fonts; a PDF gets Google Sans Flex with the others as luaotfload fallback fonts.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -34,8 +34,12 @@ const SLICES: Record<string, [string, string][]> = {
   'Noto+Sans+JP': [['kana', 'U+3041-3096, U+30A1-30FA'], ['latin', 'U+0000-00FF']],
   'Noto+Sans+KR': [['hangul', 'U+AC00-AC0F, U+D55C'], ['latin', 'U+0000-00FF']],
 };
+/** Google's release of the slices (their addresses carry it), the releases gstatic no longer has, Google out of reach */
+const google = { version: 1, gone: new Set<number>(), down: false };
 const css2 = (fam: string) => SLICES[fam].map(([name, range]) =>
-  `/* ${name} */\n@font-face {\n  font-family: '${fam}';\n  font-style: normal;\n  font-weight: 100 900;\n  src: url(https://fonts.gstatic.com/s/${fam.toLowerCase()}/v1/${name}.woff2) format('woff2');\n  unicode-range: ${range};\n}\n`).join('');
+  `/* ${name} */\n@font-face {\n  font-family: '${fam}';\n  font-style: normal;\n  font-weight: 100 900;\n  src: url(https://fonts.gstatic.com/s/${fam.toLowerCase()}/v${google.version}/${name}.woff2) format('woff2');\n  unicode-range: ${range};\n}\n`).join('');
+/** a slice's file name as the composition serves it: by its member and range */
+const fileOf = async (slug: string, range: string) => (await googleFont(XFONT_FAMILY))!.files.find(f => f.slug === slug && f.range === range)!.file;
 const CATALOG = ")]}'" + JSON.stringify({ familyMetadataList: [{ family: 'Google Sans Flex', category: 'Sans Serif', fonts: { 400: {} }, popularity: 50,
   axes: [['ROND', 0, 100, 0], ['opsz', 1, 144, 18], ['slnt', -10, 0, 0], ['wdth', 25, 151, 100], ['wght', 1, 1000, 400]].map(([tag, min, max, defaultValue]) => ({ tag, min, max, defaultValue })) }] });
 const asked: string[] = [];
@@ -47,11 +51,16 @@ beforeAll(async () => {
     const url = decodeURIComponent(String(u));
     asked.push(url);
     if (url === 'https://fonts.google.com/metadata/fonts') return new Response(CATALOG);
+    if (google.down && /googleapis|gstatic/.test(url)) throw new TypeError('fetch failed');
+    // (the font list's sample: Panacea's name in Google Sans Flex, a few glyphs)
+    if (url === 'https://fonts.googleapis.com/css2?family=Google+Sans+Flex&text=Panacea') return new Response("@font-face { src: url(https://fonts.gstatic.com/l/font?kit=panacea) format('truetype'); }");
     // (the TeX files: Google Sans Flex's variable file, the fallback fonts' from google/fonts)
     if (/^https:\/\/raw\.githubusercontent\.com\/google\/fonts\/main\/ofl\/(googlesansflex\/GoogleSansFlex\[ROND,opsz,slnt,wdth,wght\]|notosans\/NotoSans\[wdth,wght\]|notosans(sc|jp|kr)\/NotoSans(SC|JP|KR)\[wght\])\.ttf$/.test(url)) return new Response(new Uint8Array([0, 1, 0, 0, 9]));
     const fam = /css2\?family=([^:&]+):/.exec(url)?.[1];
     if (fam && SLICES[fam]) return new Response(css2(fam));
-    if (url.startsWith('https://fonts.gstatic.com/')) return new Response(new Uint8Array([0x77, 0x4f, 0x46, 0x32, 1]));
+    const v = /^https:\/\/fonts\.gstatic\.com\/s\/[^/]+\/v(\d+)\//.exec(url)?.[1];
+    if (v && google.gone.has(Number(v))) return new Response('', { status: 404 });
+    if (url.startsWith('https://fonts.gstatic.com/')) return new Response(new Uint8Array([0x77, 0x4f, 0x46, 0x32, Number(v ?? 0)]));
     return new Response('', { status: 404 });
   }) as typeof fetch);
   const app = express();
@@ -104,24 +113,51 @@ describe('the everything font', () => {
     const css = await (await fetch(base + 'google.css?family=' + XFONT_FAMILY)).text();
     // (the same descriptors on every rule: one composite face, whose weight and width every member follows)
     expect(css.split('\n').every(l => l.includes('font-weight: 1 1000; font-stretch: 25% 151%;') && l.includes('font-style: normal'))).toBe(true);
-    expect(css).toContain(`src: url(google/noto-sans-sc-web/s0.woff2) format('woff2'); unicode-range: U+4E00, U+4E0A, U+4E2D, U+6587;`);
+    expect(css).toMatch(/src: url\(google\/noto-sans-sc-web\/s-[0-9a-f]{12}\.woff2\) format\('woff2'\); unicode-range: U\+4E00, U\+4E0A, U\+4E2D, U\+6587;/);
     asked.length = 0;
     expect((await googleFont(XFONT_FAMILY))!.files).toHaveLength(8);
     expect(asked).toEqual([]);  // (the members' stylesheets are kept)
   });
 
-  it('fetches a slice from Google the first time a page asks for it, and keeps it', async () => {
+  it('fetches a slice from Google the first time a page asks for it — once, however many ask at once — and keeps it', async () => {
+    const han = await fileOf('noto-sans-sc-web', 'U+4E00, U+4E0A, U+4E2D, U+6587');
     asked.length = 0;
-    const r = await fetch(base + 'google/noto-sans-sc-web/s0.woff2');
-    expect(r.status).toBe(200);
+    const [r, r2] = await Promise.all([fetch(base + 'google/noto-sans-sc-web/' + han), fetch(base + 'google/noto-sans-sc-web/' + han)]);
+    expect([r.status, r2.status]).toEqual([200, 200]);
     expect(r.headers.get('content-type')).toBe('font/woff2');
     expect(asked).toEqual(['https://fonts.gstatic.com/s/noto+sans+sc/v1/han.woff2']);
-    expect(existsSync(join(ROOT, 'data', 'cache', 'google-fonts', 'noto-sans-sc-web', 's0.woff2'))).toBe(true);
-    await fetch(base + 'google/noto-sans-sc-web/s0.woff2');
+    expect(existsSync(join(ROOT, 'data', 'cache', 'google-fonts', 'noto-sans-sc-web', han))).toBe(true);
+    await fetch(base + 'google/noto-sans-sc-web/' + han);
     expect(asked).toHaveLength(1);
     // (only the members' slices: no other folder or name)
-    expect((await fetch(base + 'google/noto-sans-sc-web/s99.woff2')).status).toBe(404);
-    expect((await fetch(base + 'google/some-font-web/s0.woff2')).status).toBe(404);
+    expect((await fetch(base + 'google/noto-sans-sc-web/s-000000000000.woff2')).status).toBe(404);
+    expect((await fetch(base + 'google/some-font-web/' + han)).status).toBe(404);
+  });
+
+  it('asks the stylesheet again at once when Google no longer has a slice, and keeps the names of the ranges', async () => {
+    const kana = await fileOf('noto-sans-jp-web', 'U+3041-3096, U+30A1-30FA');
+    // (a new release: the addresses of release 1 are gone; the stylesheet was asked an hour ago and is kept a month)
+    const manifest = join(ROOT, 'data', 'cache', 'google-fonts', 'noto-sans-jp-web', 'slices.json');
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), at: Date.now() - 3600_000 }));
+    google.version = 2; google.gone.add(1);
+    asked.length = 0;
+    const r = await fetch(base + 'google/noto-sans-jp-web/' + kana);
+    expect(r.status).toBe(200);
+    expect([...new Uint8Array(await r.arrayBuffer())].at(-1)).toBe(2);
+    expect(asked).toEqual([
+      'https://fonts.gstatic.com/s/noto+sans+jp/v1/kana.woff2',
+      `https://fonts.googleapis.com/css2?family=Noto+Sans+JP:${XFONT_MEMBERS[1].axes}&display=swap`,
+      'https://fonts.gstatic.com/s/noto+sans+jp/v2/kana.woff2',
+    ]);
+    // (the same name for the same range in the new release)
+    expect(await fileOf('noto-sans-jp-web', 'U+3041-3096, U+30A1-30FA')).toBe(kana);
+  });
+
+  it('shows its name in the font list from a few glyphs of Google Sans Flex, not from a slice', async () => {
+    asked.length = 0;
+    const r = await fetch(base + 'sample?family=' + XFONT_FAMILY);
+    expect(r.status).toBe(200);
+    expect(asked).toEqual(['https://fonts.googleapis.com/css2?family=Google+Sans+Flex&text=Panacea', 'https://fonts.gstatic.com/l/font?kit=panacea']);
   });
 
   it('puts Google Sans Flex and its fallback fonts into a build that names it, fetched once', async () => {
@@ -197,6 +233,34 @@ describe('the everything font in the managed block', () => {
     expect(OLXFONT_DEF).toContain(`{${XFONT_FAMILY}} { \\__olxfont_set:nn {#1} {#2} } { \\__olxfont_olfontset:w [#1] [#2] {#3} }`);
     expect(OLXFONT_DEF).toContain('"file:xfont-noto-sans.ttf:mode=harf;axis={wght="~..~w~..~",wdth="~..~wd~..~"}"~..~s');
     expect(OLXFONT_DEF).toContain('Panacea~needs~LuaLaTeX');
+  });
+});
+
+describe('the everything font without Google', () => {
+  it('when Google does not answer: a stylesheet with no files at once, Google asked again only after a while', async () => {
+    rmSync(join(ROOT, 'data', 'cache', 'google-fonts'), { recursive: true, force: true });
+    google.down = true;
+    asked.length = 0;
+    const t0 = Date.now();
+    const css = await (await fetch(base + 'google.css?family=' + XFONT_FAMILY)).text();
+    expect(css).toContain('not a Google font here');
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(asked.filter(u => u.includes('css2'))).toHaveLength(XFONT_MEMBERS.length);
+    asked.length = 0;
+    await fetch(base + 'google.css?family=' + XFONT_FAMILY);
+    expect(asked.filter(u => u.includes('css2'))).toEqual([]);
+    google.down = false;
+  });
+
+  it('switched off: not in the font list, no stylesheet, no files', async () => {
+    process.env.OVERLYX_GOOGLE_FONTS = 'off';
+    try {
+      const cat = await (await fetch(base + 'catalog')).json() as { families: { f: string }[] };
+      expect(cat.families.some(f => f.f === XFONT_FAMILY)).toBe(false);
+      expect(await googleFont(XFONT_FAMILY)).toBeNull();
+      expect(await googleFontInfo(XFONT_FAMILY)).toBeNull();
+      expect((await fetch(base + 'sample?family=' + XFONT_FAMILY)).status).toBe(404);
+    } finally { delete process.env.OVERLYX_GOOGLE_FONTS; }
   });
 });
 

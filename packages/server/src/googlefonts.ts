@@ -33,6 +33,7 @@
  * Google Sans Flex and its fallback fonts' variable files (xfontTexFiles).
  */
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, REPO_ROOT } from './config.ts';
@@ -443,69 +444,96 @@ export async function provideFaceFonts(tex: string, buildDir: string): Promise<s
 /* ------------------------------------------------------------------ the everything font */
 
 /**
- * The everything font (core xfont.ts): one family of @font-face rules made of css2's woff2 slices of
- * its members, each slice's unicode-range narrowed to what the member is for. Each member's css2
- * stylesheet is asked once (kept a month: the slices' addresses are versioned) — every axis, as a
- * browser gets it — and a slice is fetched from Google only when a page first asks for it (a page
- * downloads only the slices of the characters it shows): a member's CJK font is 100–120 slices.
+ * Panacea (core xfont.ts): one family of @font-face rules made of css2's woff2 slices of its members,
+ * each slice's unicode-range narrowed to what the member is for. Each member's css2 stylesheet is
+ * asked once a month (the slices' addresses are versioned) — every axis, as a browser gets it — and a
+ * slice is fetched from Google only when a page first asks for it (a page downloads only the slices
+ * of the characters it shows): a member's CJK font is 100–120 slices. A slice is kept under a name
+ * made of its range, so a new version of the stylesheet keeps the name of every range it keeps — a
+ * stylesheet a browser still holds asks for files that are still those ranges. A slice Google no
+ * longer has (its address changes with each release) makes the server ask the stylesheet again at
+ * once and take the slice from its new address. When Google does not answer, the family's stylesheet
+ * names no files (its text shows in the fonts after it) and Google is asked again after
+ * XFONT_RETRY_MS, not at every page; the members are asked side by side (one wait, not five).
  */
 const XFONT_CSS_MS = 30 * 24 * 3600 * 1000;
+const XFONT_RETRY_MS = 10 * 60 * 1000;
+const MEMBER_MANIFEST_V = 2;
 const memberSlug = (m: XfontMember) => slugOf(m.family) + '-web';
 interface MemberSlice { file: string; style: 'normal' | 'italic'; range: string; url: string }
 interface MemberManifest { v: number; at: number; family: string; slices: MemberSlice[] }
 const memberTasks = new Map<string, Promise<MemberSlice[]>>();
+/** when a member's stylesheet last could not be had */
+const memberFailed = new Map<string, number>();
 
-/** the member's slices (its css2 stylesheet, asked once a month) */
-function memberSlices(m: XfontMember): Promise<MemberSlice[]> {
+/** a slice's file name: its style and its range */
+const sliceFile = (style: 'normal' | 'italic', range: string) => `${style === 'italic' ? 'i' : 's'}-${crypto.createHash('sha1').update(range).digest('hex').slice(0, 12)}.woff2`;
+
+/** the member's slices: its css2 stylesheet, asked once a month — `now`: asked again, unless that was done in the last minute */
+function memberSlices(m: XfontMember, now = false): Promise<MemberSlice[]> {
   const slug = memberSlug(m);
   const manifest = path.join(ROOT(), slug, 'slices.json');
-  try {
-    const got = JSON.parse(fs.readFileSync(manifest, 'utf8')) as MemberManifest;
-    if (got.v === 1 && got.slices.length && Date.now() - got.at < XFONT_CSS_MS) return Promise.resolve(got.slices);
-  } catch { /* not asked yet */ }
+  let kept: MemberManifest | null = null;
+  try { kept = JSON.parse(fs.readFileSync(manifest, 'utf8')) as MemberManifest; } catch { /* not asked yet */ }
+  if (kept && (kept.v !== MEMBER_MANIFEST_V || !kept.slices.length)) kept = null;
+  if (kept && Date.now() - kept.at < (now ? 60_000 : XFONT_CSS_MS)) return Promise.resolve(kept.slices);
+  const failed = memberFailed.get(slug);
+  if (failed && Date.now() - failed < (now ? 60_000 : XFONT_RETRY_MS)) return Promise.resolve(kept?.slices ?? []);
   const running = memberTasks.get(slug);
   if (running) return running;
   const task = (async () => {
     try {
       const r = await fetchImpl(`https://fonts.googleapis.com/css2?family=${m.family.replace(/ /g, '+')}:${m.axes}&display=swap`, { headers: { 'User-Agent': BROWSER_UA } });
-      if (!r.ok) return [];
+      if (!r.ok) throw new Error(`css2 answered ${r.status}`);
       const slices: MemberSlice[] = [];
       for (const block of (await r.text()).split('@font-face').slice(1)) {
         const url = /src:\s*url\((https:\/\/fonts\.gstatic\.com\/[^)\s]+\.woff2)\)/.exec(block)?.[1];
         const range = /unicode-range:\s*([^;}]+)/.exec(block)?.[1]?.trim();
         const style = /font-style:\s*italic/.test(block) ? 'italic' : 'normal';
         if (!url || !range || !/^[Uu0-9a-fA-F+, ?-]+$/.test(range)) continue;
-        slices.push({ file: `${style === 'italic' ? 'i' : 's'}${slices.length}.woff2`, style, range, url });
+        slices.push({ file: sliceFile(style, range), style, range, url });
       }
-      if (slices.length) {
-        fs.mkdirSync(path.dirname(manifest), { recursive: true });
-        fs.writeFileSync(manifest, JSON.stringify({ v: 1, at: Date.now(), family: m.family, slices } satisfies MemberManifest));
-      }
+      if (!slices.length) throw new Error('css2 named no files');
+      fs.mkdirSync(path.dirname(manifest), { recursive: true });
+      fs.writeFileSync(manifest, JSON.stringify({ v: MEMBER_MANIFEST_V, at: Date.now(), family: m.family, slices } satisfies MemberManifest));
+      memberFailed.delete(slug);
       return slices;
     } catch (e) {
       console.warn(`[fonts] ${m.family} for ${XFONT_FAMILY}: ${(e as Error).message}`);
-      return [];
+      memberFailed.set(slug, Date.now());
+      // (the slices asked last time, if any: their addresses may still be good)
+      return kept?.slices ?? [];
     } finally { memberTasks.delete(slug); }
   })();
   memberTasks.set(slug, task);
   return task;
 }
 
-/** the everything font's @font-face files: its members' slices, lowest priority first (null: Google did not answer for any) */
+/** Panacea's @font-face files: its members' slices, lowest priority first (null: Google did not answer for any) */
 async function xfontFont(): Promise<GoogleFont | null> {
+  const lists = await Promise.all(XFONT_MEMBERS.map(m => memberSlices(m)));
   const files: GoogleFontFile[] = [];
-  for (const m of XFONT_MEMBERS) {
-    for (const s of await memberSlices(m)) {
+  XFONT_MEMBERS.forEach((m, k) => {
+    for (const s of lists[k]) {
       if (s.style !== 'normal') continue;
       const range = memberRange(m, s.range);
       if (range) files.push({ style: s.style, weight: 400, file: s.file, range, slug: memberSlug(m) });
     }
-  }
+  });
   return files.length ? { family: XFONT_FAMILY, slug: XFONT_SLUG, dir: path.join(ROOT(), XFONT_SLUG), files, axes: XFONT_AXES } : null;
 }
 
+/** a slice's bytes from Google: 'gone' when Google no longer has that address (404 / 410), null when it did not answer */
+async function sliceBytes(url: string): Promise<Buffer | 'gone' | null> {
+  const r = await fetchImpl(url);
+  if (r.status === 404 || r.status === 410) return 'gone';
+  if (!r.ok) return null;
+  const data = Buffer.from(await r.arrayBuffer());
+  return data.length && data.length <= MAX_FILE ? data : null;
+}
+
 const sliceTasks = new Map<string, Promise<boolean>>();
-/** a member's slice on disk (fetched from its gstatic address the first time): whether it is there now */
+/** a member's slice on disk (fetched from its gstatic address the first time; one fetch however many ask at once): whether it is there now */
 async function xfontSlice(slug: string, file: string): Promise<boolean> {
   const m = XFONT_MEMBERS.find(x => memberSlug(x) === slug);
   if (!m || !enabled()) return false;
@@ -516,9 +544,14 @@ async function xfontSlice(slug: string, file: string): Promise<boolean> {
   if (running) return running;
   const task = (async () => {
     try {
-      const s = (await memberSlices(m)).find(x => x.file === file);
-      const data = s ? await download(s.url) : null;
-      if (!data) return false;
+      let s = (await memberSlices(m)).find(x => x.file === file);
+      let data = s ? await sliceBytes(s.url) : null;
+      // (Google moves the slices with each release: its stylesheet asked again, once)
+      if (data === 'gone') {
+        s = (await memberSlices(m, true)).find(x => x.file === file);
+        data = s ? await sliceBytes(s.url) : null;
+      }
+      if (!(data instanceof Buffer)) return false;
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       fs.writeFileSync(abs + '.part', data);
       fs.renameSync(abs + '.part', abs);
@@ -530,40 +563,36 @@ async function xfontSlice(slug: string, file: string): Promise<boolean> {
 }
 
 /**
- * The everything font's files for TeX (core xfont.ts): Google Sans Flex's variable file as for any
- * Google font, and the fallback fonts' variable files from google/fonts (Noto Sans SC is 17.8 MB:
- * MAX_TEX_FILE), fetched once and kept under their own names. null: one of them could not be had.
+ * Panacea's files for TeX (core xfont.ts): Google Sans Flex's variable file as for any Google font,
+ * and the fallback fonts' variable files from google/fonts (Noto Sans SC is 17.8 MB: MAX_TEX_FILE),
+ * fetched once — side by side, one download however many builds ask at once — and kept under their
+ * own names. null: one of them could not be had (the PDF then prints the family's text in the
+ * document's font, with a warning: OLXFONT_DEF).
  */
-async function xfontTexFiles(): Promise<string[] | null> {
-  const latin = await googleFont(XFONT_TEX_LATIN);
-  if (!latin?.axes) return null;
-  const dir = path.join(ROOT(), XFONT_SLUG + '-tex');
-  const files = latin.files.map(f => path.join(latin.dir, f.file));
-  for (const f of XFONT_TEX_FALLBACKS) {
-    const abs = path.join(dir, f.file);
-    if (!fs.existsSync(abs)) {
+let texTask: Promise<string[] | null> | null = null;
+function xfontTexFiles(): Promise<string[] | null> {
+  return texTask ??= (async () => {
+    const latin = await googleFont(XFONT_TEX_LATIN);
+    if (!latin?.axes) return null;
+    const dir = path.join(ROOT(), XFONT_SLUG + '-tex');
+    const got = await Promise.all(XFONT_TEX_FALLBACKS.map(async f => {
+      const abs = path.join(dir, f.file);
+      if (fs.existsSync(abs)) return abs;
       try {
         const r = await fetchImpl(rawUrl(f.repo), { signal: AbortSignal.timeout(180000) });
         const data = r.ok ? Buffer.from(await r.arrayBuffer()) : null;
-        if (!data?.length || data.length > MAX_TEX_FILE) return null;
+        if (!data?.length || data.length > MAX_TEX_FILE) throw new Error(`google/fonts answered ${r.status}`);
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(abs + '.part', data);
         fs.renameSync(abs + '.part', abs);
+        return abs;
       } catch (e) {
         console.warn(`[fonts] ${f.family} for ${XFONT_FAMILY}: ${(e as Error).message}`);
         return null;
       }
-    }
-    files.push(abs);
-  }
-  return files;
-}
-
-/** the family's name in its own face: Google Sans Flex's slice with the capitals */
-async function xfontSample(): Promise<string | null> {
-  const m = XFONT_MEMBERS[XFONT_MEMBERS.length - 1];
-  const s = (await memberSlices(m)).find(x => x.style === 'normal' && memberRange(m, x.range) && /U\+0000-00FF/i.test(x.range));
-  return s && await xfontSlice(memberSlug(m), s.file) ? path.join(ROOT(), memberSlug(m), s.file) : null;
+    }));
+    return got.every(Boolean) ? [...latin.files.map(f => path.join(latin.dir, f.file)), ...(got as string[])] : null;
+  })().finally(() => { texTask = null; });
 }
 
 /** what the font list shows of it: Google Sans Flex's axes with their names, the weights as rungs */
@@ -618,17 +647,17 @@ export async function googleFontInfo(family: string): Promise<FontInfo | null> {
   return info;
 }
 
-/** the family's name in its own face: a few glyphs from the css2 API (`text=`), kept */
-async function sampleFile(family: string): Promise<string | null> {
+/** the family's name in its own face: a few glyphs from the css2 API (`text=`), kept — `name`: another name in that face (Panacea's in Google Sans Flex) */
+async function sampleFile(family: string, name?: string): Promise<string | null> {
   const catalog = await googleCatalog();
   const entry = catalog ? findFamily(catalog, family) : null;
   if (!entry) return null;
   const dir = path.join(ROOT(), 'samples');
-  const file = path.join(dir, slugOf(entry.f) + '.ttf');
+  const file = path.join(dir, slugOf(name ?? entry.f) + '.ttf');
   if (fs.existsSync(file)) return fs.statSync(file).size ? file : null;
   try {
     const q = encodeURIComponent(entry.f).replace(/%20/g, '+');
-    const r = await fetchImpl(`https://fonts.googleapis.com/css2?family=${q}&text=${encodeURIComponent(entry.f)}`);
+    const r = await fetchImpl(`https://fonts.googleapis.com/css2?family=${q}&text=${encodeURIComponent(name ?? entry.f)}`);
     const url = r.ok ? /src:\s*url\((https:\/\/fonts\.gstatic\.com\/[^)\s]+)\)/.exec(await r.text())?.[1] : undefined;
     const data = url ? await download(url) : null;
     fs.mkdirSync(dir, { recursive: true });
@@ -683,18 +712,13 @@ export function googleFontRoutes(): express.Router {
   r.get('/fonts/sample', async (req, res) => {
     const family = String(req.query.family ?? '');
     const house = validFamily(family) ? houseFont(family) : null;
-    const xsample = validFamily(family) && isXfont(family) && enabled() ? await xfontSample() : null;
-    if (xsample) {
-      res.setHeader('Cache-Control', 'private, max-age=86400');
-      res.type('font/woff2').sendFile(xsample);
-      return;
-    }
     if (house) {
       res.setHeader('Cache-Control', 'private, max-age=86400');
       res.type('font/woff2').sendFile(path.join(house.dir, house.files[0].file));
       return;
     }
-    const file = validFamily(family) ? await sampleFile(family) : null;
+    // (Panacea: its name in Google Sans Flex, a few glyphs like any family's — not a slice of 1 MB)
+    const file = !validFamily(family) ? null : isXfont(family) ? (enabled() ? await sampleFile(XFONT_TEX_LATIN, XFONT_FAMILY) : null) : await sampleFile(family);
     if (!file) { res.status(404).end(); return; }
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.type('font/ttf').sendFile(file);

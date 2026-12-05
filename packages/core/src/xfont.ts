@@ -165,13 +165,27 @@ export const OLXFONT_DEF = String.raw`\ExplSyntaxOn
     % the name of the fallback list for weight #1, this face's width, italic #2 (i or empty)
     \cs_new:Npn \__olxfont_fallback:nn #1#2 { \directlua { olxfont.fallback(#1, \l__olxfont_wd_tl, "#2") } }
     \cs_generate_variant:Nn \__olxfont_fallback:nn { V }
+    % (its fonts are in the build when the server could fetch them: else the document's font, one warning)
+    \int_new:N \g__olxfont_here_int
+    \cs_new_protected:Npn \__olxfont_here:n #1
+      {
+        \int_compare:nNnT { \g__olxfont_here_int } = {0}
+          {
+            \IfFontExistsTF {${XFONT_TEX_LATIN.replace(/ /g, '~')}} { \int_gset:Nn \g__olxfont_here_int {1} }
+              { \int_gset:Nn \g__olxfont_here_int {2} \PackageWarningNoLine { overlyx } { ${XFONT_FAMILY.replace(/ /g, '~')}'s~fonts~were~not~found:~its~text~is~printed~in~the~document's~font } }
+          }
+        \int_compare:nNnT { \g__olxfont_here_int } = {1} {#1}
+      }
     \cs_new_protected:Npn \__olxfont_set:nn #1#2
-      { \__olxfont_opts:nn {#1} {#2} \use:e { \exp_not:N \fontspec {${XFONT_TEX_LATIN.replace(/ /g, '~')}} [ \exp_not:V \l__olxfont_opts_tl ] } }
+      { \__olxfont_here:n { \__olxfont_opts:nn {#1} {#2} \use:e { \exp_not:N \fontspec {${XFONT_TEX_LATIN.replace(/ /g, '~')}} [ \exp_not:V \l__olxfont_opts_tl ] } } }
     \cs_new_protected:Npn \__olxfont_main:nn #1#2
       {
-        \__olxfont_opts:nn {#1} {#2}
-        \cs_set:Npn \encodingdefault {TU}
-        \use:e { \exp_not:N \setmainfont {${XFONT_TEX_LATIN.replace(/ /g, '~')}} [ \exp_not:V \l__olxfont_opts_tl ] }
+        \__olxfont_here:n
+          {
+            \__olxfont_opts:nn {#1} {#2}
+            \cs_set:Npn \encodingdefault {TU}
+            \use:e { \exp_not:N \setmainfont {${XFONT_TEX_LATIN.replace(/ /g, '~')}} [ \exp_not:V \l__olxfont_opts_tl ] }
+          }
       }
   }
   {
