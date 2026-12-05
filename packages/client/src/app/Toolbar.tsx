@@ -614,11 +614,15 @@ export function Toolbar({ id, layouts, layout, onLayout, onEditStyle, groups: al
   // old count, which renders nothing, and the folding would stop with the row still too wide)
   const resetting = useRef(false);
   useLayoutEffect(() => { resetting.current = true; setFolded(0); }, [room, allGroups.length]);
+  // (measured when what decides the row's width changed — the room, the buttons, the style's name in the
+  // picker, a fold — not after every render: the workspace renders at every keystroke and caret move, and
+  // reading the row's width there made the browser lay out the page in the middle of each one)
+  const buttons = allGroups.reduce((n, g) => n + g.length, 0);
   useLayoutEffect(() => {
     if (resetting.current) { if (folded !== 0) return; resetting.current = false; }
     const el = ref.current;
     if (collapse && el && el.scrollWidth > el.clientWidth + 1 && folded < collapse.order.length) setFolded(f => f + 1);
-  });
+  }, [folded, room, buttons, layout]);
   let groups = allGroups;
   if (collapse && folded) {
     const out = new Set(collapse.order.slice(0, folded).map(key => allGroups.findIndex(g => g.some(b => b.id === key))).filter(i => i >= 0));
