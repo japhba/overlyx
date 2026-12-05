@@ -120,7 +120,7 @@ export function startEditing(): void {
     .frame.locked { border-style: dotted; border-color: #8a93a6; }
     .frame.ctx { border-style: dashed; border-color: rgba(47,111,222,.6); }
     .frame.wrap { border-style: dashed; border-color: #b36b00; }
-    .wrap-label { position: absolute; color: #754600; background: #fff1c9; font: calc(11px * var(--s))/1.3 sans-serif; pointer-events: none; }
+    .wrap-label { position: absolute; color: #754600; background: #fff1c9; font: calc(11px * var(--s))/1.3 sans-serif; white-space: nowrap; pointer-events: none; }
     .hover { position: absolute; outline: 1px solid rgba(47,111,222,.55); pointer-events: none; transform-origin: 50% 50%; }
     .handle { position: absolute; width: var(--h); height: var(--h); margin: calc(var(--h) / -2) 0 0 calc(var(--h) / -2); background: #fff; border: 1.5px solid #2f6fde; box-sizing: border-box; border-radius: 2px; pointer-events: auto; touch-action: none; }
     .handle.end { border-radius: 50%; width: calc(var(--h) * 1.25); height: calc(var(--h) * 1.25); margin: calc(var(--h) * -0.625) 0 0 calc(var(--h) * -0.625); cursor: ${MOVE_CURSOR}; }
