@@ -5066,6 +5066,9 @@ Google fonts (`\olfont`), which the server would have to put into the build; XeT
   rejected) leaves the joined paragraph the second one's change — its break is the one still there
   (LyX's `mergeParagraph`): one rule in `changeTrackingPlugin`'s `appendTransaction`
   (`keepJoinedBreakChanges`) for every local edit, suggesting or not; `tests/changes-paragraph-join.test.ts`.
+  ⌘Z / redo while suggesting restore what the history recorded, the suggestion marks added with the
+  edit included, and are not tracked again (they were: ⌘Z struck through the word it was to take
+  away); an edit made before suggesting was switched on is simply undone; `tests/changes-undo.test.ts`.
   Edits inside a formula that was there before are applied directly, not as a suggestion — LyX does not
   track inside math either (a formula is one value); the first such edit of a session says so in the
   status bar (to suggest a different formula, insert the new one beside it and delete the old one). A

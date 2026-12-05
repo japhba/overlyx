@@ -160,7 +160,9 @@ export function changeTrackingPlugin(): Plugin {
       if (!editorContext.trackChanges || editorContext.changeAuthorId === undefined) return tr.docChanged ? tr.setMeta('lyx-changes', true) : null;
       for (let ti = 0; ti < trs.length; ti++) {
         const t = trs[ti];
-        if (!t.docChanged || t.getMeta('lyx-changes') || t.getMeta('y-sync$') || t.getMeta('addToHistory') === false) continue;
+        // (an undo or redo restores what the history recorded, the suggestion marks added here with the edit
+        // included: its steps are no new edit — tracked again, ⌘Z struck through the word it was to take away)
+        if (!t.docChanged || t.getMeta('lyx-changes') || t.getMeta('y-sync$') || t.getMeta('addToHistory') === false || isHistoryTransaction(t)) continue;
         const structural: { from: number; to: number }[] = [];
         const structure = (n: PMNode) => JSON.stringify([n.attrs.columns, n.content.content.map(row => row.content.content.map(cell => [cell.attrs.colspan, cell.attrs.rowspan]))]);
         t.before.descendants((old, pos) => {
