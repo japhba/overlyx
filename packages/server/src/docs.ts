@@ -370,7 +370,6 @@ export class OpenDoc implements DocState, EditableDoc {
     // edits made here meanwhile in other paragraphs are kept (they are saved right after)
     const { dirty, kept } = mergeFileText(this, t, openDocs, doc => {
       this.fileHash = hash;
-      knownHashes.set(this.absPath, hash);
       this.loadFromLyx(doc, 'file-load');
     });
     // the change on disk replaced paragraphs edited here: what they were is kept as a version
@@ -386,8 +385,8 @@ export class OpenDoc implements DocState, EditableDoc {
       try { text = readTextFile(this.absPath); } catch { return null; }   // missing: see onExternalRemove
     }
     const hash = sha1(text);
-    if (process.env.OVERLYX_DEBUG_WATCH) console.log(`[docs] absorb ${this.id} hash=${hash.slice(0, 8)} file=${this.fileHash.slice(0, 8)} known=${knownHashes.get(this.absPath)?.slice(0, 8)} len=${text.length}`);
-    if (hash === this.fileHash || hash === knownHashes.get(this.absPath)) return null;
+    if (process.env.OVERLYX_DEBUG_WATCH) console.log(`[docs] absorb ${this.id} hash=${hash.slice(0, 8)} file=${this.fileHash.slice(0, 8)} len=${text.length}`);
+    if (hash === this.fileHash) return null;
     if (!looksLikeDocument(text, this.isChild)) { console.warn(`[docs] ${this.id}: the file on disk is not a document any more — ignoring it`); return null; }
     return text;
   }
@@ -412,7 +411,6 @@ export class OpenDoc implements DocState, EditableDoc {
     this.isChild = r.isChild;
     this.fileHash = hash;
     this.fileText = t;
-    knownHashes.set(this.absPath, hash);
     // edits that arrived while the worker merged are not in the merge's view of the file
     const quiet = this.updateSeq === seq;
     this.applyMirrorUpdate(r.update, 'file-load', r.knew);
@@ -566,7 +564,6 @@ export class OpenDoc implements DocState, EditableDoc {
     if (process.env.OVERLYX_DEBUG_WATCH) console.log(`[docs] wrote ${this.id} hash=${hash.slice(0, 8)} len=${text.length}`);
     this.fileHash = hash;
     this.fileText = text;
-    knownHashes.set(this.absPath, hash);
     this.maybeAutoVersion(text);
     const editors = [...this.editors]; this.editors.clear();
     for (const l of fileWrittenListeners) { try { l(this.project, editors); } catch { /* ignore */ } }
@@ -911,14 +908,13 @@ export class BoardDoc extends OpenDoc {
       try { text = readTextFile(this.absPath); } catch { return false; }
     }
     const hash = sha1(text);
-    if (hash === this.fileHash || hash === knownHashes.get(this.absPath)) return false;
+    if (hash === this.fileHash) return false;
     const base = this.fileText === null ? null : boardObjects(this.fileText);
     const theirs = boardObjects(text);
     // a file that is no board's JSON (half written by another tool) must not empty the board
     if (!theirs && base) { console.warn(`[docs] ${this.id}: the file on disk is not a board any more — ignoring it`); return false; }
     this.fileHash = hash;
     this.fileText = text;
-    knownHashes.set(this.absPath, hash);
     if (base && theirs) this.mergeJson(base, theirs);
     else this.loadFromJson(text, 'file-load');
     if (sha1(this.toText()) !== hash) this.dirty = true;   // ours differs (edits here, normalisation): write it
@@ -989,12 +985,11 @@ export class HtmlDoc extends OpenDoc {
       try { text = readTextFile(this.absPath); } catch { return false; }
     }
     const hash = sha1(text);
-    if (hash === this.fileHash || hash === knownHashes.get(this.absPath)) return false;
+    if (hash === this.fileHash) return false;
     const base = this.fileText ?? '';
     const ours = this.html.toString();
     this.fileHash = hash;
     this.fileText = text;
-    knownHashes.set(this.absPath, hash);
     if (ours === base) this.loadFromText(text, 'file-load');
     else {
       // unsaved edits here: the disk's change goes in where it is, unless it touches them (a disk
@@ -1045,8 +1040,6 @@ function mapThrough(a: string, b: string, offset: number): number | null {
   return null;
 }
 
-/** hashes of file contents we last wrote / read, to distinguish our own writes from external ones */
-const knownHashes = new Map<string, string>();
 
 /** A stored version in LyX's format (from before the switch to .tex, or offline edits a browser could only keep that way)? */
 const isLyxText = (text: string) => /^\s*#LyX|^\\lyxformat/m.test(text.slice(0, 400));
@@ -1143,7 +1136,6 @@ export class DocManager {
     const hash = sha1(text);
     doc.fileHash = hash;
     doc.fileText = text;
-    knownHashes.set(absPath, hash);
     let row = db.prepare('SELECT state, file_hash, epoch FROM ydocs WHERE id = ?').get(id) as DbState | undefined;
     // a page that was a deck or a plain page before it became an article: its stored text is no document
     if (row && article && !storedAsDocument(row.state)) row = undefined;
@@ -1183,7 +1175,6 @@ export class DocManager {
       const text = doc.fileText!;
       doc.fileText = base;
       doc.fileHash = row.file_hash;
-      knownHashes.set(doc.absPath, row.file_hash);
       doc.mergeKind = 'restart';
       try { await doc.absorbExternalChangeAsync(text); } finally { doc.mergeKind = 'disk'; }
       doc.dirty = true;
@@ -1279,7 +1270,7 @@ export class DocManager {
   private openBoardCold(id: string, project: string, relPath: string, absPath: string): BoardDoc {
     const text = readTextFile(absPath);
     const hash = sha1(text);
-    const setup = (doc: BoardDoc) => { doc.fileHash = hash; doc.fileText = text; knownHashes.set(absPath, hash); };
+    const setup = (doc: BoardDoc) => { doc.fileHash = hash; doc.fileText = text; };
     const row = db.prepare('SELECT state, file_hash, epoch FROM ydocs WHERE id = ?').get(id) as DbState | undefined;
     if (row) {
       const doc = new BoardDoc(id, project, relPath, absPath);
@@ -1318,7 +1309,6 @@ export class DocManager {
     const doc = new HtmlDoc(id, project, relPath, absPath);
     doc.fileHash = hash;
     doc.fileText = text;
-    knownHashes.set(absPath, hash);
     const row = db.prepare('SELECT state, file_hash, epoch FROM ydocs WHERE id = ?').get(id) as DbState | undefined;
     if (row) {
       try {
@@ -1369,7 +1359,6 @@ export class DocManager {
       if (changed && base !== null) {
         doc.fileText = base;
         doc.fileHash = row.file_hash;
-        knownHashes.set(doc.absPath, row.file_hash);
         doc.mergeKind = 'restart';
         try { doc.absorbExternalChange(text); } finally { doc.mergeKind = 'disk'; }
       }
@@ -1679,7 +1668,7 @@ export class DocManager {
   private async onExternalChange(file: string): Promise<void> {
     if (!file.endsWith('.tex') && !file.endsWith('.board') && !isMarkdownPath(file) && !isHtmlPath(file)) return;
     const doc = [...this.docs.values()].find(d => d.absPath === file);
-    if (process.env.OVERLYX_DEBUG_WATCH) console.log(`[docs] fs change ${file} open=${!!doc} hash=${doc?.fileHash.slice(0, 8)} known=${knownHashes.get(file)?.slice(0, 8)}`);
+    if (process.env.OVERLYX_DEBUG_WATCH) console.log(`[docs] fs change ${file} open=${!!doc} hash=${doc?.fileHash.slice(0, 8)}`);
     if (!doc) return;
     const wasMissing = doc.fileMissing;
     doc.fileMissing = false;
@@ -1697,7 +1686,7 @@ export class DocManager {
   private async onExternalRemove(file: string): Promise<void> {
     if (!file.endsWith('.tex') && !file.endsWith('.board') && !isMarkdownPath(file) && !isHtmlPath(file)) return;
     const doc = [...this.docs.values()].find(d => d.absPath === file);
-    if (process.env.OVERLYX_DEBUG_WATCH) console.log(`[docs] fs change ${file} open=${!!doc} hash=${doc?.fileHash.slice(0, 8)} known=${knownHashes.get(file)?.slice(0, 8)}`);
+    if (process.env.OVERLYX_DEBUG_WATCH) console.log(`[docs] fs change ${file} open=${!!doc} hash=${doc?.fileHash.slice(0, 8)}`);
     if (!doc) return;
     doc.fileMissing = true;
     await new Promise(r => setTimeout(r, 1500));
