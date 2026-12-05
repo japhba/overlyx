@@ -181,6 +181,8 @@ export function lyxKeymap(): Plugin {
     Enter: paragraphBreak,
     'Alt-Enter': paragraphBreakInverse,
     'Mod-Enter': insertNewline('newline'),
+    // Shift+Enter: the same line break, as in Word and Google Docs (it did nothing: LyX leaves the key free)
+    'Shift-Enter': insertNewline('newline'),
     'Shift-Mod-Enter': insertNewline('linebreak'),
     Backspace: backspace,
     'Mod-Backspace': deleteWord(-1, backspace),
