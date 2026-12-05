@@ -76,7 +76,7 @@ import { searchProject, searchAllProjects, SearchError } from './projectsearch.t
 import { accountPrefs, setAccountPrefs } from './accountprefs.ts';
 import { allow as rateLimit } from './feedback.ts';
 import { addressKey } from './ratelimit.ts';
-import { searchLiterature, bibtexFor, addToCitedBib, sourcesAvailable, normTitle, type Hit } from './bibsearch.ts';
+import { searchLiterature, searchRefusal, bibtexFor, addToCitedBib, sourcesAvailable, normTitle, type Hit } from './bibsearch.ts';
 import { identify } from './citelinks.ts';
 import { zoteroRoutes, zoteroStatus, searchZotero } from './zotero.ts';
 import { libraryRoutes, bibtexForProject } from './library.ts';
@@ -1175,6 +1175,8 @@ api.get('/bib/search', async (req, res) => {
   if (!config.literature) { res.status(503).json({ error: 'Literature search is switched off on this server (OVERLYX_LITERATURE=off).' }); return; }
   const q = String(req.query.q ?? '').trim().slice(0, 300);
   if (!q) { res.json({ hits: [] }); return; }
+  const refused = searchRefusal(req.user!.id);
+  if (refused) { res.status(429).json({ error: refused }); return; }
   const limit = Math.min(25, Number(req.query.limit) || 10);
   const [lit, zot] = await Promise.all([
     searchLiterature(q, limit).then(r => ({ ok: true as const, r }), (e: Error) => ({ ok: false as const, e })),

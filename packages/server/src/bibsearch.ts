@@ -20,6 +20,7 @@ import { config } from './config.ts';
 import { identify, resolveLink } from './citelinks.ts';
 import { networkFetch } from './netguard.ts';
 import { writeFileAtomic } from './projectfiles.ts';
+import { allow } from './ratelimit.ts';
 
 export interface Hit {
   /** stable id for the client (doi, dblp key or openalex id) */
@@ -244,6 +245,19 @@ async function bibtexFromScholar(resultId: string): Promise<string | null> {
 }
 
 export interface SearchResult { hits: Hit[]; /** an index that should have answered did not (shown to the user) */ warnings: string[] }
+
+/**
+ * The cite dialog's searches an account may make: Google Scholar through SerpApi is paid per search,
+ * and the open indexes limit the server's address as a whole. The dialog searches 450 ms after the last
+ * key, so a person typing — even slowly, a key every half second for a minute — stays under the minute's.
+ */
+export const SEARCHES_PER_MINUTE = 120, SEARCHES_PER_DAY = 1500;
+/** Why `userId` may not search now — in words the cite dialog shows as they are — or null (the search is counted). */
+export function searchRefusal(userId: number, now = Date.now()): string | null {
+  if (!allow(`bib-search:${userId}`, SEARCHES_PER_MINUTE, 60_000, now)) return 'That is a lot of searches in one minute — wait a moment, then type on.';
+  if (!allow(`bib-search-day:${userId}`, SEARCHES_PER_DAY, 86_400_000, now)) return `You have searched the literature ${SEARCHES_PER_DAY.toLocaleString('en')} times in the last 24 hours, which is the limit for an account — paste the paper's BibTeX below, or search again later.`;
+  return null;
+}
 
 /** Search (or look a DOI / arXiv id up). A failing open index is ignored; a failing Scholar-grade index becomes a warning. */
 export async function searchLiterature(q: string, limit = 10): Promise<SearchResult> {

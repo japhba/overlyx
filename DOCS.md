@@ -3823,7 +3823,10 @@ blend.
   Scholar** itself through [SerpApi](https://serpapi.com) (`SERPAPI_KEY`; free tier 100 searches a
   month, its own "cited by" counts and BibTeX) or **Semantic Scholar** (`S2_API_KEY`, free from
   their [API form](https://www.semanticscholar.org/product/api#api-key-form); relevance close to
-  Scholar's, BibTeX included) — the first available leads the ranking. Without keys the open indexes
+  Scholar's, BibTeX included) — the first available leads the ranking. An account may search 120 times
+  a minute and 1,500 times in 24 hours (`bibsearch.ts searchRefusal`: SerpApi is paid per search, and
+  the open indexes limit the server's address as a whole; the dialog searches 450 ms after the last key,
+  so typing never meets it — the refusal shows in the dialog in words). Without keys the open indexes
   **OpenAlex** (title/abstract search, citation counts) and **DBLP** (computer science) are used, with
   noticeably weaker relevance. DOIs / arXiv ids are looked up directly, and so is **any paper's
   link**, the way Zotero's translators read them (`packages/server/src/citelinks.ts`): arXiv and its
