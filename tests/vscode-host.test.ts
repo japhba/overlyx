@@ -144,6 +144,8 @@ describe('vscode host document pipeline', () => {
     expect(meta.macros.XX.def).toBe('\\doubleX');
     expect((meta.labels as any[]).some(l => l.name === 'eq:main')).toBe(true);
     expect((meta.bib as any[]).some(b => b.key === 'knuth84')).toBe(true);   // .bib of the project (none referenced)
+    // …each entry naming its file, for the bibliography the citation dialog adds (as the server's bib index does)
+    expect((meta.bib as any[]).find(b => b.key === 'knuth84').file).toBe('refs');
     expect(meta.health).toEqual([]);
   });
 

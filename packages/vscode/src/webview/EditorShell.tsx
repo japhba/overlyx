@@ -828,7 +828,8 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
           return <CiteDialog meta={targetMeta} docId={targetId} project={undefined} onAdded={() => {}} initial={{ keys: unquote(p.get('key')).split(',').map(k => k.trim()).filter(Boolean), cmd: p.get('LatexCommand') ?? 'cite', before: unquote(p.get('before')), after: unquote(p.get('after')) }} onClose={close}
             onInsert={(keys: string[], cmd: string, b: string, a: string) => { const params = [`LatexCommand ${cmd}`]; if (a) params.push(`after "${a}"`); if (b) params.push(`before "${b}"`); params.push(`key "${keys.join(',')}"`, 'literal "false"', ''); view.dispatch(view.state.tr.setNodeMarkup(target.pos, undefined, { ...target.node.attrs, params: JSON.stringify(params) })); }} />;
         }
-        return <CiteDialog meta={targetMeta} docId={targetId} project={undefined} onClose={close} onAdded={() => {}} onInsert={(keys: string[], cmd: string, b: string, a: string) => { run(C.insertCite(keys, cmd, b, a)); }} />;
+        // in a document without a bibliography the citation brings one, as in the web app (commands.ts citationBibliography: the cited entries' .bib files, which host/meta.ts names for such a document)
+        return <CiteDialog meta={targetMeta} docId={targetId} project={undefined} onClose={close} onAdded={() => {}} onInsert={(keys: string[], cmd: string, b: string, a: string, entries: { file?: string }[]) => { run(C.insertCiteWithBibliography(keys, cmd, b, a, C.citationBibliography(targetId, targetMeta, entries))); }} />;
       }
       case 'href': return <HrefDialog onClose={close} onInsert={(t: string, n: string) => run(C.insertHref(t, n))} />;
       case 'mdsettings': return <MarkdownSettingsDialog docId={targetId} onClose={close} onSaved={() => { void api.header(targetId).then(h => updateHeader(targetId, h.headerLines)); }} />;

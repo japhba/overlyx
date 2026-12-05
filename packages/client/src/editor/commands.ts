@@ -6,7 +6,8 @@ import { CellSelection } from 'prosemirror-tables';
 import { type Node as PMNode, type MarkType, type Mark, Fragment, type Attrs, type ResolvedPos } from 'prosemirror-model';
 import { splitBlock } from 'prosemirror-commands';
 import type { EditorView } from 'prosemirror-view';
-import { schema, commentHeader, formatTimestamp, unquote, paramMap, FONT_KEYS } from '@overlyx/core';
+import { schema, commentHeader, formatTimestamp, unquote, paramMap, FONT_KEYS, isMarkdownPath } from '@overlyx/core';
+import { isArticleDoc } from '../articlekinds';
 import { nextLayout, isHeadingLayout, isListLayout, isEnvironmentLayout } from './layouts';
 import { editorContext } from './context';
 import { recordInteraction } from '../usage';
@@ -939,11 +940,26 @@ export function hasBibliography(doc: PMNode): boolean {
   return has;
 }
 /**
+ * The bibliography a citation brings into a document that has none (insertCiteWithBibliography, in
+ * the web app and in VS Code alike): the .bib files of the cited entries — the metadata names each
+ * entry's file for such a document (the server's bib index, the VS Code host's meta.ts) — and the
+ * files papers were just added to (`added`); style plain, plainnat under natbib (biblatex ignores
+ * it). Null where no bibliography belongs — a child document (its master prints it), an HTML
+ * article (its page lists the works cited), markdown — or no file is known.
+ */
+export function citationBibliography(docId: string | null | undefined, meta: { master?: string | null; citeEngine?: string; format?: string } | null | undefined,
+  entries: readonly { file?: string }[], added: Iterable<string> = []): { files: string[]; style: string } | null {
+  if (!docId || meta?.master || (meta?.format && meta.format !== 'tex') || isArticleDoc(docId) || isMarkdownPath(docId)) return null;
+  const files = [...new Set([...entries.map(e => e.file ?? ''), ...added].filter(Boolean))];
+  return files.length ? { files, style: meta?.citeEngine === 'natbib' ? 'plainnat' : 'plain' } : null;
+}
+
+/**
  * A citation from the citation dialog — and in a document with no bibliography (`bib`: the caller
  * passes it only where one belongs: no master, a LaTeX or LyX document) a BibTeX bibliography of
  * `bib.files` at the end of the document, in the same step: the PDF then prints the citation and the
  * list instead of [?], and one undo takes both back. A biblatex document gets \printbibliography and
- * \addbibresource from that inset (core latex/insets.ts latexBibtex).
+ * \addbibresource from that inset (core latex/insets.ts latexBibtex). The status line says so.
  */
 export function insertCiteWithBibliography(keys: string[], cmd: string, before: string, after: string, bib: { files: string[]; style: string } | null, onAdded?: () => void): Command {
   return (state, dispatch, view) => {
@@ -957,6 +973,7 @@ export function insertCiteWithBibliography(keys: string[], cmd: string, before: 
     if (last?.type.name === 'paragraph' && !last.content.size && (last.attrs.layout === 'Standard' || last.attrs.layout === 'Plain Layout')) tr.insert(tr.doc.content.size - 1, node);
     else tr.insert(tr.doc.content.size, schema.nodes.paragraph.create({ layout: 'Standard' }, node));
     dispatch(tr);
+    editorContext.notify?.(`Added a bibliography at the end (${bib.files.map(f => f + '.bib').join(', ')})`);
     onAdded?.();
     return true;
   };

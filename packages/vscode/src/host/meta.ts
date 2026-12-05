@@ -79,14 +79,19 @@ function scanBib(ctx: TexContext, relPath: string, rootLyx: LyxDocument, alsoDoc
   };
   scan(rootLyx, 0);
   if (alsoDoc) scan(alsoDoc, 0);
-  const bib: ReturnType<typeof parseBibtex> = [];
+  const bib: (ReturnType<typeof parseBibtex>[number] & { file?: string })[] = [];
   for (const f of bibFiles) {
     const abs = readablePath(ctx, docDir, f.endsWith('.bib') ? f : f + '.bib');
     if (abs && fs.existsSync(abs)) bib.push(...cachedBib(abs));
   }
   if (!bib.length) {
+    // no bibliography of its own: every .bib file of the project, each entry saying which it is in
+    // (relative to the document, without .bib) — what the citation dialog's Insert puts into the
+    // bibliography it adds (client commands.ts insertCiteWithBibliography; the server's bibFrom)
     for (const f of collectFiles(proj)) {
-      if (f.kind === 'bib' && !isBackupFile(f.name)) bib.push(...cachedBib(path.join(proj, f.path)));
+      if (f.kind !== 'bib' || isBackupFile(f.name)) continue;
+      const abs = path.join(proj, f.path), file = path.relative(docDir, abs).split(path.sep).join('/').replace(/\.bib$/, '');
+      bib.push(...cachedBib(abs).map(e => ({ ...e, file })));
     }
   }
   const seen = new Set<string>();
@@ -180,7 +185,7 @@ export function buildMeta(input: MetaInput): Record<string, unknown> {
     authors: getAuthors(lyx.header),
     macros: toMathliveMacros(macros),
     macroList: macros.map(m => ({ name: m.name, args: m.args, def: m.def, display: m.display, source: m.source })),
-    bib: bibUnique.slice(0, 30000).map(e => ({ key: e.key, author: e.authorShort, year: e.year, title: e.title })),
+    bib: bibUnique.slice(0, 30000).map(e => ({ key: e.key, author: e.authorShort, year: e.year, title: e.title, ...(e.file ? { file: e.file } : {}) })),
     layouts, flexInsets,
     graphicsPath: article ? [] : graphicsSearchDirs(getPreamble(rootLyx), path.dirname(rootRel), { allowOutsideProject: true }),
     titlePreview: markdown || article ? [] : parseTexTitle(lyx.header.lines, { layoutDir: ctx.layoutDir, localDirs: [proj, docDir] }),

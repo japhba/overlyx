@@ -3977,8 +3977,9 @@ blend.
   under natbib; under biblatex the same inset writes `\printbibliography` and `\addbibresource`) at
   the end of the document in the same step — one undo takes both — and the status bar says so; a
   citation alone printed [?] in the PDF while the editor showed the reference. For such a document
-  the metadata names each entry's file (`BibItem.file`, server `bibFrom`), and a paper added in the
-  dialog counts with its file. Not in a child document (its master prints the bibliography), an
+  the metadata names each entry's file (`BibItem.file`; server `bibFrom`, in VS Code the host's
+  `meta.ts`), and a paper added in the dialog counts with its file; the web app and the VS Code
+  editor make the same choice (`commands.ts citationBibliography`). Not in a child document (its master prints the bibliography), an
   HTML article (its page lists the works cited in an `ol-bibliography` element) or markdown, and not
   when no .bib file holds the keys (the status-bar hint as before) (`commands.ts
   insertCiteWithBibliography`, `hasBibliography`). A paper the project already has (same DOI, or same title and year, in

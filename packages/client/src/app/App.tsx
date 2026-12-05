@@ -1928,11 +1928,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
    * cited in an ol-bibliography element) or markdown.
    */
   const addedBibFiles = useRef(new Map<string, Set<string>>());
-  const bibliographyFor = (entries: { file?: string }[]): { files: string[]; style: string } | null => {
-    if (!docId || meta?.master || isArticleDoc(docId) || isMarkdownDoc(docId)) return null;
-    const files = [...new Set([...entries.map(e => e.file ?? ''), ...(addedBibFiles.current.get(docId) ?? [])].filter(Boolean))];
-    return files.length ? { files, style: meta?.citeEngine === 'natbib' ? 'plainnat' : 'plain' } : null;
-  };
+  const bibliographyFor = (entries: { file?: string }[]) => C.citationBibliography(docId, meta, entries, docId ? addedBibFiles.current.get(docId) : undefined);
   /** A paper was added to cited.bib: make the entry known, list cited.bib in the BibTeX inset, refresh the metadata. */
   const onBibAdded = (r: BibAddResult) => {
     rememberBib([r.entry]);
@@ -2101,7 +2097,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         return <CiteDialog meta={meta} docId={docId} project={viewOnly ? undefined : project} onClose={close} onAdded={onBibAdded} onInsert={(keys, cmd, b, a, entries) => {
           rememberBib(entries);
           const bib = bibliographyFor(entries);
-          run(C.insertCiteWithBibliography(keys, cmd, b, a, bib, () => notify(`Added a bibliography at the end (${bib!.files.map(f => f + '.bib').join(', ')})`)));
+          run(C.insertCiteWithBibliography(keys, cmd, b, a, bib));
           noBibliographyHint();
         }} />;
       }
