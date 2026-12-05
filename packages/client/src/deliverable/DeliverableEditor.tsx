@@ -1353,6 +1353,10 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
             toCanvas(reviewMsgRef.current());
             if (objOpenRef.current) toCanvas({ ol: 'objects', on: true });
             if (host.ready()) { sentTo.current.canvas = -1; toCanvas(sourceMsg('canvas')); }
+            // the slide the editor shows (the counter, the rail): a frame that starts — the first, or one opened
+            // again (a new address, Retry, a changed script) — begins on its first slide, and what was asked of
+            // the frame before it listened is lost
+            if (kindRef.current === 'deck') toCanvas({ ol: 'scrollTo', slide: currentRef.current, smooth: false });
             setDeckMacros(macroTableOf(m.macros ?? {}));
             if (bibKnown.current.size) toCanvas({ ol: 'bib', entries: [...bibKnown.current.values()] });
             if (peersRef.current.length) toCanvas({ ol: 'peers', peers: peersRef.current });
@@ -1434,7 +1438,9 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         case 'mathClose': if (fromCanvas) setMathEdit(st => m.id === undefined || st?.id === m.id ? null : st); break;
         case 'visible': if (fromCanvas && m.slide >= 0) { setCurrent(m.slide); toRail({ ol: 'current', slide: m.slide }); } break;
         // (a click in the slide list: with Shift or Ctrl/⌘ it selects several — slideselection.ts)
-        case 'goto': if (fromRail) { railKeys.current = true; slideList.pick(m.slide, m.shift ? 'range' : m.ctrl ? 'toggle' : 'one'); if (m.open) slideList.open(); break; } setCurrent(m.slide); toCanvas({ ol: 'scrollTo', slide: m.slide, smooth: false }); toRail({ ol: 'current', slide: m.slide }); break;
+        // (before the canvas has told its slides: the slide to show once it has — backTo, as the one looked at last)
+        case 'goto': if (fromRail && !slidesRef.current.length) { backTo.current = m.slide; break; }
+          if (fromRail) { railKeys.current = true; slideList.pick(m.slide, m.shift ? 'range' : m.ctrl ? 'toggle' : 'one'); if (m.open) slideList.open(); break; } setCurrent(m.slide); toCanvas({ ol: 'scrollTo', slide: m.slide, smooth: false }); toRail({ ol: 'current', slide: m.slide }); break;
         case 'slidesDrop': if (fromRail) slideList.drop(m.from, m.to); break;
         case 'pasteSlides': if (fromCanvas) void slideList.paste(m.html); break;
         case 'ops': {
