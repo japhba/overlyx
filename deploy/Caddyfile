@@ -1,6 +1,12 @@
 overlyx.app {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:8080
+	# A deploy restarts the server, which is away for ~20 s: a request that finds it away waits for it
+	# (the connection is tried again every 250 ms for up to 30 s) instead of being answered 502 —
+	# every open editor, sync client and event stream met that 502 at every deploy.
+	reverse_proxy 127.0.0.1:8080 {
+		lb_try_duration 30s
+		lb_try_interval 250ms
+	}
 }
 
 www.overlyx.app {
