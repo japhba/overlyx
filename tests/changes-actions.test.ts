@@ -55,7 +55,7 @@ describe('changeGroupAt: what one ✓ / ✗ settles', () => {
     const group = changeGroupAt(doc, 7)!;
     expect(group.map(r => r.boundary ?? false)).toEqual([false, true, false]);
     expect(changeGroupAt(doc, group[1].from, true)).toEqual(group);   // from the ¶ marker
-    expect(plain(settle(doc, 7, true))).toEqual(['Keep  rest']);
+    expect(plain(settle(doc, 7, true))).toEqual(['Keep rest']);   // (one space: the doubled one goes with the text, plugins/changes.ts tidyGaps)
     expect(plain(settle(doc, 7, false))).toEqual(['Keep gone', 'also gone rest']);
   });
 
@@ -70,7 +70,7 @@ describe('changeGroupAt: what one ✓ / ✗ settles', () => {
   it('unchanged text between two changes separates them', () => {
     const doc = docOf(par([text('a', change('inserted')), text(' b '), text('c', change('inserted'))]));
     expect(changeGroupAt(doc, 1)!.length).toBe(1);
-    expect(plain(settle(doc, 1, false))).toEqual([' b c']);
+    expect(plain(settle(doc, 1, false))).toEqual(['b c']);
   });
 });
 

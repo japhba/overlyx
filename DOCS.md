@@ -5156,6 +5156,10 @@ Google fonts (`\olfont`), which the server would have to put into the build; XeT
   replacement (deletion + insertion) or a suggestion across a paragraph break is one decision; hovering
   ✓ / ✗ shades what it applies to. Not on read-only editors. The bar and the shading are drawn outside
   the editor's DOM. `tests/changes-actions.test.ts`, `e2e/toolbar.spec.ts` "accept / reject in the text".
+  Text that a decision takes out (an accepted deletion, a rejected insertion — one, or all) takes the
+  space it would leave doubled with it, as in Word and Google Docs: a double-clicked word deleted
+  from "has three steps" leaves "has steps", and no space stays before punctuation or at a
+  paragraph's start or end, also once a deletion across a break has joined two paragraphs (`takeOut` / `tidyGaps`).
 * **Marks along the scroll bar** (`editor/plugins/scrollmarks.ts`, both shells; VS Code's overview
   ruler): a fixed strip over the document pane's scroll bar (10 px over the text where scroll bars only
   show while scrolling) marks each tracked change in its author's colour (left half; `.ol-scrollmark`

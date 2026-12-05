@@ -439,6 +439,48 @@ export function trackedDelete(dir: -1 | 1): Command {
   };
 }
 
+/**
+ * Text a decision takes out — an accepted deletion, a rejected insertion — leaves a gap; `tidyGaps`
+ * then takes the space it would leave doubled, as Word and Google Docs do: accepting the deletion of a
+ * word from "has three steps" leaves "has steps", not "has  steps" (a double-clicked word is selected
+ * without its spaces), and no space stays before punctuation or at a paragraph's start or end. Done
+ * once the transaction's joins of paragraphs are made (a deletion across a break). Only a plain space
+ * (not a change of its own) beside text that did not itself begin or end with a space.
+ */
+interface Gap { pos: number; step: number }
+export function takeOut(tr: Transaction, from: number, to: number, gaps: Gap[]): void {
+  const text = tr.doc.textBetween(from, to, '\ufffc', '\ufffc');
+  tr.delete(from, to);
+  if (text && !/^\s|\s$/.test(text)) gaps.push({ pos: from, step: tr.steps.length });
+}
+export function tidyGaps(tr: Transaction, gaps: Gap[]): void {
+  const at = gaps.map(g => tr.mapping.slice(g.step).map(g.pos)).sort((a, b) => b - a);
+  const base = tr.steps.length;
+  for (const g0 of at) {
+    const g = tr.mapping.slice(base).map(g0);
+    const $g = tr.doc.resolve(g);
+    if (!$g.parent.isTextblock) continue;
+    const charAt = (p: number): string | null => {
+      if (p < $g.start() || p >= $g.end()) return null;
+      const n = tr.doc.nodeAt(p);
+      return n?.isText && !n.marks.some(m => m.type === schema.marks.change) ? tr.doc.textBetween(p, p + 1) : '\ufffc';
+    };
+    const before = charAt(g - 1), after = charAt(g);
+    if (before === ' ' && after === ' ') tr.delete(g, g + 1);                                              // "has [three] steps"
+    else if (before === ' ' && (after === null || /^[.,;:!?)\]]$/.test(after))) tr.delete(g - 1, g);       // "the [three]." / at the end
+    else if (before === null && after === ' ') tr.delete(g, g + 1);                                         // at the start
+  }
+}
+/** [from, to) runs in document order with the ones that touch joined */
+function mergeRuns(runs: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const [s, e] of [...runs].sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1];
+    if (last && last[1] >= s) last[1] = Math.max(last[1], e); else out.push([s, e]);
+  }
+  return out;
+}
+
 export function acceptAllChanges(): Command {
   return (state, dispatch) => {
     let tr = state.tr;
@@ -468,11 +510,13 @@ export function acceptAllChanges(): Command {
       if (node.type.name === 'paragraph') tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, endChange: null });
       else tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, marks: JSON.stringify(JSON.parse(node.attrs.marks || '[]').filter((m: any) => m.type !== 'change')) });
     }
-    for (const [s, e] of deletions.sort((a, b) => b[0] - a[0])) tr = tr.delete(tr.mapping.map(s), tr.mapping.map(e));
+    const gaps: Gap[] = [];
+    for (const [s, e] of mergeRuns(deletions).reverse()) takeOut(tr, tr.mapping.map(s), tr.mapping.map(e), gaps);
     for (const pos of joins.sort((a, b) => b - a)) {
       const at = tr.mapping.map(pos, -1);
       if (at > 0 && at < tr.doc.content.size && tr.doc.resolve(at).nodeBefore?.type === schema.nodes.paragraph && tr.doc.resolve(at).nodeAfter?.type === schema.nodes.paragraph) tr.join(at);
     }
+    tidyGaps(tr, gaps);
     if (!tr.docChanged) return false;
     dispatch?.(tr.setMeta('lyx-changes', true));
     return true;
@@ -507,11 +551,13 @@ export function rejectAllChanges(): Command {
       if (node.type.name === 'paragraph') tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, endChange: null });
       else tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, marks: JSON.stringify(JSON.parse(node.attrs.marks || '[]').filter((m: any) => m.type !== 'change')) });
     }
-    for (const [s, e] of deletions.sort((a, b) => b[0] - a[0])) tr = tr.delete(tr.mapping.map(s), tr.mapping.map(e));
+    const gaps: Gap[] = [];
+    for (const [s, e] of mergeRuns(deletions).reverse()) takeOut(tr, tr.mapping.map(s), tr.mapping.map(e), gaps);
     for (const pos of joins.sort((a, b) => b - a)) {
       const at = tr.mapping.map(pos, -1);
       if (at > 0 && at < tr.doc.content.size && tr.doc.resolve(at).nodeBefore?.type === schema.nodes.paragraph && tr.doc.resolve(at).nodeAfter?.type === schema.nodes.paragraph) tr.join(at);
     }
+    tidyGaps(tr, gaps);
     if (!tr.docChanged) return false;
     dispatch?.(tr.setMeta('lyx-changes', true));
     return true;
@@ -591,7 +637,7 @@ export function resolveChange(range: ChangeRange, accept: boolean): Command {
       dispatch?.(tr.setMeta('lyx-changes', true));
       return true;
     }
-    if (remove) tr = tr.delete(range.from, range.to);
+    if (remove) { const gaps: Gap[] = []; takeOut(tr, range.from, range.to, gaps); tidyGaps(tr, gaps); }
     else {
       tr = tr.removeMark(range.from, range.to, schema.marks.change);
       state.doc.nodesBetween(range.from, range.to, (node, pos) => {
@@ -682,10 +728,11 @@ export function resolveChanges(ranges: readonly ChangeRange[], accept: boolean):
     if (!ranges.length) return false;
     if (!dispatch) return true;
     let tr = state.tr;
+    const gaps: Gap[] = [];
     for (const r of [...ranges].sort((a, b) => b.from - a.from)) {
       const remove = accept ? r.type === 'deleted' : r.type === 'inserted';
       if (r.boundary) { resolveBoundary(tr, r, remove); continue; }
-      if (remove) tr = tr.delete(r.from, r.to);
+      if (remove) takeOut(tr, r.from, r.to, gaps);
       else {
         tr = tr.removeMark(r.from, r.to, schema.marks.change);
         tr.doc.nodesBetween(r.from, r.to, (node, pos) => {
@@ -694,6 +741,7 @@ export function resolveChanges(ranges: readonly ChangeRange[], accept: boolean):
         });
       }
     }
+    tidyGaps(tr, gaps);
     if (!tr.docChanged) return false;
     dispatch(tr.setMeta('lyx-changes', true));
     return true;
