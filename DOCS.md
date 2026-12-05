@@ -1121,7 +1121,9 @@ blend.
     (`sourceops.ts rebasedSplices`: through the region that changed meanwhile; an element deleted
     meanwhile refuses) and applies them as splices of the `Y.Text` — one undo step each (⌘Z).
   * **The quick menu** (`QuickBar.tsx`, `decktoolbar.tsx quickGroups`): a small bar right beside the
-    selection — above it, or below when there is no room — with the toolbar's most used buttons for
+    selection — above it, or below when there is no room or when another object of the slide lies
+    above and not below (the runtime's `selection` carries `around`, where the slide's other objects
+    are: a subtitle selected had the bar over the title's lower half) — with the toolbar's most used buttons for
     what is selected (text: bold, italic, colour, size, alignment; shapes: fill, border; lines: colour,
     weight, arrowheads; pictures: crop, background), then group / ungroup, arrange, duplicate, comment and delete. Its
     buttons are the toolbar's own, under ids of their own (`q-…`, so the toolbar's stay one of a kind

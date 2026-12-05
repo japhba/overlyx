@@ -1376,7 +1376,15 @@ export function report(): void {
   if (state.version === null) return;
   // the original of a changed object, faintly where it was (review.ts)
   showGhost(selected.length === 1 && !editing ? selected[0] : null);
-  post({ ol: 'selection', version: state.version, items: selected.map(item).filter((x): x is SelItem => !!x) });
+  // the other objects on the selection's slide, where they are: the editor's quick menu keeps off them (QuickBar.tsx)
+  const s = selected.length ? slideOf(selected[0]) : null;
+  const around: Rect[] = [];
+  if (s) for (const k of s.children) {
+    if (around.length >= 100 || !pathOf(k) || selected.some(e => e === k || k.contains(e) || e.contains(k))) continue;
+    const r = docRect(k);
+    if (r.w > 0 && r.h > 0) around.push(r);
+  }
+  post({ ol: 'selection', version: state.version, items: selected.map(item).filter((x): x is SelItem => !!x), ...(s ? { around } : {}) });
   // what Ctrl+C copies, ready for the editor (the keyboard is mostly there)
   postClip(editing ? [] : selected);
   // (the Animation pane and the Objects pane follow the selection's slide)

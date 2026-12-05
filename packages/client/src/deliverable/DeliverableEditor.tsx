@@ -457,7 +457,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [current, setCurrent] = useState(0);
   const [sel, setSel] = useState<SelItem[]>([]);
-  const canvasSelection = useRef<{ version: number; items: SelItem[] }>({ version: 0, items: [] });
+  /** the canvas's last selection report (`around`: the other objects on its slide, which the quick menu keeps off) */
+  const canvasSelection = useRef<{ version: number; items: SelItem[]; around?: Rect[] }>({ version: 0, items: [] });
   /** something selected is being dragged on the canvas (the quick menu steps aside) */
   const [dragging, setDragging] = useState(false);
   const [editingText, setEditingText] = useState<Path | null>(null);
@@ -1388,7 +1389,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
           }
           break;
         case 'selection': if (fromCanvas) {
-          canvasSelection.current = { version: m.version, items: m.items };
+          canvasSelection.current = { version: m.version, items: m.items, around: m.around };
           setSel(m.items); host.setSelection(m.items.map(i => i.path));
         } break;
         case 'caret': if (fromCanvas) host.setCaret?.(m.caret); break;
@@ -4494,7 +4495,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
           <button class="btn" onClick={() => setDiscardAsk(true)}>Discard…</button>
         </>}
       </div>}
-      {(tool === 'select' || tool === 'lasso') && quick.length > 0 && quickRect && <QuickBar groups={quick} rect={quickRect} box={onWords ? sel[0]?.rect : undefined} frame={() => canvasFrame.current} scrollY={() => (soloOn ? 0 : scrollRef.current)} />}
+      {(tool === 'select' || tool === 'lasso') && quick.length > 0 && quickRect && <QuickBar groups={quick} rect={quickRect} box={onWords ? sel[0]?.rect : undefined} around={() => canvasSelection.current.around} frame={() => canvasFrame.current} scrollY={() => (soloOn ? 0 : scrollRef.current)} />}
       {/* (the context tools, when they float below the bar, start right of the slide rail: its header stays clear) */}
       {topBar && <div ref={barRef} class={'dl-toolbar' + (ctxRow ? ' dl-ctx-row' : '')} role="toolbar" style={`--ctx-left: ${railOpen ? railW + 8 : 8}px`}>
         <span class="dl-title" title={path}>{title}</span>

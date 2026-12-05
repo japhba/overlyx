@@ -415,7 +415,8 @@ export type FromRuntime =
   /** `macros`: those of the .tex files the page links (for LyX's formula editor) */
   | { ol: 'ready'; version: number | null; kind: DeliverableKind; slides: SlideBox[]; width: number; height: number; docHeight: number; macros?: Record<string, MathJaxMacro>; solo?: Solo }
   | { ol: 'layout'; version: number | null; kind: DeliverableKind; slides: SlideBox[]; width: number; height: number; docHeight: number; solo?: Solo }
-  | { ol: 'selection'; version: number; items: SelItem[] }
+  /** `around`: the other objects on the selection's slide (frame px, as the items' rects) — none from an older runtime */
+  | { ol: 'selection'; version: number; items: SelItem[]; around?: Rect[] }
   /** something selected is being moved, resized or turned (`on`), or that is over: the editor's quick menu steps aside */
   | { ol: 'dragging'; on: boolean }
   | { ol: 'ops'; version: number; ops: HtmlOp[]; select?: 'inserted' | 'keep' | Path[]; then?: 'editText' }
