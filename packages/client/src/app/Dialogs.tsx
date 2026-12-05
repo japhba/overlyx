@@ -353,7 +353,7 @@ export function CiteDialog({ meta, docId, project, initial, onInsert, onAdded, o
       </div>
       {tab === 'project' ? (
         <>
-          <Row label="Search"><input type="text" autofocus value={q} onInput={e => setQ((e.target as HTMLInputElement).value)} placeholder="author, year, title, key" /><span class="sub" style="color:#888;font-size:11px;white-space:nowrap">{searching ? 'searching…' : search ? `${list.length} found` : `${total} entries`}</span></Row>
+          <Row label="Search"><input type="text" autofocus value={q} onInput={e => setQ((e.target as HTMLInputElement).value)} placeholder="author, year, title, key" /><span class="sub" style="color:#888;font-size:11px;white-space:nowrap">{searching ? 'searching…' : search ? `${list.length} found` : `${total} ${total === 1 ? 'entry' : 'entries'}`}</span></Row>
           <div class="list" style="max-height:320px">
             {project && <LibraryCiteRows q={q} project={project} docId={docId} have={[...known.values()]} onTook={took} onError={m => setStatus('Could not add: ' + m)} />}
             {keys.filter(k => !list.some(e => e.key === k)).map(k => <div key={'sel-' + k} class="sel" onClick={() => toggle(k)}><b>{known.get(k)?.author || k}</b> <span class="sub">[{k}] (selected)</span></div>)}

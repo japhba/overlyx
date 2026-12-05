@@ -338,7 +338,10 @@ export class CommandView implements NodeView {
       }
       case 'bibtex': {
         const files = unquote(p.get('bibfiles'));
-        text = `BibTeX Generated Bibliography (${files})`;
+        // LyX's name in the Classic interface; plain words elsewhere (Modern, the VS Code editor)
+        text = document.documentElement.dataset.ui === 'classic' ? `BibTeX Generated Bibliography (${files})`
+          : `References (${files.split(',').map(f => f.trim()).filter(Boolean).map(f => (f.endsWith('.bib') ? f : f + '.bib')).join(', ')})`;
+        title = 'The list of the works cited, from ' + (files || 'no .bib file yet') + ' — double-click for its settings';
         this.dom.classList.add('lyx-button', 'lyx-block-button');
         break;
       }
