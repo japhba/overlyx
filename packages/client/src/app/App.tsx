@@ -1519,10 +1519,28 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     // the word double-clicked in the PDF (inverse search): its occurrence nearest the line's place in the paragraph, marked
     let end = pos;
     if (word && b.kind === 'text') {
-      const hay = b.text.toLowerCase(), needle = word.toLowerCase();
-      let best = -1;
-      for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) if (best < 0 || Math.abs(i - hit.offset) < Math.abs(best - hit.offset)) best = i;
-      if (best >= 0) { pos = blockPos(b, best); end = blockPos(b, best + needle.length); }
+      const needle = word.toLowerCase();
+      const find = (blk: typeof b, near: number) => {
+        const hay = blk.text.toLowerCase();
+        let best = -1;
+        for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) if (best < 0 || Math.abs(i - near) < Math.abs(best - near)) best = i;
+        return best;
+      };
+      let wb = b, at = find(b, hit.offset);
+      if (at < 0) {
+        // not in the block the line was found in: a table row's line is found by its first cell — the word is in
+        // another cell of the table; or in an inset inside the paragraph (a footnote): the blocks after it, within that
+        const $b = view.state.doc.resolve(b.pos);
+        let from = $b.before(), to = $b.after();
+        for (let d = $b.depth; d > 0; d--) if ($b.node(d).type.spec.tableRole === 'table') { from = $b.before(d); to = $b.after(d); break; }
+        for (let i = hit.index + 1; i < blocks.length && blocks[i].pos < to; i++) {
+          const c = blocks[i];
+          if (c.kind !== 'text' || c.pos < from) continue;
+          const k = find(c, 0);
+          if (k >= 0) { wb = c; at = k; break; }
+        }
+      }
+      if (at >= 0) { pos = blockPos(wb, at); end = blockPos(wb, at + needle.length); }
     }
     pos = Math.min(pos, view.state.doc.content.size); end = Math.min(Math.max(end, pos), view.state.doc.content.size);
     view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))).scrollIntoView());
