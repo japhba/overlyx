@@ -39,7 +39,7 @@ export const EMPTY_PDF: PdfState = { url: null, log: '', busy: false, ok: null, 
 const PHASE: Record<string, string> = { queued: 'waiting for a free build slot', exporting: 'exporting LaTeX', compiling: 'running latexmk' };
 
 
-export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, syncTarget, onForward, onInverse, onErrorLine, onPublicLink, onClose }: {
+export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, syncTarget, onForward, onInverse, onErrorLine, errorDoc, onErrorDoc, onPublicLink, onClose }: {
   docId: string; state: PdfState;
   /** when the document's .tex file was last written (server time): a later save makes the PDF outdated */
   savedAt: number;
@@ -48,6 +48,8 @@ export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, 
   syncTarget?: PdfTarget | null; onForward?: () => void; onInverse?: (page: number, x: number, y: number) => void;
   /** a build error's line (1-based) of the LaTeX the build compiled: shown in the document */
   onErrorLine?: (line: number) => void;
+  /** the other document of the project a file named by an error is (a chapter \input by the master …), if any — and showing a line of it */
+  errorDoc?: (file: string) => string | null; onErrorDoc?: (doc: string, line: number) => void;
   /** the owner: a public address for this PDF (opens the Share dialog) */
   onPublicLink?: () => void;
   /** hide the pane */
@@ -138,9 +140,11 @@ export function PdfPanel({ docId, state, savedAt, onBuild, onCancel, onShowTex, 
             <div class="log-errors" data-log-errors>
               {errors.map(e => {
                 const here = !!onErrorLine && e.line > 0 && e.file.split('/').pop() === builtName;
+                const other = !here && !!onErrorDoc && e.line > 0 && e.file ? errorDoc?.(e.file) ?? null : null;
                 return (
-                  <button type="button" class="log-error" key={e.file + e.line + e.message} disabled={!here} data-log-error={e.line || undefined}
-                    title={here ? 'Show this line in the document' : e.file ? `In ${e.file}, not in this document` : 'TeX did not say where'} onClick={() => onErrorLine?.(e.line)}>
+                  <button type="button" class="log-error" key={e.file + e.line + e.message} disabled={!here && !other} data-log-error={e.line || undefined}
+                    title={here ? 'Show this line in the document' : other ? `Open ${e.file.replace(/^\.\//, '')} at this line` : e.file ? `In ${e.file}, not a document of this project` : 'TeX did not say where'}
+                    onClick={() => { if (here) onErrorLine?.(e.line); else if (other) onErrorDoc?.(other, e.line); }}>
                     {e.file && <span class="where">{e.file.split('/').pop()}:{e.line}</span>}<span class="msg">{e.message}</span>{e.at && <span class="at">at «{e.at}»</span>}
                   </button>
                 );

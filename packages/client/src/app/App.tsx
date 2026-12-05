@@ -92,7 +92,7 @@ import { useProjectEvents, deletedHere, siblingDocument, SHARE_FOLDER_EVENT } fr
 import { newerVersionAvailable, onUpdateCheckAsked, reloadHeld } from './update';
 import { generateLyx } from './SourcePane';
 import { editorContext, viewDocId } from '../editor/context';
-import { parsePlace, showPlace, markPlace, webAppLink, type Place } from '../editor/permalink';
+import { parsePlace, showPlace, markPlace, webAppLink, hashOfId, type Place } from '../editor/permalink';
 import { navHistory, type NavLocation } from './navhistory';
 import { restoredCursorPos } from '../editor/cursormemory';
 import { PdfViewer, type PdfTarget } from './PdfViewer';
@@ -1007,7 +1007,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   const showSourceLine = async (v: EditorView, id: string, line: number, words?: string) => {
     let tex: string;
     try { tex = await api.texText(id); } catch { return; }
-    if (editorRef.current?.view !== v || !v.dom.isConnected) return;
+    // (still shown: this document's editor, or a child's inside it)
+    if ((editorRef.current?.view !== v && ![...childRefs.current.values()].some(h => h.view === v)) || !v.dom.isConnected) return;
     const blocks = docBlocks(v);
     const hit = locateSourceLine(tex, line - 1, blocks);
     if (!hit) { notify(`Line ${line} of the LaTeX source was not found in the document`, 'error'); return; }
@@ -1478,8 +1479,29 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     try {
       const r = await api.synctexEdit(docId, page, x, y);
       if (!r.line) { notify('SyncTeX: nothing is known about this place in the PDF', 'error'); return; }
+      // a place in another file of the build — a chapter \input by the master, the master seen from a chapter
+      if (r.doc && r.doc !== docId) { showLineOf(r.doc, r.line); return; }
       await showBuiltLine(r.line, 'SyncTeX: line');
     } catch (e) { notify('SyncTeX: ' + (e as Error).message, 'error'); }
+  };
+  /** line `line` of another document of the project (its file's LaTeX): in its editor shown inside this one, else in its own tab (`?line=`, runGoto) */
+  const showLineOf = (id: string, line: number) => {
+    const shown = childRefs.current.get(id)?.view;
+    if (shown) void showSourceLine(shown, id, line);
+    else location.hash = '#/' + hashOfId(id) + '?line=' + line;
+  };
+  /** the project document a file the build's log names is (TeX names its inputs from the master's directory), if it is one of the project's files */
+  const logFileDoc = (file: string): string | null => {
+    if (!docId || !file || file.startsWith('/')) return null;
+    const { project, path } = splitDocId(meta?.master ?? docId);
+    const parts: string[] = [];
+    for (const s of (path.slice(0, path.lastIndexOf('/') + 1) + file).split('/')) {
+      if (s === '' || s === '.') continue;
+      if (s !== '..') parts.push(s);
+      else if (!parts.pop()) return null;
+    }
+    const rel = parts.join('/');
+    return meta?.files.some(f => f.path === rel) ? `${project}/${rel}` : null;
   };
   /** line `line` (1-based) of the LaTeX the last build compiled, in the editor: the caret there (inverse search, a build error's line) */
   const showBuiltLine = async (line: number, what = 'Line') => {
@@ -2291,7 +2313,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         {isLyxDoc && <SourcePane key={docId!} fill style={paneStyle('tex')} target={sourceTarget} tick={docTick} selTick={selTick} mathField={mathField} onNotify={notify} onClose={() => showPane('tex', false)} />}
         {isLyxDoc && pdfMounted && (
           <div class="pdf-pane" data-pane="pdf" style={paneStyle('pdf')}>
-            {isArticle ? <ArticlePage key={docId} docId={docId!} savedAt={save.savedAt} view={view} selTick={selTick} syncSeq={pageSync} ruler={showRuler} onClose={() => showPane('pdf', false)} /> : <PdfPanel key={docId} docId={docId} state={pdf} savedAt={save.savedAt} onBuild={build} onCancel={cancelBuild} onShowTex={showTex} syncTarget={syncTarget} onForward={() => { void syncToPdf(); }} onInverse={(pg, x, y) => { void syncFromPdf(pg, x, y); }} onErrorLine={line => { void showBuiltLine(line); }}
+            {isArticle ? <ArticlePage key={docId} docId={docId!} savedAt={save.savedAt} view={view} selTick={selTick} syncSeq={pageSync} ruler={showRuler} onClose={() => showPane('pdf', false)} /> : <PdfPanel key={docId} docId={docId} state={pdf} savedAt={save.savedAt} onBuild={build} onCancel={cancelBuild} onShowTex={showTex} syncTarget={syncTarget} onForward={() => { void syncToPdf(); }} onInverse={(pg, x, y) => { void syncFromPdf(pg, x, y); }} onErrorLine={line => { void showBuiltLine(line); }} errorDoc={file => { const d = logFileDoc(file); return d && d !== docId ? d : null; }} onErrorDoc={showLineOf}
               onPublicLink={shareProject ? () => setShareFor(shareProject) : undefined} onClose={() => showPane('pdf', false)} />}
           </div>
         )}

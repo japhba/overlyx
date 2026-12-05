@@ -3227,6 +3227,12 @@ blend.
   built (`app/sourcelocate.ts`) and asks `synctex view` (server, `export.ts`) where it is — the
   viewer scrolls there and flashes the box; a double-click on the PDF asks `synctex edit` for the
   source line and puts the cursor into the paragraph or formula with those words (inverse search).
+  Both work across the files of a build: a place in a chapter `\input` by the master opens that
+  chapter at its line (`synctex edit` answers the file as built and the project document it is,
+  `doc`); a master's build is recorded for each of its chapters too, with the chapter's own copy in
+  the build directory as its LaTeX, so a chapter's tab shows the PDF, maps its own lines (forward and
+  inverse search, error lines) and asks `synctex view` about its own file. An error in a chapter, in
+  the log's list, opens the chapter at the line (`?line=`).
   **Pages** (*View ▸ Pages (breaks as in the PDF)*, web client, .tex and markdown; 17 Oct 2026; off by default, remembered per document in `ol.pages:<doc>`): the
   document on the last build's pages, like Google Docs' print layout but with TeX deciding. The
   server reads the build's `.synctex.gz` and the PDF's words (`pdftotext -bbox`, sandboxed) once

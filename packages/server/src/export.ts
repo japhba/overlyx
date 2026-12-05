@@ -637,8 +637,17 @@ async function buildViaLatexmk(job: BuildJob): Promise<BuildResult> {
   const ok = !realErrors && havePdf;
   if (masterRel) log = `(built master document ${masterRel})\n` + log;
   const res: BuildResult = { ok, log, pdfPath: havePdf ? pdf : undefined, texPath: exp.main, warnings, tex: exp.tex };
-  record(requestedId, res, job.sourceAt);
+  // a child document built through its master: its row names its own copy in the build directory as
+  // its LaTeX, so that its editor maps lines (inverse search, error lines, Sync to PDF) to its own text
+  const ownTex = docId === requestedId ? exp.main : builtCopyOf(exp.dir, docDir, resolveProjectPath(project, relPath));
+  record(requestedId, { ...res, texPath: ownTex ?? exp.main }, job.sourceAt);
   if (docId !== requestedId) record(docId, res, job.sourceAt);
+  // the master's other chapters show this PDF in their tabs too — opened after a build of the master, a
+  // chapter had none until it was built itself
+  for (const rel of childDocuments(project, masterRel ?? relPath)) {
+    const id = `${project}/${rel}`, copy = id === requestedId ? null : builtCopyOf(exp.dir, docDir, resolveProjectPath(project, rel));
+    if (copy) record(id, { ...res, texPath: copy }, job.sourceAt);
+  }
   notifyBuilt(requestedId, res);
   if (docId !== requestedId) notifyBuilt(docId, res);
   return res;
@@ -677,6 +686,13 @@ async function printArticle(job: BuildJob): Promise<BuildResult> {
   record(docId, res, job.sourceAt);
   notifyBuilt(docId, res);
   return res;
+}
+
+/** Where the export put its copy of a document below the master's directory (`docDir`), if it is there. */
+function builtCopyOf(dir: string, docDir: string, abs: string): string | null {
+  const rel = path.relative(docDir, abs);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  return isRegularFileAt(path.join(dir, rel)) ? path.join(dir, rel) : null;
 }
 
 /** The latexmk engine flag named by a TeX magic comment in the first lines of a document, if any. */
@@ -763,13 +779,41 @@ export { resolveProjectPath };
 /** A box in the PDF (points, origin at the page's top-left): `x`/`y` its reference point, `h`/`v` the left/bottom of the box, `W`/`H` its width and height. */
 export interface SyncBox { page: number; x: number; y: number; h: number; v: number; W: number; H: number }
 
-/** The last build's PDF, .synctex.gz and .tex names — or null when there is nothing to synchronize with. */
-function synctexFiles(docId: string): { dir: string; pdf: string; tex: string } | null {
+/**
+ * The last build's PDF and .synctex.gz, the master's .tex (`main`) and the document's own .tex as built
+ * (`tex`, relative to the build directory: a child document built through its master is its copy
+ * below it, `sections/appendix.tex`) — or null when there is nothing to synchronize with.
+ */
+function synctexFiles(docId: string): { dir: string; pdf: string; main: string; tex: string } | null {
   const b = lastBuild(docId);
   if (!b?.pdf_path || !isRegularFileAt(b.pdf_path)) return null;
   const dir = path.dirname(b.pdf_path), pdf = path.basename(b.pdf_path);
   if (!lstatIn(dir, pdf.replace(/\.pdf$/, '.synctex.gz'))?.isFile()) return null;
-  return { dir, pdf, tex: pdf.replace(/\.pdf$/, '.tex') };
+  const main = pdf.replace(/\.pdf$/, '.tex');
+  const own = b.tex_path ? path.relative(dir, b.tex_path) : '';
+  return { dir, pdf, main, tex: own && !own.startsWith('..') && !path.isAbsolute(own) ? own.split(path.sep).join('/') : main };
+}
+
+/**
+ * The project document a file SyncTeX names is (`<project>/<path>`), or null: a copy in the build
+ * directory is the file of that name below the master's directory; a file read from the project
+ * itself (found through TEXINPUTS) is that file. Only a regular file of the project counts.
+ */
+function sourceDocument(docId: string, dir: string, input: string): string | null {
+  const { project, relPath } = DocManager.parseId(docId);
+  const abs = path.resolve(dir, input);
+  let rel: string;
+  const inBuild = path.relative(dir, abs);
+  if (!inBuild.startsWith('..') && !path.isAbsolute(inBuild)) rel = path.posix.join(path.posix.dirname(findMaster(project, relPath) ?? relPath), inBuild.split(path.sep).join('/'));
+  else {
+    const inProject = path.relative(projectDir(project), abs);
+    if (inProject.startsWith('..') || path.isAbsolute(inProject)) return null;
+    rel = inProject.split(path.sep).join('/');
+  }
+  rel = path.posix.normalize(rel);
+  if (!rel || rel.startsWith('..') || path.posix.isAbsolute(rel)) return null;
+  try { if (!isRegularFileAt(resolveProjectPath(project, rel))) return null; } catch { return null; }
+  return `${project}/${rel}`;
 }
 
 /** `synctex` in the sandbox, reading the build directory only: a build running meanwhile may have put anything there */
@@ -797,16 +841,23 @@ export async function synctexView(docId: string, line: number, column = 0): Prom
   return boxes.filter(b => b.page > 0 && Number.isFinite(b.h) && Number.isFinite(b.v));
 }
 
-/** Inverse search: the source line under a point of the PDF (`synctex edit`; x/y in points from the page's top-left). */
-export async function synctexEdit(docId: string, page: number, x: number, y: number): Promise<{ file: string; line: number; column: number } | null> {
+/**
+ * Inverse search: the source line under a point of the PDF (`synctex edit`; x/y in points from the
+ * page's top-left). `file`: as built, relative to the build directory; `doc`: the project document it
+ * is (a chapter \input by the master, the master seen from a chapter) — null for one that is no file of
+ * the project (a Markdown document's generated .tex is its document's own: the caller's).
+ */
+export async function synctexEdit(docId: string, page: number, x: number, y: number): Promise<{ file: string; doc: string | null; line: number; column: number } | null> {
   const f = synctexFiles(docId);
   if (!f) return null;
   const out = await synctex(['edit', '-o', `${page}:${x.toFixed(2)}:${y.toFixed(2)}:${f.pdf}`], f.dir);
-  const file = /^Input:(.*)$/m.exec(out)?.[1]?.trim() ?? '';
+  const input = /^Input:(.*)$/m.exec(out)?.[1]?.trim() ?? '';
   const line = Number(/^Line:(\d+)/m.exec(out)?.[1] ?? NaN);
   const column = Number(/^Column:(-?\d+)/m.exec(out)?.[1] ?? -1);
   if (!Number.isFinite(line) || line < 1) return null;
-  return { file: path.basename(file), line, column };
+  const rel = input ? path.relative(f.dir, path.resolve(f.dir, input)) : '';
+  const file = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : path.basename(input);
+  return { file, doc: input ? sourceDocument(docId, f.dir, input) : null, line, column };
 }
 
 /**
@@ -828,7 +879,7 @@ export async function synctexPages(docId: string): Promise<PageBreaks | null> {
   if (!gz) return null;
   let text: string;
   try { text = zlib.gunzipSync(gz, { maxOutputLength: 512 * 1024 * 1024 }).toString('utf8'); } catch { return null; }
-  const tex = readTextIn(f.dir, f.tex, 64 * 1024 * 1024) ?? '';
+  const tex = readTextIn(f.dir, f.main, 64 * 1024 * 1024) ?? '';
   const bodyLine = tex.split('\n').findIndex(l => /^[^%]*\\begin\{document\}/.test(l)) + 1;
   let words: ReturnType<typeof parsePdfWords> | null = null;
   try {
@@ -838,7 +889,7 @@ export async function synctexPages(docId: string): Promise<PageBreaks | null> {
     });
     words = parsePdfWords(out);
   } catch { /* no words: the pages begin where the lines say, without their first words */ }
-  const value = pageBreaks(text, f.tex, bodyLine, words, tex);
+  const value = pageBreaks(text, f.main, bodyLine, words, tex);
   pagesCache.delete(docId);
   pagesCache.set(docId, { key, value });
   while (pagesCache.size > 32) pagesCache.delete(pagesCache.keys().next().value!);
