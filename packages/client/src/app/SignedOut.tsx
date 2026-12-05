@@ -53,14 +53,17 @@ export function useSignedOut(user: User | null): boolean {
   return out;
 }
 
+/** A strip of its own under the menu bar (Workspace places it): in the layout, so it covers nothing — the file
+ * name and the save state in the menu bar, the document, a deck's toolbar — and on a phone it stays where the
+ * eye starts, not under the on-screen keyboard as a toast at the bottom would. */
 export function SignedOutBar() {
   // (the start page in a new tab: the sign-in page there, and after it nothing opened twice)
   const signIn = () => { window.open(location.origin + location.pathname + '#/', '_blank'); };
   return (
-    <div class="signed-out-bar" role="alert" data-signed-out>
-      <span class="so-icon" aria-hidden="true">⚠</span>
-      <span class="so-text"><strong>You are signed out.</strong> Your sign-in has ended (it lasts 30 days, or you signed out elsewhere). Changes made here stay in this tab and are saved once you sign in again.</span>
-      <button type="button" class="btn primary" onClick={signIn} title="The sign-in page opens in a new tab; this one stays as it is and saves once you are signed in">Sign in again</button>
+    <div class="signed-out-bar" role="alert" data-signed-out
+      title="A sign-in lasts 30 days from its last use; it also ends when you sign out in another browser or change your password.">
+      <span class="so-text"><strong>You are signed out.</strong> <span class="so-more">Changes made in this tab are kept and saved once you sign in again.</span><span class="so-short">Your changes are kept.</span></span>
+      <button type="button" class="btn primary small" onClick={signIn} title="The sign-in page opens in a new tab; this one stays as it is and saves once you are signed in">Sign in again</button>
     </div>
   );
 }

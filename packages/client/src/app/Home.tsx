@@ -27,6 +27,7 @@ import { HomeSearchBox, HomeFileResults, Marked, openProjectFile, type HomeSearc
 import { matchProject, searchTerms, type ProjectHit } from './homesearch';
 import { sortFiles, storedFileSort, rememberFileSort, type FileSort } from './filesort';
 import { FileSortSwitch } from './FileSortSwitch';
+import { SIGNED_IN_EVENT } from '../editor/refusal';
 
 const isBackup = (name: string) => name.endsWith('~') || name.startsWith('#') || name.endsWith('.emergency');
 const mainFirst = (a: string, b: string) => Number(!/(^|\/)main\.tex$/.test(a)) - Number(!/(^|\/)main\.tex$/.test(b)) || a.split('/').length - b.split('/').length || a.localeCompare(b);
@@ -136,10 +137,15 @@ export function Home({ user, refreshKey, onOpen, onStartTour, onShare, onGit, on
     } catch { /* the start page shows the project */ }
   };
   const load = () => Promise.all([
-    api.projects().then(r => setProjects(r.projects)).catch(e => { setProjects([]); notify('Could not load projects: ' + (e as Error).message, 'error'); }),
+    api.projects().then(r => setProjects(r.projects)).catch(e => {
+      // signed out meanwhile: the bar under the menu bar says so (SignedOut.tsx) — the list stays as it was until the sign-in
+      if ((e as { status?: number }).status === 401) { setProjects(p => p ?? []); return; }
+      setProjects([]); notify('Could not load projects: ' + (e as Error).message, 'error');
+    }),
     user.isAdmin ? api.adminProjects().then(r => setAdminList(r.projects)).catch(() => setAdminList(null)) : Promise.resolve(),
   ]);
   useEffect(() => { void load(); }, [refreshKey]);
+  useEffect(() => { const again = () => void load(); addEventListener(SIGNED_IN_EVENT, again); return () => removeEventListener(SIGNED_IN_EVENT, again); }, []);
   // administrators do not see other people's projects; they can open one for an hour, and the owner sees that in the activity log
   const openAsAdmin = async (p: AdminProjectInfo) => {
     const ok = await uiConfirm('Open as Administrator', `Open "${p.title ?? p.name}" (owned by ${p.owner?.name ?? 'nobody'}) as administrator for one hour?\n\nThe owner will see this in the project's activity log.`);

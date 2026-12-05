@@ -1159,10 +1159,13 @@ html[data-presenting] .activitybar { display: none !important; }
 .guest-callout .btn.primary { width: 100%; padding: 8px 12px; font-size: 13.5px; }
 .guest-callout .later { display: block; margin: 8px auto 0; border: 0; background: none; color: var(--ui-muted); font-size: 12px; cursor: pointer; }
 .guest-callout .later:hover { color: var(--ui-fg); text-decoration: underline; }
-/* the session ended while the app was open (app/SignedOut.tsx): once, over everything, at the top */
-.signed-out-bar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2000; display: flex; gap: 10px; align-items: center; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 8px 12px; background: var(--err-bg); color: var(--ui-fg); border: 1px solid var(--err); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,0.18); font-family: var(--ui-font); font-size: 13px; line-height: 1.4; }
-.signed-out-bar .so-icon { color: var(--err); }
+/* the session ended while the app was open (app/SignedOut.tsx): a strip of its own under the menu bar, in the layout (covers nothing) */
+.signed-out-bar { flex: none; display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; padding: 4px 12px; background: var(--err-bg); color: var(--ui-fg); border-bottom: 1px solid var(--err); font-family: var(--ui-font); font-size: 13px; line-height: 1.35; }
+.signed-out-bar .so-text { flex: 1 1 260px; min-width: 0; }
+.signed-out-bar strong { color: var(--err); }
 .signed-out-bar .btn { flex: none; }
+.signed-out-bar .so-short { display: none; }
+@media (max-width: 600px) { .signed-out-bar .so-more { display: none; } .signed-out-bar .so-short { display: inline; } .signed-out-bar .so-text { flex-basis: 0; } }
 .menubar .user-menu .avatar-btn { border: 0; background: none; padding: 0; display: inline-flex; border-radius: 50%; }
 .menubar .user-menu .avatar-btn .avatar { width: 24px; height: 24px; line-height: 24px; font-size: 10.5px; }
 .menubar .user-menu.open .avatar-btn, .menubar .user-menu .avatar-btn:hover { box-shadow: 0 0 0 2px var(--ui-bg), 0 0 0 3.5px var(--muted2); }

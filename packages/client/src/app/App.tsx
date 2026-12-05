@@ -166,7 +166,7 @@ export function App() {
   // a guest asked to sign in (no Google here, or the callout's plain button): the sign-in page over
   // the workspace — the guest cookie stays, so the login moves the guest's projects to the account
   const [wantLogin, setWantLogin] = useState(false);
-  // the session ended while the app is open: said once, over the workspace (SignedOut.tsx)
+  // the session ended while the app is open: said once, in a strip under the workspace's menu bar (SignedOut.tsx)
   const signedOut = useSignedOut(user);
   // an old link in the URL is replaced by the document's current id before the workspace opens it
   // (later changes of the hash: Workspace's hashchange handler)
@@ -210,7 +210,7 @@ export function App() {
   }
   if (!user) return <Login google={google} onLogin={acceptLogin} note={linkNote} />;
   if (user.guest && wantLogin) return <Login google={google} onLogin={u => { acceptLogin(u); setWantLogin(false); }} onBack={() => setWantLogin(false)} note="Sign in to keep the shared project in your account." />;
-  return <><Workspace user={user} google={google} onSignIn={() => setWantLogin(true)} onLogout={() => api.logout().then(clearLocalData).then(() => { try { localStorage.removeItem('ol.user'); } catch { /* ignore */ } setUser(null); })} />{signedOut && <SignedOutBar />}</>;
+  return <Workspace user={user} google={google} signedOut={signedOut} onSignIn={() => setWantLogin(true)} onLogout={() => api.logout().then(clearLocalData).then(() => { try { localStorage.removeItem('ol.user'); } catch { /* ignore */ } setUser(null); })} />;
 }
 
 type RightTab = 'comments' | 'versions' | 'agent';
@@ -372,7 +372,7 @@ const NAV_BACK_KEY = 'Ctrl+Alt+←', NAV_FORWARD_KEY = 'Ctrl+Alt+→';
 const GOTO_FILE_ID = 'File ▸ Go to file', GOTO_FILE_KEY = 'Ctrl+P';
 const SEARCH_PROJECT_ID = 'File ▸ Search in the project', SEARCH_PROJECT_KEY = 'Ctrl+Shift+F';
 
-function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: boolean; onSignIn: () => void; onLogout: () => void }) {
+function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User; google: boolean; onSignIn: () => void; onLogout: () => void; signedOut: boolean }) {
   // what the hash shows (one project, one file at a time): a document, "text:"/"pdf:" files, or
   // "raw:<document>" — the document beside its LaTeX source
   const [hashId, setHashId] = useState<string | null>(parseHash().id);
@@ -1271,15 +1271,23 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
   const buildWatch = useRef<BuildWatch | null>(null);
   useEffect(() => {
     if (!docId || !isLyxDoc) return;
-    const watch = watchBuild({
-      fetch: () => api.build(docId),
-      receive: r => setPdf(p => ({ ...stateFromBuild(p, r), known: true })),
-      ended: r => notify(r.job!.status === 'ok' ? 'PDF built' : r.job!.status === 'cancelled' ? 'PDF build cancelled' : 'PDF build failed — see log', r.job!.status === 'ok' ? 'info' : 'error'),
-      refused: () => setPdf(p => (p.busy ? { ...p, busy: false } : p)),
-    });
-    buildWatch.current = watch;
-    watch.poll();
-    return () => { watch.stop(); if (buildWatch.current === watch) buildWatch.current = null; };
+    let watch: BuildWatch, refused = false;
+    const start = () => {
+      refused = false;
+      watch = watchBuild({
+        fetch: () => api.build(docId),
+        receive: r => setPdf(p => ({ ...stateFromBuild(p, r), known: true })),
+        ended: r => notify(r.job!.status === 'ok' ? 'PDF built' : r.job!.status === 'cancelled' ? 'PDF build cancelled' : 'PDF build failed — see log', r.job!.status === 'ok' ? 'info' : 'error'),
+        refused: () => { refused = true; setPdf(p => (p.busy ? { ...p, busy: false } : p)); },
+      });
+      buildWatch.current = watch;
+      watch.poll();
+    };
+    start();
+    // refused because the session had ended (SignedOut.tsx): signed in again, the PDF pane follows the builds again
+    const again = () => { if (refused) start(); };
+    window.addEventListener(SIGNED_IN_EVENT, again);
+    return () => { window.removeEventListener(SIGNED_IN_EVENT, again); watch.stop(); if (buildWatch.current === watch) buildWatch.current = null; };
   }, [docId, isLyxDoc, reloadKey]);
   // a layout document: each new PDF brings the check of its text boxes against it (editor/layout/controller.ts)
   useEffect(() => { const v = editorRef.current?.view; if (v && docId && pdf.url) refreshLayoutCheck(v, () => api.layoutCheck(docId)); }, [docId, pdf.url]);
@@ -1295,6 +1303,8 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
       setPdf(p => ({ ...p, busy: true, job: r.job ?? p.job }));
       buildWatch.current?.poll(!opts.auto);
     } catch (e) {
+      // signed out: no build failed — the bar under the menu bar says what happened (SignedOut.tsx)
+      if ((e as { status?: number }).status === 401) { setPdf(p => ({ ...p, busy: false })); return; }
       setPdf(p => ({ ...p, busy: false, ok: false, log: String((e as Error).message) }));
       if (!opts.auto) notify('Could not start the PDF build: ' + String((e as Error).message), 'error');
     }
@@ -2069,6 +2079,7 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
             {isLyxDoc && <SaveIndicator save={save} />}
           </>
         ) : undefined} />
+      {signedOut && <SignedOutBar />}
       {user.guest && <GuestCallout user={user} project={curProject} google={google} onSignIn={signIn} />}
       {/* the toolbar rows: along the top, or in a column beside the document (app/tbdock.tsx; inside .main below) */}
       <ToolbarDock at="top">{toolbarRows}</ToolbarDock>

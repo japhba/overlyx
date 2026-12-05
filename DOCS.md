@@ -4814,12 +4814,15 @@ How it works, in order of what happens when you open a document:
    project's keys were refused over HTTP (it said "document not available").
    **Signed out while the app is open** (the 30-day sign-in ended, a password change, a sign-out
    elsewhere): a request answered 401 or an editor's socket closed 4401 makes the app ask
-   `/api/auth/me`; "nobody" shows one bar over the workspace (`app/SignedOut.tsx`) — *You are signed
-   out … Sign in again* — instead of each request failing on its own (the metadata used to retry eight
-   times with *not authenticated — retrying…*). *Sign in again* opens the sign-in page in a new tab,
+   `/api/auth/me`; "nobody" shows one strip under the menu bar (`app/SignedOut.tsx`; in the layout, so
+   it covers neither the menu bar's file name and save state nor the document) — *You are signed out.
+   Changes made in this tab are kept and saved once you sign in again.* (on a phone *Your changes are
+   kept.*) and *Sign in again* — instead of each request failing on its own (the metadata used to retry
+   eight times with *not authenticated — retrying…*). *Sign in again* opens the sign-in page in a new tab,
    so that this one keeps its state (a whiteboard's strokes live only in the tab); the sign-in there
-   writes `ol.user`, which this tab hears as a `storage` event: the bar goes, and the editors and the
-   document's metadata try again at once (`ol:signed-in`). (The key is removed when the session is
+   writes `ol.user`, which this tab hears as a `storage` event: the bar goes, and the editors, the
+   document's metadata, the PDF pane's build watch (ended by the 401), the start page's project list and
+   the event streams try again at once (`ol:signed-in`). (The key is removed when the session is
    found gone — a write of the same value would be no event.)
    A document the server **could not open yet** (its worker gave up on it, step 1's pause) is closed
    with 1013, *try again later*: no network failure either. The editor says *Not opened on the server
