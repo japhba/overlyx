@@ -1158,7 +1158,9 @@ export class DocManager {
   /**
    * The stored history (the persisted Yjs state) with the file loaded on top (docwork.ts
    * loadOverStored); not ok when that does not give the file back; `merged` when the file was merged
-   * into the stored state (loadOverStored's note), which then has to be stored again.
+   * into the stored state (loadOverStored's note), which then has to be stored again. Throws when the
+   * document worker could not do it (gone, too slow): that says nothing about the stored state, which
+   * must then stay as it is — not ok would replace it, unsaved edits and all, by the file's.
    */
   private async loadStored(doc: OpenDoc, text: string, row: DbState, keep = false): Promise<{ ok: boolean; merged: boolean }> {
     const sameFile = row.file_hash === doc.fileHash;
@@ -1171,17 +1173,19 @@ export class DocManager {
       if (r.note && !keep) console.log(`[docs] ${doc.id}: ${r.note}`);
       return { ok: r.ok, merged: !!r.note };
     }
+    let r: { ok: boolean; note?: string; update: Uint8Array | null; knew?: Uint8Array; isChild: boolean };
     try {
-      const r = await inWorker(doc, 'open', { text, state: new Uint8Array(row.state), sameFile, keep }, true) as { ok: boolean; note?: string; update: Uint8Array | null; knew?: Uint8Array; isChild: boolean };
-      if (r.note && !keep) console.log(`[docs] ${doc.id}: ${r.note}`);
-      if (!r.ok) return { ok: false, merged: false };
-      doc.isChild = r.isChild;
-      doc.applyMirrorUpdate(r.update, 'file-load', r.knew);
-      return { ok: true, merged: !!r.note };
+      // (loadOverStored answers every failure of its own as not ok: what throws here is the worker's)
+      r = await inWorker(doc, 'open', { text, state: new Uint8Array(row.state), sameFile, keep }, true) as typeof r;
     } catch (e) {
-      console.error(`[docs] ${doc.id}: loading the stored state failed`, e);
-      return { ok: false, merged: false };
+      console.error(`[docs] ${doc.id}: loading the stored state failed — the open fails, the state stays:`, e);
+      throw e;
     }
+    if (r.note && !keep) console.log(`[docs] ${doc.id}: ${r.note}`);
+    if (!r.ok) return { ok: false, merged: false };
+    doc.isChild = r.isChild;
+    doc.applyMirrorUpdate(r.update, 'file-load', r.knew);
+    return { ok: true, merged: !!r.note };
   }
 
   /**
