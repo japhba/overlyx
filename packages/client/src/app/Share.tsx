@@ -14,7 +14,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { inkOn } from './contrast';
 import { AvatarContent, initials } from './Avatar';
-import { api, pdfLinkUrl, type ActivityEntry, type FolderMember, type PdfLinkInfo, type PdfLinksInfo, type PdfPublishInfo, type ShareInfo, type ShareLinkInfo, type User } from '../api';
+import { api, pdfLinkUrl, type ActivityEntry, type FolderMember, type PdfLinkInfo, type PdfLinksInfo, type PdfPublishInfo, type ShareInfo, type ShareLinkInfo, type ShareMember, type User } from '../api';
 import { ago } from './Git';
 import { Dialog, uiConfirm, uiConfirmCheck } from './Dialogs';
 import { docPathOf, projectOfDoc, projectShortName } from '@overlyx/core';
@@ -132,7 +132,26 @@ export function ShareDialog({ project, user, doc, view, onClose, onChanged }: { 
     } else if (!await uiConfirm('Turn this link off?', what, { okLabel: 'Turn off' })) return;
     await update(() => api.revokeLink(project, l.token, remove));
   };
-  const add = async () => { if (!who.trim() || busy) return; if (await update(() => api.addMember(project, who.trim(), role))) setWho(''); };
+  // who was just added: OverLyX sends no e-mail, so the dialog hands over the address to send them (plain — they have access now)
+  const [added, setAdded] = useState<{ name: string; pending: boolean } | null>(null);
+  const [copiedAddress, setCopiedAddress] = useState(false);
+  const add = async () => {
+    const w = who.trim();
+    if (!w || busy) return;
+    let member: ShareMember | null = null;
+    // (the answer's `member` is the stored row; the list says whether an account is behind it)
+    if (await update(async () => { const r = await api.addMember(project, w, role); member = r.share.members.find(x => x.id === r.member.id) ?? null; return r; })) {
+      setWho('');
+      const m = member as ShareMember | null;
+      setAdded({ name: m?.user?.name ?? m?.email ?? w, pending: !m?.user });
+      setCopiedAddress(false);
+    }
+  };
+  const copyAddress = async () => {
+    const url = publicUrl(project, linkPath, linkView);
+    try { await navigator.clipboard.writeText(url); } catch { const el = document.querySelector<HTMLInputElement>('[data-share-added] input'); el?.select(); document.execCommand('copy'); }
+    setCopiedAddress(true);
+  };
   const copy = async (l: ShareLinkInfo) => {
     const url = shareUrl(l.token, project, linkPath, linkView);
     try { await navigator.clipboard.writeText(url); } catch { const el = document.querySelector<HTMLInputElement>(`[data-link-token="${l.token}"] input`); el?.select(); document.execCommand('copy'); }
@@ -225,14 +244,24 @@ export function ShareDialog({ project, user, doc, view, onClose, onChanged }: { 
           {e2e && ' The project is end-to-end encrypted: they read it once someone who holds its key gives it to them (below) — a guest without an account cannot.'}</div>
       </div>}
       <div class="share-add">
-        <input type="text" autofocus placeholder="Username or e-mail address" value={who} disabled={!info} onInput={e => setWho((e.target as HTMLInputElement).value)}
+        <input type="text" autofocus placeholder="Username or e-mail address" value={who} disabled={!info} onInput={e => { setWho((e.target as HTMLInputElement).value); setAdded(null); }}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} />
         <select value={role} onChange={e => setRole((e.target as HTMLSelectElement).value as 'view' | 'edit')}>
           <option value="edit">Editor</option><option value="view">Viewer</option>
         </select>
         <button class="btn" disabled={!who.trim() || busy || !info} onClick={() => void add()}>Add</button>
       </div>
-      <div class="hint">Viewers can read and compile; editors can also change the documents and upload files. People invited by e-mail get access the moment they sign in with Google using that address.</div>
+      {added ? (
+        <div class="share-added" data-share-added={added.pending ? 'invited' : 'added'}>
+          <div class="hint">{added.pending
+            ? <><b>{added.name}</b> gets access when they sign in with Google using that address. OverLyX sends them no e-mail — send them the address yourself:</>
+            : <><b>{added.name}</b> can open it now; it is on their start page under <i>Shared with you</i>. OverLyX sends no e-mail — to take them straight to it, send them the address:</>}</div>
+          <div class="share-link">
+            <input type="text" readonly value={publicUrl(project, linkPath, linkView)} onFocus={e => (e.target as HTMLInputElement).select()} />
+            <button type="button" class="btn" onClick={() => void copyAddress()}>{copiedAddress ? 'Copied ✓' : 'Copy address'}</button>
+          </div>
+        </div>
+      ) : <div class="hint">Viewers can read and compile; editors can also change the documents and upload files. People invited by e-mail get access the moment they sign in with Google using that address (OverLyX sends them no e-mail).</div>}
       {err && <div class="err">{err}</div>}
       {info && (
         <>
