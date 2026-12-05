@@ -340,6 +340,18 @@ function addressNote(): string | null {
   return `Sign in to open ${path ? `“${path.split('/').pop()}” in ` : ''}the project “${name}” of ${owner} — it opens once you are signed in, if it has been shared with you.`;
 }
 
+/** a share link's address without its token (`#/<owner>/<project>/<path>?share=…&view=…` → `#/<owner>/<project>/<path>?view=…`); '' for `#/share/<token>` */
+function withoutShareToken(hash: string): string {
+  const raw = hash.replace(/^#\/?/, '');
+  const q = raw.indexOf('?');
+  const id = q >= 0 ? raw.slice(0, q) : raw;
+  if (!id || id.startsWith('share/')) return '';
+  const params = new URLSearchParams(q >= 0 ? raw.slice(q + 1) : '');
+  params.delete('share');
+  const rest = params.toString().replace(/\+/g, '%20');
+  return '#/' + id + (rest ? '?' + rest : '');
+}
+
 /** a tab's id without the prefix that says how it is shown (`raw:` the source, `text:` the text editor, `pdf:` a PDF) */
 const bareId = (id: string) => id.replace(/^(raw|text|pdf):/, '');
 
@@ -855,7 +867,12 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         notify(`You can now ${r.role === 'view' ? 'view' : 'edit'} ${r.folder ? `${r.folder} of ` : ''}“${r.title ?? projectShortName(r.project)}”`);
         setRefreshKey(k => k + 1);
         location.hash = shareLanding(r);
-      }).catch(e => { notify((e as Error).message, 'error'); location.hash = ''; });
+      }).catch(e => {
+        notify((e as Error).message, 'error');
+        // a link turned off: its address without the token — it opens if the project is shared with this account
+        // anyway, else No access says whose it is and what to do (it went to the start page, the notice fading)
+        location.hash = withoutShareToken(location.hash);
+      });
     };
     check();
     window.addEventListener('hashchange', check);
