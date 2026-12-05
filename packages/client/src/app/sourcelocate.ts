@@ -132,7 +132,11 @@ export function locateSourceLine(text: string, line: number, blocks: LocateBlock
     if (row.length >= 3 && /[\\^_=]/.test(row) && !/^\\(begin|end|section|subsection|item|caption|label)/.test(row)) {
       for (let i = 0; i < blocks.length; i++) if (blocks[i].kind === 'math' && blocks[i].text.includes(row)) return { index: i, offset: 0 };
     }
-    const words = plainWords(raw);
+    // a caption's line: plainWords leaves \caption{…} out (in a paragraph's line it is an inset, not text), but a
+    // caption is a paragraph of its own in the editor — its words are the line's (else the next lines were tried:
+    // inverse search on a caption went to the paragraph after the float, or to another caption)
+    const cap = plainWords(raw).length < MIN_PHRASE ? /\\caption\*?(?:\[[^\]]*\])?\{([^}]*)/.exec(raw) : null;
+    const words = cap ? plainWords(cap[1]) : plainWords(raw);
     if (words.length < MIN_PHRASE) return null;
     const flatBlocks = blocks.map(b => (b.kind === 'text' ? b.text.replace(/\s+/g, ' ') : ''));
     const phrases = [...headPhrases(words.slice(0, MAX_PHRASE)), ...tailPhrases(words.slice(-MAX_PHRASE))].filter(p => p.length >= 4);

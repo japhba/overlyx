@@ -110,3 +110,21 @@ describe('locateSourceCaret', () => {
     expect(locateSourceCaret(SRC, 11, 'Some words. Some'.length, blocks)).toEqual({ index: 3, offset: 'Some words. Some'.length });
   });
 });
+
+describe('locateSourceLine on a caption', () => {
+  it("finds a caption's own line in the caption, not in the paragraph after the float or in another caption", () => {
+    const src = [
+      '\\begin{figure}', '  \\includegraphics{a.pdf}', '  \\caption{Time per layer against the sequence length (PDF figure).}\\label{fig:a}', '\\end{figure}',
+      '\\begin{figure}', '  \\includegraphics{b.png}', '  \\caption{The same measurement as a raster picture (PNG figure).}\\label{fig:b}', '\\end{figure}',
+      'The figures agree with each other in every respect we measured.',
+    ].join('\n');
+    const blocks = [
+      { kind: 'text' as const, text: 'Time per layer against the sequence length (PDF figure).' + NUL },
+      { kind: 'text' as const, text: 'The same measurement as a raster picture (PNG figure).' + NUL },
+      { kind: 'text' as const, text: 'The figures agree with each other in every respect we measured.' },
+    ];
+    expect(locateSourceLine(src, 6, blocks)?.index).toBe(1);
+    expect(locateSourceLine(src, 2, blocks)?.index).toBe(0);
+    expect(locateSourceLine(src, 8, blocks)?.index).toBe(2);
+  });
+});
