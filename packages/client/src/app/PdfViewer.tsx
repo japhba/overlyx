@@ -762,6 +762,8 @@ export function PdfViewer({ url, target, onSync, toolbar, hint, overlay, withCre
     const q = normalizeQuery(findQ);
     if (!findOpen || !doc || !q) { setFound({ matches: [], cur: -1, done: true }); return; }
     let stopped = false;
+    // (searching: not "not found" before the last page was read)
+    setFound({ matches: [], cur: -1, done: false });
     void (async () => {
       const all: FindMatch[] = [];
       let shown = 0;
