@@ -7,7 +7,8 @@
  * (a file never changes under its name), the catalogue, stylesheets and font descriptions refreshed
  * once a day when the server answers — so a font once shown works offline. The account's My fonts
  * are fetched as soon as their list is read, with every axis and OpenType feature (the server's files
- * are the google/fonts repository's complete ones). Signed in nowhere: the catalogue says `signin`
+ * are the google/fonts repository's complete ones) — a family cut into parts by Unicode range only as
+ * far as pages have shown it. Signed in nowhere: the catalogue says `signin`
  * and the font list asks to sign in.
  */
 import fs from 'node:fs';
@@ -70,12 +71,17 @@ export function fontService(dir: string, who: () => Promise<{ host: string; auth
     return age < Infinity ? { data: fs.readFileSync(file), status: 200 } : null;
   };
 
-  /** a family's stylesheet and the files it names: kept, for offline use */
+  /**
+   * a family's stylesheet and the font files it names: kept, for offline use — whole fonts only: a
+   * family cut into parts by Unicode range (Panacea's members, ~360 parts; the emoji font, 25 MB)
+   * comes part by part as the pages show its characters, and each part is kept then
+   */
   const fetchFamily = async (family: string) => {
     const css = await cached(path.join(dir, 'css', slugOf(family) + '.css'), DAY, 'google.css', '?family=' + encodeURIComponent(family));
     if (css?.status !== 200) return;
-    for (const m of css.data.toString('utf8').matchAll(/url\((?:\/api\/fonts\/)?google\/([a-z0-9-]{1,60})\/([a-z0-9-]{1,80}\.(?:ttf|woff2))\)/g)) {
-      await cached(path.join(dir, 'files', m[1], m[2]), Infinity, `google/${m[1]}/${m[2]}`, '');
+    for (const rule of css.data.toString('utf8').split('@font-face').slice(1)) {
+      const m = /unicode-range/.test(rule) ? null : /url\((?:\/api\/fonts\/)?google\/([a-z0-9-]{1,60})\/([a-z0-9-]{1,80}\.(?:ttf|woff2))\)/.exec(rule);
+      if (m) await cached(path.join(dir, 'files', m[1], m[2]), Infinity, `google/${m[1]}/${m[2]}`, '');
     }
   };
   let fetching: Promise<void> = Promise.resolve();
