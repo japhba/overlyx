@@ -25,12 +25,14 @@ export interface SyncEntry { doc: DocInfo; full?: Uint8Array; updates: Uint8Arra
 export interface WorkerRequest { id: number; op: string; doc: DocInfo | null; sync: SyncEntry[]; args: unknown }
 export type WorkerResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string; stack?: string; resync?: boolean };
 
+/** The worker could not do the request (the classes below): this says nothing about the document itself. */
+export class WorkerFailure extends Error {}
 /** The worker went away while the request was in it (it is replaced; the request may be sent again). */
-export class WorkerGone extends Error {}
+export class WorkerGone extends WorkerFailure {}
 /** The worker could not bring its mirrors up to date: they were dropped; send the whole state again. */
-export class MirrorLost extends Error {}
+export class MirrorLost extends WorkerFailure {}
 /** The request ran past the bound and its worker was ended (not to be sent again: it would hang again). */
-export class WorkerTimeout extends Error {}
+export class WorkerTimeout extends WorkerFailure {}
 
 /**
  * How long a worker may take over one request. The longest a real document's request takes is a few

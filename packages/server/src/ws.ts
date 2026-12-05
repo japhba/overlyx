@@ -23,6 +23,7 @@ import { e2eUpgrade } from './e2e/relay.ts';
 import { isE2eProject } from './e2e/store.ts';
 import { noticeListeners, unseenNotices, markNoticeSeen, type DocNotice } from './docnotices.ts';
 import { holdOpen } from './sessiongen.ts';
+import { WorkerFailure } from './docpool.ts';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -79,7 +80,7 @@ export function saveErrorInWords(e: string | null): string {
   if (/EACCES|EPERM|EROFS/.test(e)) return 'the server may not write the file';
   if (/refusing to write/.test(e)) return 'the text made from the document did not look like a document';
   if (/kept changing on disk/.test(e)) return 'the file kept changing on disk (trying again)';
-  if (/document worker took over/.test(e)) return 'making the file’s text took too long (trying again)';
+  if (/document worker took over/.test(e)) return 'making the file’s text took too long (trying again from time to time)';
   return 'the file could not be written';
 }
 
@@ -226,8 +227,11 @@ async function handleConnection(conn: WebSocket, docId: string, user: SessionUse
   try {
     doc = await manager.open(docId);
   } catch (e) {
+    // the document worker could not open it now (gone, or too slow): the editor connects again
+    // (1013, try again later) — anything else (no such file, not a document): it is gone (4004)
+    const later = e instanceof WorkerFailure;
     // (a close reason over 123 bytes throws)
-    try { conn.close(4004, Buffer.from(String(e)).subarray(0, 120).toString()); } catch { conn.terminate(); }
+    try { conn.close(later ? 1013 : 4004, Buffer.from(later ? 'the server could not open the document yet' : String(e)).subarray(0, 120).toString()); } catch { conn.terminate(); }
     return;
   } finally {
     conn.off('message', keep);

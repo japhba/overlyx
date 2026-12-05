@@ -352,8 +352,15 @@ blend.
   A request that runs past two minutes (`docpool.ts REQUEST_LIMIT_MS`; the longest real one takes
   seconds — a 1.4 MB document's tracked agent edit 20 s) is stuck: it would hold every document's
   saves and stored states behind it, so the worker is ended and replaced the same way, that request
-  fails (`WorkerTimeout`: not sent again; a save says *Could not save* and retries) and the ones
-  behind it go to the new worker. A stuck request is not a death (the main thread would hang on it).
+  fails (`WorkerTimeout`) and the ones behind it go to the new worker. A stuck request is not a
+  death (the main thread would hang on it). The same request about the same document would hang the
+  worker again at each save retry, reconnect or agent's call, so it is paused for that document
+  (`docs.ts pauses`: 5 min, doubling up to an hour while it keeps running too long; forgotten when it
+  ends): meanwhile it fails at once (`DocumentPaused`) — a save says *Could not save* and is tried
+  again when the pause is over, its edits still stored (encoding the state is never paused). An open
+  the worker could not do (gone twice, too slow) fails without touching the stored state (an unsaved
+  one would be lost to a fresh open), and the editor reconnects (close 1013) instead of being told the
+  document is gone (4004).
 * **Edits are not lost to a failed save or a restart** (`server/src/docs.ts`). Every edit is stored
   in the database (the Yjs state, `ydocs`) within a second and written to the file 1.5–10 s later.
   With each state the table `ydocs_saved` says whether the file has it (`saved`: nothing changed

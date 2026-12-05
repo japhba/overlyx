@@ -27,7 +27,7 @@ import { listProjects, resolveProjectPath, projectDir, type ProjectFile } from '
 import { applyLyxDocument } from './ydiff.ts';
 import { readTextFile, looksLikeDocument, parseDocumentText } from './texdoc.ts';
 import { sha1, metaOf, lyxDocumentOf, renderDoc, renderModel, parseFor, mergeFileText, loadOverStored, type DocState, type DocMeta, type Rendered, type SourceSpan } from './docwork.ts';
-import { DocWorkers, WorkerGone, MirrorLost, type SyncEntry } from './docpool.ts';
+import { DocWorkers, WorkerGone, MirrorLost, WorkerTimeout, type SyncEntry } from './docpool.ts';
 import { documentMeta, type DocumentMeta } from './docmeta.ts';
 import { applyTrackedSource, applyPlainSource, applySyncedSource, restoreSource, foldEdits, replaceInSource, type EditableDoc, type TrackedResult } from './docedit.ts';
 import { convertModel1, model1Document } from './collabdoc.ts';
@@ -545,14 +545,18 @@ export class OpenDoc implements DocState, EditableDoc {
   }
 
   private saveFailed(e: unknown): void {
-    console.error(`[docs] ${this.id}: save failed:`, e);
+    // (a save refused because making its text ran too long a moment ago: that was logged then)
+    const refused = e instanceof DocumentPaused && this.saveError !== null;
+    if (!refused) console.error(`[docs] ${this.id}: save failed:`, e);
     const first = !this.saveError;
     this.saveError = String(e);
     if (this.disposed) return;
     // the editors are told (the saved message carries the error: the status bar says "Could not save")
     if (first) for (const l of this.savedListeners) { try { l(); } catch { /* ignore */ } }
     if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.saveToFile(); }, 15000);
+    // tried again in 15 s — or, when the worker took too long for this document, once its pause is over
+    const wait = e instanceof DocumentPaused ? Math.max(15000, e.until - Date.now() + 1000) : 15000;
+    this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.saveToFile(); }, wait);
   }
 
   /** Write `text` to the file (atomically) as what it holds now; the git layer is told who edited. */
@@ -794,12 +798,51 @@ function updateModel1State(id: string, state: Uint8Array): void {
 }
 
 /**
+ * A request about a document that ran past the document worker's bound (WorkerTimeout) is not sent
+ * again for that document for a while: it would hang the worker again — and every other document's
+ * requests behind it — two minutes at a time, at each save retry, reconnect, metadata retry or agent's
+ * call. Until `until` the same request fails at once (DocumentPaused); the first one after it tries
+ * again, and the pause doubles (PAUSE_FIRST_MS … PAUSE_MAX_MS) while it keeps running too long. The
+ * request ending forgets the pause. Keyed by document and op: another op of the same document, and
+ * encoding its state (its edits are still stored), go on.
+ */
+const pauses = new Map<string, { until: number; ms: number; why: string }>();
+const PAUSE_FIRST_MS = 5 * 60_000, PAUSE_MAX_MS = 60 * 60_000;
+
+/** A request not sent to the document worker: the same one about this document ran too long a moment ago (see `pauses`). */
+export class DocumentPaused extends WorkerTimeout {
+  constructor(message: string, readonly until: number) { super(message); }
+}
+
+const pauseKey = (id: string, op: string) => `${op} ${id}`;
+const inMinutes = (until: number) => `${Math.max(1, Math.round((until - Date.now()) / 60_000))} min`;
+
+/** Fails at once when `op` about the document `id` is paused. */
+function checkPause(id: string, op: string): void {
+  const p = pauses.get(pauseKey(id, op));
+  if (p && Date.now() < p.until) throw new DocumentPaused(`${p.why} — tried again in ${inMinutes(p.until)}`, p.until);
+}
+
+/** `op` about `doc` ran past the worker's bound: paused (longer each time), and said once in the log. */
+function pauseAfter(doc: OpenDoc, op: string, e: WorkerTimeout): DocumentPaused {
+  const key = pauseKey(doc.id, op);
+  const ms = Math.min(PAUSE_MAX_MS, (pauses.get(key)?.ms ?? PAUSE_FIRST_MS / 2) * 2);
+  const until = Date.now() + ms;
+  pauses.set(key, { until, ms, why: e.message });
+  console.error(`[docs] ${doc.id}: ${e.message} — not sent to the worker again for ${inMinutes(until)}`);
+  return new DocumentPaused(`${e.message} — tried again in ${inMinutes(until)}`, until);
+}
+
+/**
  * Run `op` for `doc` in the document worker of its project — the worker's mirrors of the
  * project's open documents brought up to date first (a master includes its children). `created`:
  * the op makes the document's mirror itself (opening). A worker that died meanwhile is replaced
- * and the request sent again once, with the whole state.
+ * and the request sent again once, with the whole state. A request that ran too long is paused
+ * (`pauses`); encoding the state cannot run long and is never paused.
  */
 async function inWorker(doc: OpenDoc, op: string, args: unknown, created = false): Promise<unknown> {
+  const pausable = op !== 'state' && op !== 'missing';
+  if (pausable) checkPause(doc.id, op);
   for (let attempt = 0; ; attempt++) {
     const slot = docWorkers.slotOf(doc.project), gen = docWorkers.generation(slot);
     const sync: SyncEntry[] = [];
@@ -815,8 +858,10 @@ async function inWorker(doc: OpenDoc, op: string, args: unknown, created = false
     try {
       const r = await docWorkers.call(slot, op, { id: doc.id, project: doc.project, relPath: doc.relPath, absPath: doc.absPath }, sync, args);
       if (r && typeof r === 'object' && 'update' in r) (r as { knew?: Uint8Array }).knew = knew;
+      if (pausable) pauses.delete(pauseKey(doc.id, op));
       return r;
     } catch (e) {
+      if (e instanceof WorkerTimeout && pausable) throw pauseAfter(doc, op, e);
       if (attempt > 0 || !(e instanceof WorkerGone || e instanceof MirrorLost)) throw e;
       // the mirrors are gone: the next attempt sends the whole states
       for (const d of manager.docs.values()) if (d.project === doc.project) d.wsync = { slot: -1, gen: -1, pending: [] };
@@ -1099,6 +1144,8 @@ export class DocManager {
     // an HTML page is a deliverable (its text in a Y.Text, the canvas) unless it is an article: a document
     const article = isHtmlPath(relPath) && isArticleHtml(readTextFile(absPath));
     if (isHtmlPath(relPath) && !article) return this.openHtmlCold(id, project, relPath, absPath);
+    // its open ran too long a moment ago: fail before reading it all again (an editor reconnects every few seconds)
+    if (docWorkers.enabled) { checkPause(id, 'open'); checkPause(id, 'fresh'); }
     const doc = new OpenDoc(id, project, relPath, absPath);
     const text = readTextFile(absPath);
     if (text.includes('\0')) throw new Error('not a text document: ' + id);
