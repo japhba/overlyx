@@ -615,6 +615,22 @@ function enclosingFloat($pos: ResolvedPos): { node: PMNode; pos: number; depth: 
 const emptyCaption = () => schema.nodes.inset.create({ name: 'Caption', arg: 'Standard', params: '[]', status: null }, schema.nodes.paragraph.create({ layout: 'Plain Layout' }));
 
 /**
+ * The text position inside a float's caption that is still empty (the one insertFloat made), or null.
+ * A second caption in the float would be numbered on its own: LaTeX printed "Figure 1: …" and an
+ * empty "Figure 2:".
+ */
+function emptyCaptionIn(float: { node: PMNode; pos: number }): number | null {
+  let at: number | null = null;
+  float.node.descendants((n, off) => {
+    if (at !== null) return false;
+    if (n.type !== schema.nodes.inset || n.attrs.name !== 'Caption') return true;
+    if (n.childCount === 1 && n.firstChild!.content.size === 0) at = float.pos + 1 + off + 2;   // + the caption, + its paragraph
+    return false;
+  });
+  return at;
+}
+
+/**
  * The caret (or a text selection) in a table's cell: the state with the table selected instead — a
  * caption or a float made there is the table's, not a caption or a float inside the cell (which wrote
  * raw \caption into the table).
@@ -636,6 +652,23 @@ export const insertCaption: Command = (state, dispatch, view) => {
   const inTable = tableSelected(state);
   if (inTable) return insertCaption(inTable, dispatch, view);
   const sel = state.selection;
+  // a float whose caption is still empty: the caption is that one (selected text moves into it)
+  const float = enclosingFloat(sel.$from);
+  const empty = float && float.pos === enclosingFloat(sel.$to)?.pos ? emptyCaptionIn(float) : null;
+  if (empty !== null && (sel.empty || sel instanceof NodeSelection || sel.$from.sameParent(sel.$to))) {
+    if (!dispatch) return true;
+    const tr = state.tr;
+    let at = empty;
+    if (!sel.empty && !(sel instanceof NodeSelection)) {
+      const text = state.doc.slice(sel.from, sel.to).content;
+      tr.delete(sel.from, sel.to);
+      at = tr.mapping.map(empty);
+      tr.insert(at, text);
+      at += text.size;
+    }
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, at)).scrollIntoView());
+    return true;
+  }
   if (sel instanceof NodeSelection && sel.node.isInline && !sel.node.isText) {
     const float = enclosingFloat(sel.$from);
     if (!float) return insertFloat(sel.node.type === schema.nodes.table ? 'table' : 'figure')(state, dispatch, view);

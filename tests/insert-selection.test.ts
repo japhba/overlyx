@@ -152,6 +152,35 @@ describe('floats and captions wrap a selected image', () => {
     s = run(s, C.insertCaption);
     expect(shape(s.doc)).toBe('[Float figure: <img> | [Caption Standard: A plot]]');
   });
+
+  // survey 5 Dec: Insert ▸ Float ▸ Figure, the picture, then Insert ▸ Caption — the PDF printed "Figure 1: …" and an empty "Figure 2:"
+  const floatWithItsCaption = () => {
+    let s = run(select(stateOf(doc(par('Results.'))), 9, 9), C.insertFloat('figure'));   // the caret in the float's (empty) figure paragraph
+    expect(shape(s.doc)).toBe('Results.[Float figure:  | [Caption Standard: ]]');
+    return s;
+  };
+  it('Insert ▸ Caption in a float whose caption is still empty goes into that caption — no second one', () => {
+    let s = floatWithItsCaption();
+    s = s.apply(s.tr.insert(s.selection.from, image()));
+    s = run(s, C.insertCaption);
+    expect(shape(s.doc)).toBe('Results.[Float figure: <img> | [Caption Standard: ]]');
+    const $c = s.selection.$from;
+    expect($c.node($c.depth - 1).attrs.name).toBe('Caption');
+    // with the picture selected: the same
+    let t = floatWithItsCaption();
+    t = t.apply(t.tr.insert(t.selection.from, image()));
+    t = run(selectNode(t, posOf(t.doc, 'graphics')), C.insertCaption);
+    expect(shape(t.doc)).toBe('Results.[Float figure: <img> | [Caption Standard: ]]');
+  });
+  it('Insert ▸ Caption on selected text in such a float moves the text into its empty caption', () => {
+    let s = floatWithItsCaption();
+    s = s.apply(s.tr.insert(s.selection.from, [image(), schema.text('Cost per token')]));
+    const at = posOf(s.doc, 'graphics') + 1;
+    s = run(select(s, at, at + 'Cost per token'.length), C.insertCaption);
+    expect(shape(s.doc)).toBe('Results.[Float figure: <img> | [Caption Standard: Cost per token]]');
+    expect(s.selection.$from.parent.textContent).toBe('Cost per token');
+    expect(s.selection.$from.parentOffset).toBe('Cost per token'.length);
+  });
 });
 
 describe('a selected object stays when something is inserted', () => {
