@@ -652,8 +652,11 @@ blend.
   project remote — synced or not) builds where latexmk reads only the clone, the TeX installation and
   the user's TeX folders (kpsewhich: TEXMFHOME/TEXMFCONFIG read, TEXMFVAR/TEXMFCACHE written), fonts,
   `~/.latexmkrc`, the TEXINPUTS/BIBINPUTS/BSTINPUTS folders, tools installed in the home folder and
-  `overlyx.build.sandboxAllowRead`; writes only the clone, those caches and a private temp folder;
-  and has no network. Before, a collaborator's `latexmkrc` (Perl) ran with the user's rights and TeX
+  `overlyx.build.sandboxAllowRead`; writes only the clone — never its `.git`, read-only inside
+  (`Folders.git`: a latexmkrc that wrote `core.fsmonitor = <command>` into .git/config had the next
+  `git status` outside, which VS Code runs all the time, run it with the user's rights; until 5 Dec
+  2026) —, those caches and a temp folder of the project's own (one for all projects let one
+  project's build leave biber's unpacked code for another's to run); and has no network. Before, a collaborator's `latexmkrc` (Perl) ran with the user's rights and TeX
   (`openin_any = a`) could read any file into the PDF beside the document, which the sync uploads.
   macOS: `sandbox-exec` (allow default; deny `network*`, `file-read-data` under /Users and /Volumes
   outside the allowed folders, `file-write*` outside the written ones; paths as `-D` parameters).
@@ -665,7 +668,7 @@ blend.
   `overlyx.build.sandbox` (`syncedProjects` | `always` | `never`), `overlyx.build.sandboxAllowRead`
   and `overlyx.latexmk` are machine-scoped: a project's `.vscode/settings.json`, synced like any
   file, cannot widen them. Same build times (3.5 s for pdfLaTeX + biber here); biber unpacks itself
-  into the private temp folder on its first sandboxed run. `tests/build-sandbox.test.ts`.
+  into the project's temp folder on its first sandboxed run there. `tests/build-sandbox.test.ts`.
   Into a folder of a git repository
   that is not a clone of a project itself, *Clone Project from OverLyX…* asks how: **as a submodule**
   (`addProjectSubmodule`: `git submodule add` with the project's address without an account in

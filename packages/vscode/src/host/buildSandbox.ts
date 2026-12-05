@@ -23,6 +23,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 export type SandboxMode = 'syncedProjects' | 'always' | 'never';
@@ -34,7 +35,13 @@ export interface SandboxSpec {
   /** read too: what the user allowed, the build's inputs elsewhere (a markdown document's folder) */
   readable: string[];
 }
-export interface Folders { read: string[]; write: string[] }
+/**
+ * `git`: the git directories (.git) of the written folders — read, never written. Written, a build
+ * left a hook or `core.fsmonitor = <command>` in the clone's .git/config, which the next git command
+ * outside the sandbox ran with the user's rights (VS Code's git runs `git status` all the time; the
+ * sync runs git every round) — the whole sandbox undone by one line of a latexmkrc (5 Dec 2026).
+ */
+export interface Folders { read: string[]; write: string[]; git?: string[] }
 export interface WrappedCommand { command: string; args: string[]; env: Record<string, string> }
 
 export interface Sandbox {
@@ -115,9 +122,13 @@ export function texFolders(latexmk: string): Folders {
   return out;
 }
 
-/** a private, lasting temporary folder for builds (biber unpacks itself there once) */
-function buildTmp(): string {
-  const dir = path.join(os.tmpdir(), `overlyx-build-${typeof process.getuid === 'function' ? process.getuid() : 'user'}`);
+/**
+ * A private, lasting temporary folder for the builds of one project (biber unpacks itself there
+ * once). One for all projects let one project's build leave a file — biber's unpacked code — that
+ * another project's build ran, or picked up what that one left: their files could cross over.
+ */
+function buildTmp(project: string): string {
+  const dir = path.join(os.tmpdir(), `overlyx-build-${typeof process.getuid === 'function' ? process.getuid() : 'user'}`, crypto.createHash('sha256').update(project).digest('hex').slice(0, 16));
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -128,25 +139,28 @@ function tidy(paths: string[]): string[] {
   return out.filter((p, i) => !out.slice(0, i).some(q => within(p, q)));
 }
 
-/** the folders of a build: TeX's, the user's, the project's — existing, real, the written ones made first */
-export function sandboxFolders(spec: SandboxSpec, tex: Folders): Folders {
+/** the folders of a build: TeX's, the user's, the project's — existing, real, the written ones made first; `tmp`: the project's temporary folder */
+export function sandboxFolders(spec: SandboxSpec, tex: Folders, tmp: string): Folders {
   for (const p of [...tex.write, ...spec.writable]) { try { fs.mkdirSync(p, { recursive: true }); } catch { /* left out */ } }
-  const write = tidy([...spec.writable, ...tex.write, buildTmp()]);
+  const write = tidy([...spec.writable, ...tex.write, tmp]);
   const read = tidy([...spec.readable, ...tex.read]).filter(p => !write.some(w => within(p, w)));
-  return { read, write };
+  // (a .git file — a submodule's, a worktree's — too: rewritten, it points git at a directory the build made)
+  const git = [...new Set(spec.writable.map(w => real(path.join(w, '.git'))).filter((p): p is string => !!p && write.some(w => within(p, w))))];
+  return { read, write, git };
 }
 
 /** The Seatbelt profile (paths as parameters: no quoting of names in the profile). */
 export function seatbeltProfile(f: Folders): { profile: string; params: string[] } {
   const params: string[] = [];
   const refs = (list: string[], prefix: string) => list.map((p, i) => { params.push(`-D${prefix}${i}=${p}`); return `(subpath (param "${prefix}${i}"))`; }).join(' ');
-  const w = refs(f.write, 'W'), r = refs(f.read, 'R');
+  const w = refs(f.write, 'W'), r = refs(f.read, 'R'), g = refs(f.git ?? [], 'G');
   const profile = [
     '(version 1)',
     '(allow default)',
     '(deny network*)',
     `(deny file-read-data (require-all (require-any (subpath "/Users") (subpath "/Volumes")) (require-not (require-any ${r} ${w}))))`,
     `(deny file-write* (require-not (require-any (subpath "/dev") ${w})))`,
+    ...(g ? [`(deny file-write* (require-any ${g}))`] : []),
   ].join('\n');
   return { profile, params };
 }
@@ -168,6 +182,7 @@ export function bwrapArgs(f: Folders, cwd: string, tmp: string): string[] {
   // parents first: a written folder inside a read one stays writable
   const all = [...f.read.map(p => ({ p, w: false })), ...f.write.filter(p => p !== tmp).map(p => ({ p, w: true }))].sort((a, b) => a.p.length - b.p.length);
   for (const { p, w } of all) args.push(w ? '--bind' : '--ro-bind', p, p);
+  for (const g of f.git ?? []) args.push('--ro-bind', g, g);   // (over the written folder it is in)
   args.push('--setenv', 'TMPDIR', '/tmp', '--chdir', cwd);
   return args;
 }
@@ -201,8 +216,8 @@ export function hiddenFiles(output: string, cwd: string, readable: (p: string) =
 /** The sandbox for one build, or null when this computer has none. */
 export function makeSandbox(spec: SandboxSpec, latexmk: string, kind: SandboxKind | null = sandboxKind()): Sandbox | null {
   if (!kind) return null;
-  const f = sandboxFolders(spec, texFolders(latexmk));
-  const tmp = real(buildTmp())!;
+  const tmp = real(buildTmp(spec.writable[0] ?? ''))!;
+  const f = sandboxFolders(spec, texFolders(latexmk), tmp);
   const readable = kind === 'seatbelt'
     ? (p: string) => !(within(p, '/Users') || within(p, '/Volumes')) || [...f.read, ...f.write].some(d => within(p, d))
     : (p: string) => [...SYSTEM_RO, ...SYSTEM_LINKS].some(d => within(p, d)) || [...f.read, ...f.write.filter(w => w !== tmp)].some(d => within(p, d));
