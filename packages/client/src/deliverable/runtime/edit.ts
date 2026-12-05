@@ -599,7 +599,7 @@ export function editTextAt(path: Path, selectAll = false, math = false): void {
 
 /* ------------------------------------------------------------------ formulas (runtime/mathedit.ts) */
 
-export function mathShown(id: number): void { shownChip(id); sendCaret(); }
+export function mathShown(id: number, keep?: boolean): void { shownChip(id, !!keep); sendCaret(); }
 export function mathSet(id: number, tex: string): void { void setChip(id, tex).then(() => { if (editing) scheduleCommit(); }); }
 export function mathDisplay(id: number): void { displayChip(id); }
 /** the formula left last: text typed after it waits for the caret to be beside it */

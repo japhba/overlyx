@@ -482,7 +482,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
   };
   const typeAheadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** where the keys typed in the canvas while a formula opened go (MathOverlay) */
-  const mathKeysIn = useRef<((id: number, keys: KeyPress[]) => void) | null>(null);
+  const mathKeysIn = useRef<((id: number, keys: KeyPress[], kept?: boolean) => void) | null>(null);
   /** the open formula's numbering and label (the math row's Number and Label) */
   const mathOps = useRef<MathOps | null>(null);
   /** the macros of the .tex files the page links (runtime's ready), for LyX's formula editor */
@@ -1429,7 +1429,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
           }
           break;
         case 'mathEdit': if (fromCanvas) setMathEdit({ id: m.id, tex: m.tex, display: m.display, box: m.box, color: m.color, at: m.at, where: m.where, dollar: m.dollar }); break;
-        case 'mathKeys': if (fromCanvas) mathKeysIn.current?.(m.id, m.keys); break;
+        case 'mathKeys': if (fromCanvas) mathKeysIn.current?.(m.id, m.keys, m.kept); break;
         case 'mathRect': if (fromCanvas) setMathEdit(st => st && st.id === m.id ? { ...st, box: m.box } : st); break;
         case 'mathClose': if (fromCanvas) setMathEdit(st => m.id === undefined || st?.id === m.id ? null : st); break;
         case 'visible': if (fromCanvas && m.slide >= 0) { setCurrent(m.slide); toRail({ ol: 'current', slide: m.slide }); } break;
@@ -4703,7 +4703,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         onClose={() => setCiteOpen(false)} />}
       {mathEdit && !presenting && <MathOverlay st={mathEdit} frame={canvasFrame.current} scale={scale} typeAhead={typeAhead} invert={darkS.invert}
         onSet={tex => toCanvas({ ol: 'mathSet', id: mathEdit.id, tex })}
-        onShown={() => toCanvas({ ol: 'mathShown', id: mathEdit.id })}
+        onShown={keep => toCanvas({ ol: 'mathShown', id: mathEdit.id, keep: keep || undefined })}
         onDisplay={() => toCanvas({ ol: 'mathDisplay', id: mathEdit.id })}
         onRest={keys => toCanvas({ ol: 'typeKeys', keys })} keysIn={mathKeysIn} ops={mathOps} macros={deckMacros}
         onDone={(tex, dir, putBack, keys) => {

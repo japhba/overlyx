@@ -360,8 +360,12 @@ export type ToRuntime =
   | { ol: 'mathDone'; id: number; tex: string; dir: 'forward' | 'backward' | null; putBack?: string; keys?: KeyPress[] }
   /** `$$` typed: the empty inline formula `$` opened becomes a displayed one (as in documents) */
   | { ol: 'mathDisplay'; id: number }
-  /** LyX's formula editor is drawn over the formula: the formula itself hidden meanwhile (the runtime answers with mathKeys) */
-  | { ol: 'mathShown'; id: number }
+  /**
+   * LyX's formula editor is drawn over the formula and has it from here (the runtime answers with mathKeys).
+   * `keep`: it shows only its cursor — the formula stays seen under it, as the page drew it, until it is
+   * changed; sent again without `keep` at the first change: the formula itself hidden, the field draws it.
+   */
+  | { ol: 'mathShown'; id: number; keep?: boolean }
   /** bibliography entries of keys cited since the page was served (runtime/cite.ts) */
   | { ol: 'bib'; entries: CiteEntry[] }
   /** a citation or reference (`\cite{…}`, `\eqref{…}`) put at the caret of the text being retyped, as a chip */
@@ -537,7 +541,7 @@ export type FromRuntime =
    */
   | { ol: 'mathEdit'; id: number; tex: string; display: boolean; box: MathBox; color: string; at: { x: number; y: number } | null; where: 'start' | 'end'; dollar?: '$' | '$$' }
   /** the keys typed in the text after the formula was opened there, before LyX's formula editor had the keyboard: the formula's, before any typed since */
-  | { ol: 'mathKeys'; id: number; keys: KeyPress[] }
+  | { ol: 'mathKeys'; id: number; keys: KeyPress[]; /** the formula stays seen under the field (mathShown's `keep`; a runtime from before it hides the formula and says nothing) */ kept?: boolean }
   /** the formula being edited moved (scrolled, reflowed, typeset again as it changed) */
   | { ol: 'mathRect'; id: number; box: MathBox }
   /** the formula editor closes: the formula is shown again (`id`, after mathDone), or the retyping ended while one was open */

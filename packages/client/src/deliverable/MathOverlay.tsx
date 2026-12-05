@@ -5,10 +5,15 @@
  * over it, so that editing a formula looks like the formula itself taking the cursor: the same font
  * as the slide's MathJax (DeliverableEditor sets New Computer Modern), its em as MathJax drew it
  * (scaled to the text's x-height), on its baseline, growing from the side its line grows from
- * (a centred formula both ways). The field shows only once it is drawn (`onShown`: the runtime
- * then hides the formula under it); it sends the formula back as it changes and when it is left
- * (an arrow key or Escape out of it, a click elsewhere), and stays — still, without its frame —
- * until the formula is shown again under it (`closing`, the runtime's mathClose).
+ * (a centred formula both ways). The field shows only once it is drawn (`onShown`), and until the
+ * formula is changed it shows only its cursor, selection and frame (`kept`): what is seen is still
+ * the page's own drawing of the formula under it. The page draws outlines, the field text, and a
+ * browser sets text on whole pixels — the field's drawing of the same formula sat up to a pixel
+ * off, so a click on a formula moved it and leaving it moved it back. With the first change the
+ * field draws the formula (`onShown(false)`: the runtime hides the one under it); it sends the
+ * formula back as it changes and when it is left (an arrow key or Escape out of it, a click
+ * elsewhere), and stays — still, without its frame — until the formula is shown again under it
+ * (`closing`, the runtime's mathClose).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LyxMathField, stripMathDelims } from '../editor/lyxmath/field';
@@ -70,20 +75,22 @@ export function MathOverlay({ st, frame, scale, macros, onSet, onDone, onShown, 
   scale: number;
   onSet(tex: string): void;
   onDone(tex: string, dir: 'forward' | 'backward' | null, putBack?: string, rest?: KeyPress[]): void;
-  /** the field is drawn over the formula */
-  onShown(): void;
+  /** the field is drawn over the formula (`keep`: showing its cursor only, the formula stays seen under it), or draws it itself from now on */
+  onShown(keep: boolean): void;
   /** `$$` typed into the empty inline formula `$` opened: a displayed formula instead */
   onDisplay(): void;
   /** keys typed ahead that came after the formula was left by them (`$x$ and`): for the text */
   onRest(keys: KeyPress[]): void;
   /** set here: takes the keys typed in the page before the field had the keyboard (the runtime's mathKeys) */
-  keysIn: { current: ((id: number, keys: KeyPress[]) => void) | null };
+  keysIn: { current: ((id: number, keys: KeyPress[], kept?: boolean) => void) | null };
   /** taken (and emptied) once the field has the keyboard */
   typeAhead?: { current: string[] | null };
 }) {
   const box = useRef<HTMLDivElement>(null);
   const base = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(false);
+  /** the formula is unchanged and the page's drawing of it is what is seen: the field's own is not shown */
+  const [kept, setKept] = useState(false);
   const cb = useRef({ onSet, onDone, onShown, onDisplay, onRest }); cb.current = { onSet, onDone, onShown, onDisplay, onRest };
   const fr = frame?.getBoundingClientRect();
   const b = st.box;
@@ -110,6 +117,26 @@ export function MathOverlay({ st, frame, scale, macros, onSet, onDone, onShown, 
     /** The rest of a replay batch belongs to the same atomic caret handoff. */
     let restOnFinish: KeyPress[] | undefined;
     const texNow = () => { const t = field ? stripMathDelims(field.latex) : st.tex; return t === initial ? st.tex : t; };
+    // The page's drawing of the formula stays what is seen until the formula is changed (see the top):
+    // only where the field's drawing coincides with it — the formula has something to show, no empty
+    // box (the field gives those room, the page none) and both come out equally wide.
+    let keeping = false;
+    const coincides = () => {
+      const m = field?.dom.querySelector('.lm-content mjx-container');
+      if (!m || !st.tex.trim() || field!.dom.querySelector('.lm-empty')) return false;
+      return Math.abs(m.getBoundingClientRect().width - st.box.rect.w * scale) <= 1;
+    };
+    /** the formula changed: the field draws it from here on */
+    const take = () => {
+      if (!keeping) return;
+      keeping = false;
+      setKept(false);
+      cb.current.onShown(false);
+    };
+    const changed = () => {
+      if (field && stripMathDelims(field.latex) !== initial) take();
+      cb.current.onSet(texNow());
+    };
     const finish = (dir: 'forward' | 'backward' | null, putBack?: string) => {
       if (done) return;
       done = true;
@@ -120,11 +147,11 @@ export function MathOverlay({ st, frame, scale, macros, onSet, onDone, onShown, 
       latex: /^\s*\\begin\{/.test(st.tex) ? st.tex : st.display ? `\\[${st.tex}\\]` : `$${st.tex}$`,
       display: st.display,
       macros: macros ?? {},
-      onChange: () => cb.current.onSet(texNow()),
+      onChange: changed,
       onMoveOut: (dir, o) => finish(dir === 'backward' || dir === 'upward' ? 'backward' : 'forward', o.putBack),
       onCommand: k => {
         if (k === '$$' && !done) { done = true; toDisplay = true; cb.current.onDisplay(); }
-        else if (k === 'n' && field && st.display) { toggleNumbering(field, macros); cb.current.onSet(texNow()); }
+        else if (k === 'n' && field && st.display) { toggleNumbering(field, macros); changed(); }
       },
       // the focus went into the page (a click on the slide) or somewhere else that is not the toolbar
       onBlur: () => setTimeout(() => {
@@ -182,22 +209,30 @@ export function MathOverlay({ st, frame, scale, macros, onSet, onDone, onShown, 
       here.push({ key: e.key, shift: e.shiftKey || undefined, ctrl: e.ctrlKey || undefined, alt: e.altKey || undefined, meta: e.metaKey || undefined });
     };
     box.current.addEventListener('keydown', hold, true);
-    keysIn.current = (id, keys) => { if (id === st.id) release(keys); };
+    keysIn.current = (id, keys, isKept) => {
+      if (id !== st.id) return;
+      // (a page whose runtime is older hid the formula: the field draws it)
+      if (!isKept) take();
+      release(keys);
+    };
     if (ops) ops.current = {
       display: st.display,
-      number: () => { if (done || !st.display) return; toggleNumbering(f, macros); cb.current.onSet(texNow()); f.focus(); },
-      label: name => { if (done || !st.display) return; labelFormula(f, name, macros); cb.current.onSet(texNow()); f.focus(); },
+      number: () => { if (done || !st.display) return; toggleNumbering(f, macros); changed(); f.focus(); },
+      label: name => { if (done || !st.display) return; labelFormula(f, name, macros); changed(); f.focus(); },
       labelNow: () => formulaLabel(f, macros),
     };
     // shown once drawn (the formula under it stays until then); kept on its baseline as it changes
     let ok = false;
     setShown(false);
+    setKept(false);
     const check = () => {
       place();
       if (ok || !drawn(f)) return;
       ok = true;
+      keeping = coincides();
+      setKept(keeping);
       setShown(true);
-      cb.current.onShown();
+      cb.current.onShown(keeping);
     };
     const ro = new ResizeObserver(check);
     ro.observe(f.dom);
@@ -247,7 +282,7 @@ export function MathOverlay({ st, frame, scale, macros, onSet, onDone, onShown, 
   if (!fr) return null;
   const x = fr.left + (b.align === 'left' ? b.rect.x : b.align === 'center' ? b.rect.x + b.rect.w / 2 : b.rect.x + b.rect.w) * scale;
   return (
-    <div ref={box} class={'dl-mathedit' + (shown ? '' : ' pending') + (st.display ? ' display' : '') + (st.closing ? ' closing' : '')} data-dl-mathedit
+    <div ref={box} class={'dl-mathedit' + (shown ? '' : ' pending') + (kept ? ' kept' : '') + (st.display ? ' display' : '') + (st.closing ? ' closing' : '')} data-dl-mathedit
       style={{ left: `${x}px`, transform: b.align === 'left' ? undefined : `translateX(${b.align === 'center' ? -50 : -100}%)`, fontSize: `${b.em * scale}px`, color: st.color, filter: invert ? INVERT_FILTER : undefined }}>
       <span ref={base} class="dl-mathedit-base" />
     </div>

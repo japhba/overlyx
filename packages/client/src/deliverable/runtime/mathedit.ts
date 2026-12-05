@@ -4,11 +4,16 @@
  * text around it (contenteditable=false). A click on a chip, an arrow key into it or Ctrl+M (a new
  * one) opens LyX's math field over it in the editor: DeliverableEditor lays a LyxMathField exactly
  * over the chip — same font (MathJax's New Computer Modern), same size, same baseline, growing from
- * the same side — and once it is drawn (`mathShown`) the chip is hidden, keeping the room the
- * formula takes. The field sends the formula back as it changes (`mathSet`: the chip typeset
- * again, so the text around it reflows) and when it is left (`mathDone`: the chip shown, then
- * `mathClose` takes the field away — never a moment without the formula). Written back as text
- * the formula keeps the source it had, unless it was changed.
+ * the same side — and once it is drawn (`mathShown`) the field has the formula. As long as nothing
+ * was changed the chip stays what is seen (`keep`: the field shows its cursor only): the page draws a
+ * formula as outlines and the field as text, which a browser sets on whole pixels, so the field's
+ * own drawing sat a fraction of a pixel off and the formula seemed to move when it was clicked and
+ * back when it was left. With the first change the field draws the formula (`mathShown` again,
+ * without `keep`) and the chip is hidden, keeping the room the formula takes. The field sends the
+ * formula back as it changes (`mathSet`: the chip typeset again, so the text around it reflows)
+ * and when it is left (`mathDone`: the chip shown, then `mathClose` takes the field away — never a
+ * moment without the formula). Written back as text the formula keeps the source it had, unless
+ * it was changed.
  */
 import type { MathBox, KeyPress } from '../protocol';
 import { post } from './env';
@@ -269,11 +274,19 @@ export function typeKeysHere(keys: KeyPress[], stop?: () => void): void {
   }
 }
 
-/** the editor drew its field over the chip: the chip hidden (it keeps its room), the keys typed meanwhile handed over */
-export function shownChip(id: number): void {
+/**
+ * The editor drew its field over the chip: the formula is the field's from here (`data-ol-mathediting`),
+ * the keys typed meanwhile handed over. `keep`: the field shows only its cursor and the chip stays
+ * seen under it (`data-ol-mathkept`, answered with `kept`); without it the chip is hidden, keeping its room.
+ */
+export function shownChip(id: number, keep = false): void {
   const c = chipById(id);
-  if (c && c === open) c.setAttribute('data-ol-mathediting', '');
-  post({ ol: 'mathKeys', id, keys: c && c === open ? held : [] });
+  const ours = !!c && c === open;
+  if (ours) {
+    c.setAttribute('data-ol-mathediting', '');
+    c.toggleAttribute('data-ol-mathkept', keep);
+  }
+  post({ ol: 'mathKeys', id, keys: ours ? held : [], kept: (ours && keep) || undefined });
   held = [];
 }
 
@@ -333,6 +346,7 @@ export function doneChip(id: number, tex: string, dir: 'forward' | 'backward' | 
     if (closing === job) closing = null;
     if (open === c) open = null;
     c.removeAttribute('data-ol-mathediting');
+    c.removeAttribute('data-ol-mathkept');
     post({ ol: 'mathClose', id });
     // This is the caret handoff, not the rendering promise. A click can finish
     // it while MathJax is still busy: subsequent host keys must not be stranded.
@@ -381,6 +395,7 @@ export function closeChip(): void {
   if (closing) { closing.finish(true); return; }
   if (!open) return;
   open.removeAttribute('data-ol-mathediting');
+  open.removeAttribute('data-ol-mathkept');
   open = null;
   post({ ol: 'mathClose' });
 }
@@ -461,7 +476,8 @@ export function recoverChipCaret(editing: HTMLElement, side: 'before' | 'after')
 
 export const CHIP_CSS = `.ol-mathchip { cursor: pointer !important; border-radius: 3px; -webkit-user-select: all; user-select: all; }
   .ol-mathchip:hover { background: rgba(47,111,222,.10); }
-  .ol-mathchip[data-ol-mathediting] { visibility: hidden; }
+  .ol-mathchip[data-ol-mathediting]:hover { background: none; }
+  .ol-mathchip[data-ol-mathediting]:not([data-ol-mathkept]) { visibility: hidden; }
   .ol-mathchip:empty::before { content: '\\2026'; opacity: .5; }
   .ol-mathchip[data-ol-mathediting] g[data-labels] { visibility: visible; }
   .ol-refchip { border-radius: 3px; -webkit-user-select: all; user-select: all; box-shadow: inset 0 -1px 0 rgba(47,111,222,.45); }`;

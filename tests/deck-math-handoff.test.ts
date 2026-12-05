@@ -260,3 +260,40 @@ it('Enter typed ahead is a line break in a title or a paragraph box, a paragraph
   math.typeKeysHere([{ key: 'Enter', shift: true }]);
   expect(commands.map(c => c[0]).join()).toBe('insertLineBreak');
 });
+
+it('an opened formula stays the page\'s own drawing until it is changed, then the field draws it', async () => {
+  const editing = document.createElement('p');
+  editing.contentEditable = 'true';
+  const chip = document.createElement('span');
+  chip.className = 'ol-mathchip';
+  chip.dataset.olChip = '802';
+  chip.dataset.olTex = 'x';
+  chip.dataset.olDelim = '(';
+  editing.append('holds ', chip);
+  document.body.append(editing);
+  const hidden = () => chip.matches('.ol-mathchip[data-ol-mathediting]:not([data-ol-mathkept])');
+  expect(math.CHIP_CSS).toContain('.ol-mathchip[data-ol-mathediting]:not([data-ol-mathkept]) { visibility: hidden; }');
+  math.openChip(chip, null);
+  math.holdKey({ key: 'a' });
+  // the field is drawn, the formula unchanged: the chip is the field's (the caret others see, typed-ahead keys) and stays seen
+  math.shownChip(802, true);
+  expect(chip.hasAttribute('data-ol-mathediting')).toBe(true);
+  expect(hidden()).toBe(false);
+  expect(math.chipOpening()).toBe(false);
+  expect(mocks.post).toHaveBeenLastCalledWith({ ol: 'mathKeys', id: 802, keys: [{ key: 'a' }], kept: true });
+  // the first change: the field draws the formula, the chip is hidden (no keys are handed over twice)
+  math.shownChip(802);
+  expect(hidden()).toBe(true);
+  expect(mocks.post).toHaveBeenLastCalledWith({ ol: 'mathKeys', id: 802, keys: [], kept: undefined });
+  // left: shown again
+  const done = math.doneChip(802, 'x', 'forward', editing);
+  finishRender();
+  await done;
+  expect(chip.hasAttribute('data-ol-mathediting')).toBe(false);
+  expect(chip.hasAttribute('data-ol-mathkept')).toBe(false);
+  // closed while kept (the retyping ended): nothing of it stays on the chip
+  math.openChip(chip, null);
+  math.shownChip(802, true);
+  math.closeChip();
+  expect(chip.hasAttribute('data-ol-mathkept')).toBe(false);
+});

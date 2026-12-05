@@ -1341,8 +1341,16 @@ blend.
     changes when it opens or closes: the slides' math font (New Computer Modern, `setLayoutMathFont`
     while the deck editor is open, its data fetched up front), MathJax's em as drawn (the SVG's
     viewBox: scaled to the text's x-height), on the formula's baseline, growing from its line's side
-    (a centred formula both ways; `MathBox`), shown only once drawn (`mathShown` hides the chip) and
-    kept, still, until the chip is back (`mathClose`); keys typed before the field has the keyboard
+    (a centred formula both ways; `MathBox`), shown only once drawn (`mathShown`) and kept, still,
+    until the chip is back (`mathClose`). Until the formula is changed the field shows only its
+    cursor, selection and frame (`.dl-mathedit.kept`, `mathShown`'s `keep`, the chip's
+    `data-ol-mathkept`): what is seen stays the page's own drawing of the formula. The page draws
+    outlines (SVG), the field text, and browsers set text on whole pixels — the field's drawing of
+    the same formula, laid out the same to a quarter pixel, came out up to a pixel off and lighter,
+    so a click on a formula moved it and leaving moved it back. With the first change the field
+    draws it (`mathShown` again, the chip hidden); it does so from the start where the two drawings
+    do not coincide (an empty formula, empty boxes, widths more than a pixel apart) or the page's
+    runtime is an older one (no `kept` in its answer). Keys typed before the field has the keyboard
     are held on both sides and replayed in order (`mathKeys`, `typeKeys`). The math row is in the
     toolbar (fraction, scripts, roots, delimiters, matrices, the panels); the formula goes back as
     you type and when left (arrows, Esc, a click elsewhere), keeping its source as written unless it

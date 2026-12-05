@@ -431,7 +431,7 @@ function onMessage(e: MessageEvent): void {
     case 'cropPreset': if (MODE === 'edit') edit.cropPreset(m.path, m); break;
     case 'cropAspect': if (MODE === 'edit') edit.setCropAspect(m.aspect, m.shape); break;
     case 'endCrop': if (MODE === 'edit') edit.endCrop(m.commit); break;
-    case 'mathShown': if (MODE === 'edit') edit.mathShown(m.id); break;
+    case 'mathShown': if (MODE === 'edit') edit.mathShown(m.id, m.keep); break;
     case 'mathSet': if (MODE === 'edit') edit.mathSet(m.id, m.tex); break;
     case 'mathDone': if (MODE === 'edit') edit.mathDone(m.id, m.tex, m.dir, m.putBack, m.keys); break;
     case 'mathDisplay': if (MODE === 'edit') edit.mathDisplay(m.id); break;
