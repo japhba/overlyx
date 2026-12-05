@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, type AgentTurnContext, type ExternalAgent, type ExternalAgentEvent, type ExternalAgentMessage } from '../api';
 import { RichText, transcriptCopy } from './agentText';
 import { uiConfirm } from './Dialogs';
+import { liveStream } from '../eventstream';
 
 type Notify = (msg: string, kind?: 'info' | 'error') => void;
 const errText = (e: unknown) => (e as Error)?.message ?? String(e);
@@ -48,17 +49,17 @@ export function useExternalAgents(): { agents: ExternalAgent[]; onMessage: (fn: 
   useEffect(() => {
     let closed = false;
     void api.externalAgents().then(r => { if (!closed) setAgents(r.agents); }).catch(() => { /* none */ });
-    const es = new EventSource('/api/mcp-agents/events');
-    let lost = false;
-    es.onerror = () => { lost = true; };
-    es.onopen = () => { if (lost) { lost = false; setResync(n => n + 1); } };
-    es.onmessage = (e) => {
-      let ev: ExternalAgentEvent;
-      try { ev = JSON.parse(e.data); } catch { return; }
-      if (ev.kind === 'agents') setAgents(ev.agents);
-      else if (ev.kind === 'message') for (const fn of listeners.current) fn(ev.agentId, ev.message);
-    };
-    return () => { closed = true; es.close(); };
+    // (opened again after a deploy's restart: eventstream.ts)
+    const stream = liveStream('/api/mcp-agents/events', {
+      open: again => { if (again) setResync(n => n + 1); },
+      message: (e) => {
+        let ev: ExternalAgentEvent;
+        try { ev = JSON.parse(e.data); } catch { return; }
+        if (ev.kind === 'agents') setAgents(ev.agents);
+        else if (ev.kind === 'message') for (const fn of listeners.current) fn(ev.agentId, ev.message);
+      },
+    });
+    return () => { closed = true; stream.close(); };
   }, []);
   return { agents, resync, onMessage: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; } };
 }

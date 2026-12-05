@@ -25,6 +25,7 @@
  */
 import type { EditorView } from 'prosemirror-view';
 import { API_BASE } from '../api';
+import { liveStream, type LiveStream } from '../eventstream';
 import { isE2eProject } from '../e2e/known';
 import { loadDeckInk, patchDeckInk, saveDeckInk, subscribeDeckInk, type DeckPen } from '../deliverable/deckink';
 
@@ -114,7 +115,7 @@ const TOUCH = !!nav && (nav.maxTouchPoints ?? 0) > 0;
 const ZERO: Key = [-1, ''];
 const me: TandemState = { v: 1, on: false, doc: null, k: { p: ZERO, t: ZERO, r: ZERO }, ...(TOUCH ? { touch: 1 as const } : {}) };
 let project: string | null = null;
-let es: EventSource | null = null;
+let stream: LiveStream | null = null;
 const peers = new Map<string, TandemPeer>();
 let maxN = 0;
 const subs = new Set<(v: TandemView) => void>();
@@ -157,7 +158,7 @@ const POST_MS = 150;
 function publish(): void {
   // (only once this screen's stream is open — the server knows the screen from then on, and its first
   // message, `peers`, publishes the state; before, every POST was a 404 "not connected" in the console)
-  if (!project || !es || es.readyState !== EventSource.OPEN) return;
+  if (!project || !stream?.open) return;
   clearTimeout(postTimer);
   const wait = lastPost + POST_MS - Date.now();
   if (wait > 0) { postTimer = setTimeout(publish, wait); return; }
@@ -210,8 +211,8 @@ function onMessage(m: MessageEvent): void {
 export function tandemProject(p: string | null): void {
   if (p && isE2eProject(p)) p = null;
   if (p === project) return;
-  es?.close();
-  es = null;
+  stream?.close();
+  stream = null;
   peers.clear();
   project = p;
   me.on = false;
@@ -219,8 +220,8 @@ export function tandemProject(p: string | null): void {
     try { me.on = localStorage.getItem(storeKey(p)) === '1'; } catch { /* private window */ }
     if (me.on) bump('p');
     listenInput();
-    es = new EventSource(`${API_BASE}/api/projects/${encodeURIComponent(p)}/tandem?c=${SCREEN}&d=${encodeURIComponent(DEVICE)}&n=${encodeURIComponent(NAME)}`);
-    es.onmessage = onMessage;
+    // (it outlives a deploy's restart: eventstream.ts; each connection starts with the screens there)
+    stream = liveStream(`${API_BASE}/api/projects/${encodeURIComponent(p)}/tandem?c=${SCREEN}&d=${encodeURIComponent(DEVICE)}&n=${encodeURIComponent(NAME)}`, { message: onMessage });
   }
   emit();
 }

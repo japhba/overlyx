@@ -4,14 +4,17 @@
  * relative to the project, `v` the file's mtime), or its settings changed ({ kind: 'settings' }:
  * app/projectsettings.ts). One EventSource per project, shared by the file
  * browser and every graphics inset of the open documents; it is closed a moment after the last
- * subscriber left (node views come and go while a document re-renders).
+ * subscriber left (node views come and go while a document re-renders). It outlives a deploy's
+ * restart (eventstream.ts); after a gap the subscribers hear "files" and "settings", so that what
+ * changed meanwhile is read again.
  */
 import { API_BASE } from './api';
+import { liveStream, type LiveStream } from './eventstream';
 
 export type ProjectEvent = { kind: 'files' } | { kind: 'graphics'; path: string; v: number } | { kind: 'settings' };
 type Listener = (ev: ProjectEvent) => void;
 
-const streams = new Map<string, { es: EventSource | null; subs: Set<Listener>; closeTimer?: ReturnType<typeof setTimeout> }>();
+const streams = new Map<string, { stream: LiveStream | null; subs: Set<Listener>; closeTimer?: ReturnType<typeof setTimeout> }>();
 
 /** projects whose events are made in this browser, not by the server (end-to-end encrypted ones: e2e/install.ts) */
 let local: (project: string) => boolean = () => false;
@@ -25,7 +28,7 @@ export function emitProjectEvent(project: string, ev: ProjectEvent): void {
 export function subscribeProjectEvents(project: string, cb: Listener): () => void {
   if (local(project)) {
     let s = streams.get(project);
-    if (!s) streams.set(project, s = { es: null, subs: new Set() });
+    if (!s) streams.set(project, s = { stream: null, subs: new Set() });
     s.subs.add(cb);
     const mine = s;
     return () => { mine.subs.delete(cb); };
@@ -34,14 +37,18 @@ export function subscribeProjectEvents(project: string, cb: Listener): () => voi
   let s = streams.get(project);
   if (!s) {
     const subs = new Set<Listener>();
-    const es = new EventSource(`${API_BASE}/api/projects/${encodeURIComponent(project)}/events`);
-    es.onmessage = (m: MessageEvent) => {
-      let ev: ProjectEvent;
-      try { ev = JSON.parse(String(m.data)); } catch { return; }
-      if (!ev || typeof ev !== 'object' || !('kind' in ev)) return;
-      for (const l of [...subs]) { try { l(ev); } catch (e) { console.error('project event listener failed', e); } }
-    };
-    s = { es, subs };
+    const tell = (ev: ProjectEvent) => { for (const l of [...subs]) { try { l(ev); } catch (e) { console.error('project event listener failed', e); } } };
+    const stream = liveStream(`${API_BASE}/api/projects/${encodeURIComponent(project)}/events`, {
+      message: (m: MessageEvent) => {
+        let ev: ProjectEvent;
+        try { ev = JSON.parse(String(m.data)); } catch { return; }
+        if (!ev || typeof ev !== 'object' || !('kind' in ev)) return;
+        tell(ev);
+      },
+      // events were missed (a deploy, a laptop asleep): the file list and the settings are read again
+      open: again => { if (again) { tell({ kind: 'files' }); tell({ kind: 'settings' }); } },
+    });
+    s = { stream, subs };
     streams.set(project, s);
   }
   clearTimeout(s.closeTimer);
@@ -51,7 +58,7 @@ export function subscribeProjectEvents(project: string, cb: Listener): () => voi
     mine.subs.delete(cb);
     if (mine.subs.size || streams.get(project) !== mine) return;
     clearTimeout(mine.closeTimer);
-    mine.closeTimer = setTimeout(() => { if (!mine.subs.size && streams.get(project) === mine) { mine.es?.close(); streams.delete(project); } }, 3000);
+    mine.closeTimer = setTimeout(() => { if (!mine.subs.size && streams.get(project) === mine) { mine.stream?.close(); streams.delete(project); } }, 3000);
   };
 }
 

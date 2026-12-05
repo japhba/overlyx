@@ -108,7 +108,12 @@ blend.
 * **Figures keep up with their files**: the server watches the projects (chokidar) and tells the
   open editors over the project's event stream (`/api/projects/:p/events`, `{"kind":"graphics"}`)
   when a graphics file is rewritten — a plot script ran, an upload landed — and the image reloads
-  in place (the URL carries the file's mtime). In the dark theme figures get an iOS-style *smart
+  in place (the URL carries the file's mtime). The browser's EventSource gives up for good on an
+  answer that is not 200, which is what Caddy gives for the ~20 s of a deploy's restart, so until
+  5 Dec 2026 this stream — and Tandem's and the agent panels' — went silent in every open tab at
+  every deploy; now a stream that was open is opened again (1 s … 30 s apart, at once on `online`,
+  the tab's return or a sign-in; client `eventstream.ts`), and after a gap the project's
+  subscribers hear `files` and `settings` to read again what changed meanwhile. In the dark theme figures get an iOS-style *smart
   invert*: a plot or diagram (dark strokes on a light or transparent ground, judged from a small
   canvas copy of the pixels, `figureinvert.ts`) is shown light-on-dark with a CSS filter, a
   photograph keeps its colours; *Figures too* in the theme switch's menu (`prefs.invertFigures`)

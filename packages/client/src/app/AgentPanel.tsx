@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, type AgentStatus, type AgentLogin, type AgentThreadInfo, type AgentItem, type AgentChange, type AgentEventMsg, type AgentTurnContext, type AgentModel, type LitHit, type AgentCheckpoint, type AgentScope, type AgentProvider } from '../api';
 import { ModelPicker, KeyDialog, ConnectRows, PROVIDER_LABEL, connectedProviders, missingProviders, providerOf, providerWho, modelKey, parseModelKey, type KeyProvider, type PickerModel } from './AgentModelPicker';
 import { editorContext } from '../editor/context';
+import { liveStream } from '../eventstream';
 import { bibRefs, type BibRef } from './bibrefs';
 import { RichText, transcriptCopy } from './agentText';
 import { uiConfirm } from './Dialogs';
@@ -381,18 +382,14 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
 
   /** codex's live events for this user + project */
   useEffect(() => {
-    const es = new EventSource(`/api/projects/${encodeURIComponent(project)}/agent/events`);
-    // after a dropped stream (laptop sleep, a server restart mid-deploy) events were missed:
-    // when the browser reconnects, reload the open thread instead of showing a frozen transcript
-    let lost = false;
-    es.onerror = () => { lost = true; };
-    es.onopen = () => {
-      if (!lost) return;
-      lost = false;
+    // after a dropped stream (laptop sleep, a server restart mid-deploy — opened again: eventstream.ts)
+    // events were missed: reload the open thread instead of showing a frozen transcript
+    const open = (again: boolean) => {
+      if (!again) return;
       void refreshStatus(); void refreshThreads();
       if (selRef.current) syncThread(selRef.current).catch(() => { /* the next events tell more */ });
     };
-    es.onmessage = (e) => {
+    const message = (e: MessageEvent) => {
       let msg: AgentEventMsg;
       try { msg = JSON.parse(e.data); } catch { return; }
       const p = msg.params ?? {};
@@ -460,7 +457,8 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
           break;
       }
     };
-    return () => es.close();
+    const stream = liveStream(`/api/projects/${encodeURIComponent(project)}/agent/events`, { message, open });
+    return () => stream.close();
   }, [project]);
 
   // auto-advance: keep the newest content in view unless the user scrolled up to read
