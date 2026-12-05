@@ -572,19 +572,30 @@ async function buildViaLatexmk(job: BuildJob): Promise<BuildResult> {
   }
   // (a document in a folder shared for editing on its own reads that folder only, one shared alone itself: buildRoot)
   const { root, home } = buildRoot(project, doc.relPath);
-  // honour a latexmkrc in the document directory (e.g. for -shell-escape needed by the svg package);
-  // it is read where it appears on the command line, so it comes first: our engine choice wins
-  const args: string[] = [];
-  for (const rc of ['latexmkrc', '.latexmkrc']) {
-    const f = path.join(docDir, rc);
-    // (one the confined build cannot read is not its own: a document shared for editing alone)
-    if (fs.existsSync(f) && f.startsWith(root + path.sep)) { args.push('-r', f); break; }
+  // the project's own code runs in this build: a latexmkrc in the document's directory (Perl) is
+  // honoured when the build may read that directory — the project, or a folder shared on its own;
+  // not for a document shared for editing alone, whose build reads that document only
+  const projectCode = docDir === root || docDir.startsWith(root + path.sep);
+  // -norc: no latexmkrc but that one — not one a build left in its directory or its HOME (LuaTeX's
+  // Lua writes files there, and latexmk reads ./latexmkrc and ~/.latexmkrc by itself: a document
+  // shared alone ran a program that way in its next build). The project's is read where it appears
+  // on the command line, so it comes first: our engine choice wins
+  const args: string[] = ['-norc'];
+  if (projectCode) {
+    for (const rc of ['latexmkrc', '.latexmkrc']) {
+      const f = path.join(docDir, rc);
+      if (fs.existsSync(f)) { args.push('-r', f); break; }
+    }
   }
   // -pvc-: a latexmkrc written for the author's desktop ($preview_continuous_mode = 1) must not
   // keep latexmk watching the files until the timeout; -f: an error TeX recovers from (an undefined
   // macro, a missing figure) must not stop latexmk after the first pass — without bibtex / biber
-  // and the reruns every citation and reference is "??" until the next build
-  args.push(engineFlag, '-pvc-', '-g', '-f', '-interaction=nonstopmode', '-file-line-error', '-synctex=1', base + '.tex');
+  // and the reruns every citation and reference is "??" until the next build.
+  // -shell-escape (minted's Pygments, the svg package's Inkscape, TikZ externalisation…) where the
+  // project's code runs anyway: its people can already start any program in the sandbox — one line of
+  // latexmkrc turns this on — so it gives them nothing new. A document shared alone keeps TeX Live's
+  // restricted list (shell_escape = p): its build starts no program its editors chose.
+  args.push(engineFlag, ...(projectCode ? ['-shell-escape'] : []), '-pvc-', '-g', '-f', '-interaction=nonstopmode', '-file-line-error', '-synctex=1', base + '.tex');
   // the build directory is the only writable place (the svg package's cache is a copy in it); the
   // shared cache is not readable (it holds every user's converted pictures and parsed bibliographies)
   const sandbox = { rw: [exp.dir], ro: [root], home, cgroup: BUILD_CGROUP };
@@ -640,6 +651,9 @@ async function buildViaLatexmk(job: BuildJob): Promise<BuildResult> {
   // stopped at the time limit: said first, in TeX's own error form (the pane lists it on top) — the log
   // of a TeX caught in a loop says nothing, and "[timeout]" stood at the very end of latexmk's output
   if (r.out.includes('\n[timeout]')) log = `! The build was stopped after ${Math.round(LATEXMK_TIMEOUT_MS / 60000)} minutes: TeX did not finish. Usually an endless loop — a macro that calls itself, a \\loop or \\whiledo that never ends, a TikZ or pgfplots picture too big to compute; look at what changed last.\n\n` + log;
+  // a package that runs a program and could not (minted): why, in plain words, also first
+  const note = programNote(log, projectCode);
+  if (note) log = `! ${note}\n\n` + log;
   if (masterRel) log = `(built master document ${masterRel})\n` + log;
   const res: BuildResult = { ok, log, pdfPath: havePdf ? pdf : undefined, texPath: exp.main, warnings, tex: exp.tex };
   // a child document built through its master: its row names its own copy in the build directory as
@@ -761,6 +775,20 @@ export function bibtexErrors(blg: string): string[] {
     if (biber) out.push(biber[1].trim());
   }
   return [...new Set(out)];
+}
+
+/**
+ * Why a build failed for want of a program a package runs — minted runs Pygments — in plain words,
+ * with what to do; null when that is not the case. minted's own messages blame the wrong thing ("You
+ * must have `pygmentize' installed" when it was there but the build could not start it).
+ * `shellEscape`: whether the build could start programs (buildViaLatexmk's projectCode).
+ */
+export function programNote(log: string, shellEscape: boolean): string | null {
+  if (!/Package minted Error/.test(log)) return null;
+  const listings = 'Meanwhile the listings package sets code without a program: \\usepackage{listings} and \\begin{lstlisting}[language=Python] … \\end{lstlisting}.';
+  if (!shellEscape) return `minted cannot work in this document: it runs the program Pygments, and the build of a document shared for editing on its own starts no programs. ${listings}`;
+  if (/You must have `pygmentize' installed/.test(log)) return `minted needs Pygments (the program pygmentize), which this server does not have — the server's administrator can install it (apt install python3-pygments). ${listings}`;
+  return null;
 }
 
 /** Pull "! error" blocks and file:line:error lines out of a LaTeX log. */

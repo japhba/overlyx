@@ -252,7 +252,15 @@ blend.
   A TeX magic comment in the first lines (`%!TEX TS-program = lualatex`, `% !TeX program =
   xelatex`) names the engine; without one, `fontspec` (LyX's *use non-TeX fonts*) means XeTeX, the
   LyX output format *pdf5* LuaTeX, everything else pdfTeX. A `latexmkrc` in the document's
-  directory is honoured, except that preview-continuous mode is switched off (`-pvc-`).
+  directory is honoured, except that preview-continuous mode is switched off (`-pvc-`); no other
+  latexmkrc is read (`-norc`: not one a build left in its directory or HOME — LuaTeX's Lua writes
+  files, and latexmk read `./latexmkrc` and `~/.latexmkrc` by itself). Builds run with TeX's full
+  shell escape, so **minted** (Pygments), the `svg` package (Inkscape) and TikZ externalisation work as
+  on a desktop: a build that may read a latexmkrc runs the project's own code anyway (Perl, one line of
+  which turned shell escape on), so this gives its people nothing new. A document shared for editing
+  on its own (its build reads only itself, no latexmkrc) keeps TeX Live's restricted list; minted there
+  fails with a plain explanation at the top of the errors (`export.ts programNote`), as it does when the
+  server lacks Pygments.
 * **Copy & paste** keeps every inset: a paragraph copied and pasted elsewhere (or into another
   OverLyX tab) still has its citations, cross-references, labels, formulas, tables and figures; the
   plain-text form of the clipboard is the document's source — in a `.tex` document the LaTeX the

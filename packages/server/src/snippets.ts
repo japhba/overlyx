@@ -83,7 +83,7 @@ async function compile(docDir: string, { root, home }: { root: string; home: str
     linkDocumentAssets(docDir, dir, root);
     fs.writeFileSync(path.join(dir, 'snippet.tex'), rewriteParentPaths(src, docDir, root), 'utf8');
     const engine = magicEngine(src) ?? (/\\usepackage(\[[^\]]*\])?\{fontspec\}/.test(src) ? '-pdfxe' : '-pdf');
-    const r = await run('latexmk', [engine, '-pvc-', '-interaction=nonstopmode', '-halt-on-error', 'snippet.tex'], {
+    const r = await run('latexmk', ['-norc', engine, '-pvc-', '-interaction=nonstopmode', '-halt-on-error', 'snippet.tex'], {
       cwd: dir, env: texInputs(docDir, dir, root), timeoutMs: 60000, nice: true,
       sandbox: { rw: [dir], ro: [root], home, cgroup: BUILD_CGROUP },
     }).done;
