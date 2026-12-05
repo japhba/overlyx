@@ -4,6 +4,7 @@ import { offlineGet } from './offline-api';
 import { noteProjectFiles } from './articlekinds';
 import { recordInteraction } from './usage';
 import { apiInteraction, requestOutcome } from '@overlyx/core/interactions.ts';
+import { SIGNED_OUT_EVENT } from './editor/refusal';
 import type { PageSize } from '@overlyx/core/html/deliverable.ts';
 
 export interface User {
@@ -248,6 +249,8 @@ async function req<T>(method: string, url: string, body?: unknown, raw?: BodyIni
     throw e;
   }
   if (action) recordInteraction(action, requestOutcome(res.status), { target: 'api', durationMs: performance.now() - start });
+  // the session is gone (not a sign-in's own answer): the app checks and says so once (app/SignedOut.tsx)
+  if (res.status === 401 && !url.startsWith('/api/auth/') && typeof window !== 'undefined') window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
   const text = await res.text();
   let data: any = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }

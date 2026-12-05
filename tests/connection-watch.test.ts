@@ -12,6 +12,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import { WebsocketProvider } from 'y-websocket';
 import { watchConnection, PROBE_MS, RECONNECT_GRACE_MS, REFUSED_FIRST_MS, REFUSED_RETRY_MS, CLOSE_TRY_LATER, type ConnectionWatch, type WatchEnv } from '../packages/client/src/editor/connection';
 import { CLOSE_SIGNED_OUT, CLOSE_NO_ACCESS } from '../packages/core/src/collab/connect.ts';
+import { SIGNED_OUT_EVENT, SIGNED_IN_EVENT } from '../packages/client/src/editor/refusal';
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -144,6 +145,17 @@ describe('a refused connection', () => {
     expect(watch.refused()).toBe(null);
     vi.advanceTimersByTime(REFUSED_RETRY_MS * 2);
     expect(FakeSocket.all).toHaveLength(2);   // no retry timer left behind
+  });
+
+  it('signed out: the app is told (SIGNED_OUT_EVENT), and a sign-in in this tab (SIGNED_IN_EVENT) tries again at once', () => {
+    let told = 0;
+    env.window.addEventListener(SIGNED_OUT_EVENT, () => { told++; });
+    last().open(); last().shut(CLOSE_SIGNED_OUT, 'signed out');
+    expect(told).toBe(1);
+    env.window.dispatchEvent(new Event(SIGNED_IN_EVENT));
+    expect(FakeSocket.all).toHaveLength(2);
+    connected();
+    expect(watch.refused()).toBe(null);
   });
 
   it('no access: said, and tried again when the window gets the focus or the tab comes back', () => {

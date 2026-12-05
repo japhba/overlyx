@@ -104,6 +104,8 @@ import { setMarginMode } from '../editor/plugins/margin';
 import { setPagesView, setPageBreaks, pageAtCursor, setPagesHost } from '../editor/plugins/pages';
 import { setInk, getInk, subscribeInk, isTabletClient } from '../editor/plugins/ink';
 import { BoardEditor } from './BoardEditor';
+import { useSignedOut, SignedOutBar } from './SignedOut';
+import { SIGNED_IN_EVENT } from '../editor/refusal';
 import { DeliverableEditor } from '../deliverable/DeliverableEditor';
 import { useEditorMenus, mergeEditorMenus } from './editormenus';
 import { noteShown } from './lastfile';
@@ -163,6 +165,8 @@ export function App() {
   // a guest asked to sign in (no Google here, or the callout's plain button): the sign-in page over
   // the workspace — the guest cookie stays, so the login moves the guest's projects to the account
   const [wantLogin, setWantLogin] = useState(false);
+  // the session ended while the app is open: said once, over the workspace (SignedOut.tsx)
+  const signedOut = useSignedOut(user);
   // an old link in the URL is replaced by the document's current id before the workspace opens it
   // (later changes of the hash: Workspace's hashchange handler)
   const [linkChecked, setLinkChecked] = useState<number | null>(null);
@@ -205,7 +209,7 @@ export function App() {
   }
   if (!user) return <Login google={google} onLogin={acceptLogin} note={linkNote} />;
   if (user.guest && wantLogin) return <Login google={google} onLogin={u => { acceptLogin(u); setWantLogin(false); }} onBack={() => setWantLogin(false)} note="Sign in to keep the shared project in your account." />;
-  return <Workspace user={user} google={google} onSignIn={() => setWantLogin(true)} onLogout={() => api.logout().then(clearLocalData).then(() => { try { localStorage.removeItem('ol.user'); } catch { /* ignore */ } setUser(null); })} />;
+  return <><Workspace user={user} google={google} onSignIn={() => setWantLogin(true)} onLogout={() => api.logout().then(clearLocalData).then(() => { try { localStorage.removeItem('ol.user'); } catch { /* ignore */ } setUser(null); })} />{signedOut && <SignedOutBar />}</>;
 }
 
 type RightTab = 'comments' | 'versions' | 'agent';
@@ -1141,6 +1145,8 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
       }).catch((e: Error & { status?: number }) => {
         if (cancelled) return;
         if (e.status === 403) { notify(e.message || 'You no longer have access to this project', 'error'); closeDoc(); return; }
+        // signed out: the app says so once (SignedOut.tsx); signing in again loads it (SIGNED_IN_EVENT below)
+        if (e.status === 401) { h.setEditable(false); return; }
         if (!navigator.onLine) { notify('Offline: document metadata (macros, bibliography) not available', 'error'); withMeta(null); return; }
         // online, but the server could not deliver the metadata: without it tracked changes could not be
         // attributed and macros would not render — keep the document read-only and retry
@@ -1155,8 +1161,9 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
     loadMeta();
     // an offline blip (laptop sleep) leaves the metadata unloaded: fetch it as soon as we are back
     window.addEventListener('online', loadMeta);
+    window.addEventListener(SIGNED_IN_EVENT, loadMeta);
     rerender();
-    return () => { cancelled = true; clearTimeout(metaRetry); window.removeEventListener('online', loadMeta); handle.destroy(); editorRef.current = null; };
+    return () => { cancelled = true; clearTimeout(metaRetry); window.removeEventListener('online', loadMeta); window.removeEventListener(SIGNED_IN_EVENT, loadMeta); handle.destroy(); editorRef.current = null; };
   }, [docId, reloadKey]);
 
   // Viewing (the mode switch) on or off: the master and the combined view's children follow

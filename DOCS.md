@@ -4754,13 +4754,23 @@ How it works, in order of what happens when you open a document:
    30-day sign-in ending) or the user has no access to the document. A browser cannot read the HTTP
    status of a refused upgrade (it is close code 1006, as for a network failure), so editors ask for
    a close code instead (connect parameter `refusal=close`, core `collab/connect.ts`): the server
-   accepts the upgrade and closes it with 4401 / 4403. The status bar says *Signed out — reload the
-   page to sign in* (the edits wait in the local copy) or *No access* (a document then closes, as
+   accepts the upgrade and closes it with 4401 / 4403. The status bar says *Signed out — sign in
+   again* (the edits wait in the local copy; a whiteboard's only in the open tab, so it says to sign in
+   in another tab) or *No access* (a document then closes, as
    when access is withdrawn while it is open); the editor tries again when that could have changed:
-   the tab returns or gets the focus, the network returns, somebody signs in in another tab, and
-   by itself 5 s, 10 s, 20 s … apart, once a minute at most. Editors that do not ask (bundles from before, the whiteboard) get the bare 401 /
+   the tab returns or gets the focus, the network returns, somebody signs in in another tab or this one, and
+   by itself 5 s, 10 s, 20 s … apart, once a minute at most. Editors that do not ask (bundles from before) get the bare 401 /
    403 as before — y-websocket stops for good after a close in 4400–4499, which they would not get
    over.
+   **Signed out while the app is open** (the 30-day sign-in ended, a password change, a sign-out
+   elsewhere): a request answered 401 or an editor's socket closed 4401 makes the app ask
+   `/api/auth/me`; "nobody" shows one bar over the workspace (`app/SignedOut.tsx`) — *You are signed
+   out … Sign in again* — instead of each request failing on its own (the metadata used to retry eight
+   times with *not authenticated — retrying…*). *Sign in again* opens the sign-in page in a new tab,
+   so that this one keeps its state (a whiteboard's strokes live only in the tab); the sign-in there
+   writes `ol.user`, which this tab hears as a `storage` event: the bar goes, and the editors and the
+   document's metadata try again at once (`ol:signed-in`). (The key is removed when the session is
+   found gone — a write of the same value would be no event.)
    A document the server **could not open yet** (its worker gave up on it, step 1's pause) is closed
    with 1013, *try again later*: no network failure either. The editor says *Not opened on the server
    yet — trying again* and tries on the same back-off (5 s … once a minute; it tells y-websocket not to

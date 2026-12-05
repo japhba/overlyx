@@ -22,7 +22,7 @@
  *   server closes with CLOSE_SIGNED_OUT / CLOSE_NO_ACCESS for editors that ask (`REFUSAL_PARAMS`, core
  *   collab/connect.ts) — stops y-websocket (its rule for 4400–4499). The editor says why and tries
  *   again when that could have changed: the tab comes back or gets the focus, the network comes
- *   back, somebody signs in in another tab — and by itself after 5 s, 10 s, 20 s … once a minute
+ *   back, somebody signs in in another tab or this one (SIGNED_IN_EVENT) — and by itself after 5 s, 10 s, 20 s … once a minute
  *   at most (access given a moment later, a race, is not waited out for a minute).
  * - A document the server could not open yet (its worker gave up on it — too slow, or gone twice:
  *   server docs.ts pauses it for minutes) is closed with 1013, "try again later". It is no network
@@ -31,7 +31,7 @@
  */
 import type { WebsocketProvider } from 'y-websocket';
 import { CLOSE_SIGNED_OUT, CLOSE_NO_ACCESS } from '@overlyx/core/collab/connect.ts';
-import type { Refusal } from './refusal';
+import { SIGNED_OUT_EVENT, SIGNED_IN_EVENT, type Refusal } from './refusal';
 
 export type { Refusal };
 
@@ -145,6 +145,7 @@ export function watchConnection(provider: WebsocketProvider, opts: WatchOptions,
       retryTimer = clear(retryTimer);
       retryTimer = setTimeout(() => { retryTimer = null; restart(); }, Math.min(REFUSED_RETRY_MS, REFUSED_FIRST_MS * 2 ** refusals++));
       if (why !== refused) { refused = why; opts.onRefused?.(why); }
+      if (why === 'signed-out') env.window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     }
     opts.onChange();
   };
@@ -169,6 +170,7 @@ export function watchConnection(provider: WebsocketProvider, opts: WatchOptions,
   env.window.addEventListener('offline', onOffline);
   env.window.addEventListener('focus', onChance);
   env.window.addEventListener('storage', onStorage);
+  env.window.addEventListener(SIGNED_IN_EVENT, onChance);
   env.document.addEventListener('visibilitychange', onVisible);
   const ticker = env.ticker();
   if (ticker) ticker.onmessage = () => {
@@ -193,6 +195,7 @@ export function watchConnection(provider: WebsocketProvider, opts: WatchOptions,
       env.window.removeEventListener('offline', onOffline);
       env.window.removeEventListener('focus', onChance);
       env.window.removeEventListener('storage', onStorage);
+      env.window.removeEventListener(SIGNED_IN_EVENT, onChance);
       env.document.removeEventListener('visibilitychange', onVisible);
       ticker?.terminate();
     },
