@@ -23,7 +23,7 @@
     "jsonwebtoken": "^9.0.2",
     "lib0": "^0.2.99",
     "mailparser": "3.9.28",
-    "nodemailer": "^9.1.1",
+    "nodemailer": "^10.1.4",
     "playwright-core": "1.64.0",
     "smtp-server": "3.19.13",
     "ws": "^8.18.0",
