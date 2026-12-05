@@ -18,8 +18,9 @@ import { kid, kids, at, int, type XEl } from './xml.ts';
 import { colorIn, colorOf, css, DEFAULT_MAP, type ColorCtx, type Rgba } from './color.ts';
 import { builtInStyle, cellStyle, type Side, type TableFlags } from './tablestyle.ts';
 import { chooseFace, commonGoogle, type FaceChoice } from './fonts.ts';
-import { textBody, bodyProps, mergeInto, escAttr, escText, type ChainStep, type Props, type TextOut } from './text.ts';
+import { textBody, bodyProps, mergeInto, escAttr, escText, hasMath, mathConverts, type ChainStep, type Props, type TextOut } from './text.ts';
 import { pictureType, type PictureType } from './media.ts';
+import { adjusts, customPath, presetPoly, type Poly } from './geom.ts';
 import { blankDeck } from '../html/deliverable.ts';
 import { TEMPLATE_FONTS } from '../html/scientific-fonts.ts';
 
@@ -50,14 +51,15 @@ export const PPTX_LIMITS = { slides: 1000, pictures: 2000, pictureBytes: 64 * 10
 /** what the summary says, per kind */
 const NOTES: Record<string, string> = {
   chart: 'Charts: shown as the picture the file keeps of them, else as a labelled box (their data is not imported)',
-  smartart: 'SmartArt: its shapes as drawn, without the SmartArt editing',
+  smartart: 'SmartArt: its shapes as PowerPoint drew them (a group), without SmartArt\'s own editing',
   ole: 'Embedded objects (OLE): their preview picture',
   video: 'Videos: their poster frame only',
   audio: 'Sounds: left out',
-  equation: 'Equations: as the picture PowerPoint stores beside them',
+  equation: 'Equations with constructs this import does not convert to TeX: as the picture PowerPoint stores beside them',
   picture: 'Pictures in a format a browser cannot show (EMF, WMF, TIFF): a labelled box, the file kept beside the deck',
   linked: 'Pictures linked from outside the file: a labelled box (never fetched)',
-  shape: 'Shapes other than rectangles and ellipses: drawn as rectangles',
+  shape: 'Shapes of an outline this import does not know: drawn as rectangles',
+  outline: 'Outlines of shapes with text other than boxes (arrows, triangles …): left out',
   ink: 'Ink drawings: left out',
   animation: 'Animations: left out',
   transition: 'Slide transitions without an equivalent: left out',
@@ -409,6 +411,37 @@ function masterAttr(c: Ctx, el: XEl): string {
   return ` data-ol-master="${c.key}-${id}"`;
 }
 
+/** outlines drawn as the editor's own shape boxes (a div with a fill, a border and a radius) */
+const BOX_SHAPES = new Set(['rect', 'roundRect', 'ellipse', 'flowChartProcess', 'flowChartAlternateProcess', 'round2SameRect', 'flowChartConnector', 'flowChartTerminator']);
+
+const polyPath = (p: Poly, w: number, h: number) => p.map(([x, y], i) => `${i ? 'L' : 'M'}${r1(x * w)} ${r1(y * h)}`).join('') + 'Z';
+
+/** a CSS fill (shapeFill's) as SVG paint: a colour, or a linear gradient defined beside it */
+function svgPaint(fill: string | null, id: string): { paint: string; defs: string } {
+  if (!fill) return { paint: 'none', defs: '' };
+  const lin = /^linear-gradient\(([\d.]+)deg, (.*)\)$/.exec(fill);
+  if (lin) {
+    const a = Number(lin[1]) * Math.PI / 180, sx = Math.sin(a) / 2, cy = Math.cos(a) / 2;
+    const stops = [...lin[2].matchAll(/(#[0-9a-f]{6}|rgba\([^)]*\)) ([\d.]+)%/g)].map(m => `<stop offset="${m[2]}%" stop-color="${m[1]}"/>`).join('');
+    return { paint: `url(#${id})`, defs: `<linearGradient id="${id}" x1="${r1(0.5 - sx)}" y1="${r1(0.5 + cy)}" x2="${r1(0.5 + sx)}" y2="${r1(0.5 - cy)}">${stops}</linearGradient>` };
+  }
+  if (/^(#[0-9a-f]{6}|rgba\([\d., ]+\))$/.test(fill)) return { paint: fill, defs: '' };
+  // a picture or a radial gradient: its first colour
+  return { paint: /(#[0-9a-f]{6})/.exec(fill)?.[1] ?? 'none', defs: '' };
+}
+
+/** a shape without text that is no box: an SVG drawing of its outline, as the editor draws its own polygons */
+function svgShape(el: XEl, c: Ctx, g: Geom, d: string, fill: string | null, line: ReturnType<typeof lineCss>, flip: boolean): string {
+  const W = Math.max(1, r1(g.w / PX)), H = Math.max(1, r1(g.h / PX));
+  const id = `olp-g${c.key ? `-${c.key}` : c.slide}-${int(kid(nvOf(el), 'p:cNvPr'), 'id') ?? 0}`;
+  const { paint, defs } = svgPaint(fill, id);
+  const stroke = line ? ` stroke="${line.color}" stroke-width="${r1(Math.max(0.5, line.w))}" stroke-linejoin="round" vector-effect="non-scaling-stroke"${line.style === 'dashed' ? ` stroke-dasharray="${r1(line.w * 4)} ${r1(line.w * 3)}"` : line.style === 'dotted' ? ` stroke-dasharray="${r1(line.w)} ${r1(line.w * 2)}"` : ''}` : ' stroke="none"';
+  const turn: [string, string][] = [];
+  if (g.rot) turn.push(['rotate', `${r1(g.rot)}deg`]);
+  if (flip && (g.flipH || g.flipV)) turn.push(['scale', `${g.flipH ? -1 : 1} ${g.flipV ? -1 : 1}`]);
+  return `<svg${masterAttr(c, el)}${styleAttr([...placeCss(g, 'height'), ['overflow', 'visible'], ...turn])} viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${defs ? `<defs>${defs}</defs>` : ''}<path d="${d}" fill="${paint}"${stroke}/></svg>`;
+}
+
 const PH_ROLE: Record<string, string> = { title: 'title', ctrTitle: 'title', subTitle: 'subtitle', body: 'body', obj: 'body', pic: 'picture' };
 
 /** a text shape or a drawn shape (p:sp) */
@@ -471,7 +504,16 @@ async function spHtml(el: XEl, c: Ctx, sp: Space): Promise<string> {
   // (an empty placeholder of no kind the deck has — a date, a footer, a chart's — is a prompt only)
   if (text.empty && !fill && !line && !role) return '';
   const visual = !!fill || !!line;
-  if (visual && !['rect', 'roundRect', 'ellipse', 'snipRect', 'flowChartProcess', 'flowChartAlternateProcess', 'round2SameRect', 'flowChartConnector'].includes(prst)) c.im.note('shape', c.slide);
+  // other outlines than boxes: an SVG drawing (no text), else the box clipped to the outline
+  let poly: Poly | null = null, custom: { d: string; filled: boolean; stroked: boolean } | null = null;
+  if (visual && !BOX_SHAPES.has(prst)) {
+    if (geomEl?.name === 'a:custGeom') custom = customPath(geomEl, g.w / PX, g.h / PX);
+    else poly = presetPoly(prst, g.w, g.h, adjusts(geomEl));
+    if (poly && g.flipH) poly = poly.map(([x, y]) => [1 - x, y]);
+    if (poly && g.flipV) poly = poly.map(([x, y]) => [x, 1 - y]);
+    if (!poly && !custom) c.im.note('shape', c.slide);
+    else if (text.empty) return svgShape(el, c, g, poly ? polyPath(poly, g.w / PX, g.h / PX) : custom!.d, custom && !custom.filled ? null : fill, custom && !custom.stroked ? null : line, !!custom);
+  }
 
   const decls: [string, string][] = placeCss(g, visual ? 'height' : 'min-height');
   // the insets, inside the shape's text rectangle (an ellipse's inscribed one, a rounded rectangle's off its corners)
@@ -487,7 +529,11 @@ async function spHtml(el: XEl, c: Ctx, sp: Space): Promise<string> {
   const flex = anchor === 'ctr' || anchor === 'b';
   if (flex && !text.empty) decls.push(['display', 'flex'], ['flex-direction', 'column'], ['justify-content', anchor === 'ctr' ? 'center' : 'flex-end']);
   if (fill) decls.push(['background', fill]);
-  if (line) decls.push(['border', `${r1(Math.max(0.5, line.w))}px ${line.style} ${line.color}`]);
+  if (line && !poly && !custom) decls.push(['border', `${r1(Math.max(0.5, line.w))}px ${line.style} ${line.color}`]);
+  else if (line) c.im.note('outline', c.slide);
+  if (poly) decls.push(['clip-path', `polygon(${poly.map(([x, y]) => `${r1(x * 100)}% ${r1(y * 100)}%`).join(', ')})`]);
+  else if (custom) decls.push(['clip-path', `path('${custom.d}')`]);
+  if (prst === 'flowChartTerminator') decls.push(['border-radius', px(g.h / 2)]);
   if (prst === 'ellipse' || prst === 'flowChartConnector') decls.push(['border-radius', '50%']);
   else if (prst === 'roundRect' || prst === 'flowChartAlternateProcess' || prst === 'round2SameRect') {
     decls.push(['border-radius', px(Math.min(g.w, g.h) * adj)]);
@@ -576,6 +622,11 @@ function cxnHtml(el: XEl, c: Ctx, sp: Space): string {
   if (!line) return '';
   const W = Math.max(1, r1(g.w / PX)), H = Math.max(1, r1(g.h / PX));
   const [x1, x2] = g.flipH ? [W, 0] : [0, W], [y1, y2] = g.flipV ? [H, 0] : [0, H];
+  // an elbow or curved connector: through the middle (its adjust), else a straight line
+  const prst = kid(spPr, 'a:prstGeom')?.attrs.prst ?? 'line';
+  const mid = x1 + (x2 - x1) * ((adjusts(kid(spPr, 'a:prstGeom')).adj1 ?? 50000) / 100000);
+  const d = prst === 'bentConnector2' ? `M${x1} ${y1}H${x2}V${y2}` : /^bentConnector[345]$/.test(prst) ? `M${x1} ${y1}H${r1(mid)}V${y2}H${x2}`
+    : /^curvedConnector[345]$/.test(prst) ? `M${x1} ${y1}C${r1(mid)} ${y1} ${r1(mid)} ${y2} ${x2} ${y2}` : '';
   const arrow = (t?: string) => !!t && t !== 'none';
   const head = arrow(line.head), tail = arrow(line.tail);
   // (a master's line is the same on every slide: so is its marker's id)
@@ -583,7 +634,7 @@ function cxnHtml(el: XEl, c: Ctx, sp: Space): string {
   const defs = head || tail ? `<defs><marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>` : '';
   const dash = line.style === 'dashed' ? ` stroke-dasharray="${r1(line.w * 4)} ${r1(line.w * 3)}"` : line.style === 'dotted' ? ` stroke-dasharray="${r1(line.w)} ${r1(line.w * 2)}" stroke-linecap="round"` : '';
   const turn = g.rot ? `; rotate: ${r1(g.rot)}deg` : '';
-  return `<svg${masterAttr(c, el)} style="position: absolute; left: ${px(g.x)}; top: ${px(g.y)}; width: ${W}px; height: ${H}px; overflow: visible; color: ${line.color}${turn}" viewBox="0 0 ${W} ${H}">${defs}<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-width="${r1(Math.max(0.5, line.w))}"${dash}${tail ? ` marker-end="url(#${id})"` : ''}${head ? ` marker-start="url(#${id})"` : ''}/></svg>`;
+  return `<svg${masterAttr(c, el)} style="position: absolute; left: ${px(g.x)}; top: ${px(g.y)}; width: ${W}px; height: ${H}px; overflow: visible; color: ${line.color}${turn}" viewBox="0 0 ${W} ${H}">${defs}${d ? `<path d="${d}" fill="none"` : `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`} stroke="currentColor" stroke-width="${r1(Math.max(0.5, line.w))}"${dash}${tail ? ` marker-end="url(#${id})"` : ''}${head ? ` marker-start="url(#${id})"` : ''}/></svg>`;
 }
 
 /** a line (a:ln, or a theme line by a:lnRef) as a CSS border */
@@ -660,6 +711,26 @@ async function tableHtml(el: XEl, tbl: XEl, g: Geom, c: Ctx): Promise<string> {
   return `<table class="ol-table" data-ol-borders="none"${masterAttr(c, el)} style="position: absolute; left: ${px(g.x)}; top: ${px(g.y)}; width: ${px(g.w)}">\n  ${colgroup}\n${out.join('\n')}\n</table>`;
 }
 
+/** a SmartArt as PowerPoint drew it (its drawing part, dsp:): its shapes in a group at the frame's place */
+async function smartArtHtml(el: XEl, data: XEl | null, g: Geom, c: Ctx): Promise<string | null> {
+  const ids = kid(data, 'dgm:relIds');
+  const dm = await c.im.pkg.rel(c.part, ids?.attrs['r:dm']);
+  const model = dm ? await c.im.pkg.xml(dm.target) : null;
+  // the data part names the drawing's relationship (of the slide); a slide with one SmartArt: its only drawing
+  const relId = (function find(x: XEl | null): string | undefined { if (!x) return; if (x.name === 'dsp:dataModelExt') return x.attrs.relId; for (const k of x.kids) { const r = find(k); if (r) return r; } return; })(model);
+  const rels = await c.im.pkg.rels(c.part);
+  const drawing = (relId ? rels.get(relId) : undefined) ?? [...rels.values()].find(r => r.type === 'diagramDrawing' && !r.external);
+  if (!drawing || drawing.external) return null;
+  const x = await c.im.pkg.xml(drawing.target);
+  const tree = at(x, 'dsp:spTree');
+  if (!tree) return null;
+  // the drawing's shapes are written like a slide's, in the dsp: namespace
+  const asSlide = (e: XEl): XEl => ({ ...e, name: e.name.startsWith('dsp:') ? 'p:' + e.name.slice(4) : e.name, kids: e.kids.map(asSlide) });
+  const inner = await treeHtml(asSlide(tree), { ...c, part: drawing.target, key: undefined }, TOP);
+  if (!inner.length) return null;
+  return `<div class="ol-group"${masterAttr(c, el)}${styleAttr(placeCss(g, 'height'))}>\n  ${inner.join('\n  ')}\n</div>`;
+}
+
 async function frameHtml(el: XEl, c: Ctx, sp: Space): Promise<string> {
   const nv = nvOf(el);
   if (kid(nv, 'p:cNvPr')?.attrs.hidden === '1') return '';
@@ -670,7 +741,11 @@ async function frameHtml(el: XEl, c: Ctx, sp: Space): Promise<string> {
   const tbl = kid(data, 'a:tbl');
   if (tbl) return tableHtml(el, tbl, g, c);
   if (/\/chart$/.test(uri)) { c.im.note('chart', c.slide); return missingBox(g, 'Chart (not imported)', masterAttr(c, el)); }
-  if (/\/diagram$/.test(uri)) { c.im.note('smartart', c.slide); return missingBox(g, 'SmartArt (not imported)', masterAttr(c, el)); }
+  if (/\/diagram$/.test(uri)) {
+    c.im.note('smartart', c.slide);
+    const drawn = await smartArtHtml(el, data, g, c);
+    return drawn ?? missingBox(g, 'SmartArt (not imported)', masterAttr(c, el));
+  }
   if (/\/ole$/.test(uri) || kid(data, 'p:oleObj')) {
     c.im.note('ole', c.slide);
     const ole = kid(data, 'p:oleObj') ?? kid(kid(kid(data, 'mc:AlternateContent'), 'mc:Fallback'), 'p:oleObj') ?? kid(kid(kid(data, 'mc:AlternateContent'), 'mc:Choice'), 'p:oleObj');
@@ -712,9 +787,12 @@ async function treeHtml(tree: XEl, c: Ctx, sp: Space): Promise<string[]> {
       case 'p:contentPart': c.im.note('ink', c.slide); break;
       case 'mc:AlternateContent': {
         // the fallback (what older PowerPoints show): an equation's picture, a shape without newer effects
-        const fb = kid(k, 'mc:Fallback') ?? kid(k, 'mc:Choice');
+        // (an equation that converts to TeX: the newer content, with the formula typeset by the deck)
+        const choice = kid(k, 'mc:Choice');
+        const math = hasMath(choice);
+        const fb = math && choice && mathConverts(choice) ? choice : kid(k, 'mc:Fallback') ?? choice;
         if (fb) {
-          if (hasDesc(kid(k, 'mc:Choice'), 'a14:m')) c.im.note('equation', c.slide);
+          if (math && fb !== choice) c.im.note('equation', c.slide);
           out.push(...await treeHtml(fb, c, sp));
         }
         break;

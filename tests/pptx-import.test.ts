@@ -329,3 +329,49 @@ describe('PowerPoint import: untrusted input', () => {
     await expect(importPptx(zip({ 'x.txt': 'hi' }))).rejects.toThrow(/not a PowerPoint file/);
   });
 });
+
+describe('PowerPoint import: equations, shapes, SmartArt', async () => {
+  const { ommlToLatex } = await import('../packages/core/src/pptx/omml.ts');
+  const M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+  const tex = (x: string) => ommlToLatex(parseXml(`<m:oMath ${M}>${x}</m:oMath>`));
+  const r = (t: string) => `<m:r><m:t>${t}</m:t></m:r>`;
+
+  it('OMML as TeX: fractions, scripts, radicals, sums, delimiters, matrices, accents; unknown constructs give up', () => {
+    expect(tex(`<m:f><m:num>${r('a')}</m:num><m:den>${r('b+1')}</m:den></m:f>`)).toBe('\\frac{a}{b+1}');
+    expect(tex(`<m:sSup><m:e>${r('x')}</m:e><m:sup>${r('2')}</m:sup></m:sSup>${r('+')}<m:sSub><m:e>${r('y')}</m:e><m:sub>${r('i')}</m:sub></m:sSub>`)).toBe('x^{2}+y_{i}');
+    expect(tex(`<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>${r('π')}</m:e></m:rad>`)).toBe('\\sqrt{\\pi}');
+    expect(tex(`<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub>${r('k=1')}</m:sub><m:sup>${r('n')}</m:sup><m:e>${r('k')}</m:e></m:nary>`)).toBe('\\sum_{k=1}^{n} k');
+    expect(tex(`<m:d><m:e>${r('x')}</m:e></m:d>`)).toBe('\\left(x\\right)');
+    expect(tex(`<m:m><m:mr><m:e>${r('1')}</m:e><m:e>${r('0')}</m:e></m:mr><m:mr><m:e>${r('0')}</m:e><m:e>${r('1')}</m:e></m:mr></m:m>`)).toBe('\\begin{matrix}1 & 0 \\\\ 0 & 1\\end{matrix}');
+    expect(tex(`<m:acc><m:accPr><m:chr m:val="̂"/></m:accPr><m:e>${r('x')}</m:e></m:acc>`)).toBe('\\hat{x}');
+    expect(tex(`<m:func><m:fName>${r('sin')}</m:fName><m:e>${r('x')}</m:e></m:func>`)).toBe('\\sin x');
+    expect(tex(`<m:sPrePr/><m:unknownThing/>`)).toBeNull();
+  });
+
+  const eq = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"><mc:Choice Requires="a14">`
+    + sp(20, null, `<a:bodyPr wrap="none"/><a:lstStyle/><a:p><a14:m><m:oMathPara ${M}><m:oMath><m:f><m:num>${r('a')}</m:num><m:den>${r('b')}</m:den></m:f>${r('&lt;1')}</m:oMath></m:oMathPara></a14:m></a:p>`, xfrm(952500, 952500, 1905000, 952500))
+    + `</mc:Choice><mc:Fallback>`
+    + `<p:sp><p:nvSpPr><p:cNvPr id="20" name="eq"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(952500, 952500, 1905000, 952500)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></a:blipFill></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t> </a:t></a:r></a:p></p:txBody></p:sp>`
+    + `</mc:Fallback></mc:AlternateContent>`;
+  const shape = (id: number, prst: string, text: string) => sp(id, null, `<a:bodyPr anchor="ctr"/><a:lstStyle/><a:p>${text ? `<a:r><a:t>${text}</a:t></a:r>` : ''}</a:p>`, `${xfrm(4762500, 952500 * id / 10, 1905000, 952500)}<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln><a:noFill/></a:ln>`);
+  const res = await importPptx(handMade({
+    'ppt/slides/slide3.xml': slide(eq + shape(21, 'triangle', '') + shape(22, 'rightArrow', 'Next')),
+  }));
+  const d = deck(res.html);
+
+  it('an equation PowerPoint wrote becomes the deck’s TeX, not its fallback picture', () => {
+    const box = d.find(2, 'frac')!;
+    expect(r2(res.html, box)).toContain('\\[\\frac{a}{b}&lt;1\\]');
+    expect(res.html).not.toContain('media/1.png');
+    expect(summaryText(res.summary)).not.toContain('Equations');
+  });
+
+  it('a triangle without text is an SVG outline; an arrow with text a box clipped to its outline', () => {
+    const svg = d.objects(2).find((e: any) => e.tagName === 'svg')!;
+    expect(r2(res.html, svg)).toMatch(/<path d="M100 0L200 100L0 100Z" fill="#4f81bd" stroke="none"\/>/);
+    const arrow = d.find(2, 'Next')!;
+    expect(d.style(arrow)['clip-path']).toBe('polygon(0% 25%, 75% 25%, 75% 0%, 100% 50%, 75% 100%, 75% 75%, 0% 75%)');
+  });
+});
+
+function r2(html: string, el: any): string { return html.slice(el.sourceCodeLocation.startOffset, el.sourceCodeLocation.endOffset); }

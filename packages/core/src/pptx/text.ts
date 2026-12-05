@@ -8,6 +8,7 @@
  */
 import { kid, kids, int, type XEl } from './xml.ts';
 import { colorIn, css, type ColorCtx } from './color.ts';
+import { ommlToLatex } from './omml.ts';
 
 /** attributes and children of a properties element, merged along the chain (a child replaces the one of its group) */
 export interface Props { a: Record<string, string>; k: Map<string, XEl> }
@@ -198,11 +199,17 @@ export function textBody(txBody: XEl | null, chain: ChainStep[], env: TextEnv): 
           const t = kid(c, 'a:t')?.text ?? '';
           if ((c.attrs.type ?? '') === 'slidenum') addRun(kid(c, 'a:rPr'), `<span data-ol-field="slide-number">${env.slideNumber}</span>`, String(env.slideNumber));
           else addRun(kid(c, 'a:rPr'), textHtml(t, !plain), t);
+        } else if (c.name === 'a14:m') {
+          // an equation: TeX the deck typesets (shown display style when it is a paragraph of its own)
+          const para = kid(c, 'm:oMathPara'), m = para ?? kid(c, 'm:oMath');
+          const tex = m ? ommlToLatex(m) : null;
+          if (tex) addRun(null, escText(para ? `\\[${tex}\\]` : `\\(${tex}\\)`), tex);
+          else env.note('equation');
         } else if (c.name === 'mc:AlternateContent') {
-          // an equation in the text (a14:m) has a fallback run; anything else: its fallback
-          const fb = kid(c, 'mc:Fallback');
-          if (kid(kid(c, 'mc:Choice'), 'a14:m')) env.note('equation');
-          if (fb) visit(fb);
+          // the newer content when it is an equation this converts, else what older readers show
+          const choice = kid(c, 'mc:Choice');
+          if (choice && mathConverts(choice)) visit(choice);
+          else { if (hasMath(choice)) env.note('equation'); const fb = kid(c, 'mc:Fallback'); if (fb) visit(fb); }
         }
       }
     };
@@ -262,6 +269,24 @@ export function textBody(txBody: XEl | null, chain: ChainStep[], env: TextEnv): 
     });
   }
   return writeParas(paras);
+}
+
+/** an element has an equation (a14:m) somewhere below it */
+export function hasMath(el: XEl | null | undefined): boolean {
+  if (!el) return false;
+  return el.kids.some(k => k.name === 'a14:m' || hasMath(k));
+}
+/** every equation below it converts to TeX (and there is one) */
+export function mathConverts(el: XEl): boolean {
+  let any = false, ok = true;
+  const go = (e: XEl) => {
+    for (const k of e.kids) {
+      if (k.name === 'a14:m') { any = true; const m = kid(k, 'm:oMathPara') ?? kid(k, 'm:oMath'); if (!m || ommlToLatex(m) === null) ok = false; }
+      else go(k);
+    }
+  };
+  go(el);
+  return any && ok;
 }
 
 /* ------------------------------------------------------------------ writing */
