@@ -1430,8 +1430,12 @@ blend.
     the frame so cached formulas use the same setting. A click with the Text tool creates an
     auto-width label (`width:max-content`); a drag creates a wrapping box. *More text options*
     switches to fixed width or auto width anchored left, centre or right (native CSS `translate`).
-    A resize saves the text's line count in `data-ol-wrap-lines`. If later edits or font changes
-    add soft-wrapped lines, the canvas marks the box and `render_page` reports “wraps to N lines”.
+    A resize saves the text's line count in `data-ol-wrap-lines`, and so does typing in the box on the
+    canvas (the lines the typist sees are the ones meant; since 5 Dec 2026 — a box drawn for a poster's
+    column warned "Wraps to 4 lines" as soon as a paragraph was typed into it, and measuring the box
+    being typed in left `style=""` on a typed line break). If later edits from elsewhere — a co-author,
+    an agent, the Code view — or font changes add soft-wrapped lines, the canvas marks the box and
+    `render_page` reports “wraps to N lines”.
     Explicit breaks alone do not warn; existing boxes acquire their baseline when resized.
     **LaTeX beyond formulas — beamer's feel, plain LaTeX in the HTML** (core `html/refs.ts`, the
     server side `html/deckextras.ts`, runtime `cite.ts`): **citations** `\cite{key}` (natbib's

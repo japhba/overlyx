@@ -1492,7 +1492,9 @@ export function draw(): void {
   if (state.kind !== 'page') {
     const scope = isSolo() ? slides()[soloIndex()] : document.body;
     for (const el of Array.from(scope?.querySelectorAll(`[${WRAP_LINES}]`) ?? [])) {
-      if (!shown(el) || isForeign(el) || el.closest('[data-ol-runtime], .notes, template')) continue;
+      // (not the box being typed in: its lines are the typist's — commitText accepts them — and measuring it
+      // sets styles on what is being typed, which the browser's editing kept as an empty style="" saved with the text)
+      if (!shown(el) || isForeign(el) || el.closest('[data-ol-runtime], .notes, template') || (editing && (el === editing || el.contains(editing) || editing.contains(el)))) continue;
       const lines = wrapWarning(el);
       if (!lines) continue;
       const b = boxOf(el), [x, y] = handleAt(b, 0, 1);
@@ -3621,6 +3623,8 @@ function cleanHtml(el: HTMLElement): string {
   for (const x of Array.from(c.querySelectorAll('[data-ol-texwait]'))) x.removeAttribute('data-ol-texwait');
   // (the suggested deletions locked while retyping)
   for (const x of Array.from(c.querySelectorAll('[contenteditable]'))) x.removeAttribute('contenteditable');
+  // (an empty style the browser's editing leaves on what it touched — a line break typed — is no change the person made)
+  for (const x of Array.from(c.querySelectorAll('[style=""]'))) x.removeAttribute('style');
   unchip(c);
   // a trailing <br> a browser leaves in an emptied block
   let html = c.innerHTML.replace(/<br>(\s*)$/, '$1');
@@ -3660,6 +3664,12 @@ function commitText(final = false): void {
   // Only this author's before→after delta is an edit. The source may already
   // contain remote words which the active contenteditable deliberately doesn't.
   const ops: HtmlOp[] = [{ t: 'inner', path, html, before, ...(toDiv ? { as: 'div' as const } : {}) }];
+  // the lines the box wraps to, as the person typing sees them, are the ones it is meant to have (as after a resize,
+  // rememberTextLines): only a change made elsewhere — a font, a co-author, an agent — that adds lines is marked
+  if (editing.hasAttribute(WRAP_LINES)) {
+    const lines = String(Math.max(1, textLineCount(editing)));
+    if (lines !== editing.getAttribute(WRAP_LINES)) { editing.setAttribute(WRAP_LINES, lines); ops.push({ t: 'attr', path, name: WRAP_LINES, value: lines }); }
+  }
   const promotedStyle = promotedTextStyles.get(editing);
   if (promotedStyle) {
     ops.push({ t: 'style', path, set: promotedStyle });

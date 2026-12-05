@@ -127,7 +127,7 @@ function runtime(options: { changed?: boolean; idle?: 'object' | 'slide'; pendin
     state: { src: sourceDocument }, srcOf,
     selected: options.idle === 'object' ? [object] : options.idle === 'slide' ? [] : [paragraph],
     editing: options.idle ? null : paragraph, guard: { editing: options.idle ? null : paragraph },
-    editStartHtml: ORIGINAL, editTimer: null, promotedTextStyles: new WeakMap(),
+    editStartHtml: ORIGINAL, editTimer: null, promotedTextStyles: new WeakMap(), WRAP_LINES: 'data-ol-wrap-lines', textLineCount: () => 1,
     slides: () => [slide], visibleSlideEl: () => slide,
     restoreMappedAssets: vi.fn(), mapAssets: vi.fn(), unchip: vi.fn(), closeChip: vi.fn(),
     linkTree: vi.fn(), renderCites: vi.fn(), refreshCites: vi.fn(),
