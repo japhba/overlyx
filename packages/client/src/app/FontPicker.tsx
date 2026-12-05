@@ -28,6 +28,8 @@ export interface FontInfo {
   axes: { tag: string; name: string; min: number; def: number; max: number }[];
   instances: { name: string; coords: Record<string, number> }[];
   weights: number[]; italic: boolean; features: string[];
+  /** a line in the family that shows what it is for, and what to know about it (Panacea: its scripts, its size), its fonts' notices (a file of licenses/) */
+  sample?: string; note?: string; license?: string;
 }
 
 const catalog = fontCatalog;
@@ -99,7 +101,8 @@ function rungsOf(axis: FontInfo['axes'][number], info: FontInfo): { v: number; l
     if (!r.length) r = Object.entries(WEIGHT_LABELS).map(([v, label]) => ({ v: Number(v), label })).filter(x => inRange(x.v));
   } else if (axis.tag === 'wdth') r = WIDTHS.filter(([v]) => inRange(v)).map(([v, label]) => ({ v, label }));
   else if (axis.tag === 'opsz') r = OPSZ.filter(inRange).map(v => ({ v, label: v + ' pt' }));
-  else r = [...new Set([axis.min, axis.def, axis.max])].map(v => ({ v, label: v === axis.def ? 'Default' : String(v) }));
+  else if (axis.tag === 'slnt') r = [...new Set([axis.min, 0, axis.max])].filter(inRange).map(v => ({ v, label: v === 0 ? 'Upright' : `${String(v).replace('-', '−')}°` }));
+  else r = [...new Set([axis.min, axis.def, axis.max])].map(v => ({ v, label: v === axis.def ? 'Default' : axis.tag === 'ROND' && v === axis.max ? 'Round' : String(v) }));
   return r.sort((a, b) => a.v - b.v);
 }
 
@@ -393,6 +396,8 @@ export function FacePanel({ face, onChange, noWeight }: { face: FontFace; onChan
   const mine = useMyFonts();
   useEffect(() => { let live = true; void fontInfo(face.family).then(i => { if (live) setInfo(i); }); return () => { live = false; }; }, [face.family]);
   useEffect(() => { setF(face); }, [faceValue(face)]);
+  // (the sample line is in the family itself: its files, which the text set in it needs anyway)
+  useEffect(() => { if (info?.sample) loadGoogleFont(info.family); }, [info]);
   const raf = useRef(0);
   const apply = (next: FontFace) => {
     setF(next);
@@ -423,6 +428,8 @@ export function FacePanel({ face, onChange, noWeight }: { face: FontFace; onChan
   return (
     <div class="ff-panel">
       <div class="tb-popup-title ff-panel-title">{face.family}{info.axes.length ? ' — variable' : ''}<MyFontStar name={info.family} mine={mine ? mine.includes(info.family) : null} label /></div>
+      {info.sample && <div class="ff-sample" style={{ fontFamily: `'${info.family}', var(--ui-font)` }}>{info.sample}</div>}
+      {info.note && <div class="ff-note">{info.note}{info.license && <> <a href={'/licenses/' + encodeURIComponent(info.license)} target="_blank" rel="noopener">Licences</a></>}</div>}
       {info.axes.length
         ? main.map(slider)
         : !noWeight && info.weights.length > 1 && <WeightRungs weights={info.weights} value={f.axes.wght ?? 400} onChange={v => setAxis('wght', v === 400 ? null : v)} />}

@@ -38,7 +38,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config, REPO_ROOT } from './config.ts';
 import { fontFileInfo, type FontFileInfo } from './fontinfo.ts';
-import { XFONT_AXES, XFONT_FAMILY, XFONT_FEATURES, XFONT_MEMBERS, XFONT_SLUG, XFONT_TEX_FALLBACKS, XFONT_TEX_LATIN, isXfont, memberRange, type XfontMember } from '@overlyx/core/xfont.ts';
+import { XFONT_AXES, XFONT_FAMILY, XFONT_FEATURES, XFONT_SAMPLE, XFONT_MEMBERS, XFONT_SLUG, XFONT_TEX_FALLBACKS, XFONT_TEX_LATIN, isXfont, memberRange, type XfontMember } from '@overlyx/core/xfont.ts';
 
 export interface GoogleFontFile {
   style: 'normal' | 'italic'; weight: number; file: string;
@@ -603,6 +603,8 @@ function xfontInfo(): FontInfo {
     axes: XFONT_AXES.map(a => ({ tag: a.t, name: catalogMem?.axisNames[a.t] ?? names[a.t] ?? a.t, min: a.min, def: a.d, max: a.max })),
     instances: Object.entries({ 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' }).map(([w, name]) => ({ name, coords: { wght: Number(w) } })),
     weights: [], italic: false, features: XFONT_FEATURES,
+    sample: XFONT_SAMPLE, license: 'panacea-OFL.txt',
+    note: 'Latin from Google Sans Flex, Greek and Cyrillic from Noto Sans, Chinese, Japanese and Korean from Noto Sans CJK — one weight in every script. A large font: about 1 MB the first time it is used, then each script’s letters as the text needs them.',
   };
 }
 
@@ -617,6 +619,8 @@ export interface FontInfo {
   weights: number[];
   italic: boolean;
   features: string[];
+  /** a line in the family that shows what it is for, and what to know about it (Panacea: its scripts, its size), its fonts' notices (a file of the client's licenses/) */
+  sample?: string; note?: string; license?: string;
 }
 
 const infoCache = new Map<string, FontInfo>();

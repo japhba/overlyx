@@ -70,6 +70,8 @@ export const XFONT_AXES: { t: string; min: number; max: number; d: number }[] = 
   { t: 'ROND', min: 0, max: 100, d: 0 },
 ];
 /** Google Sans Flex 5.000's OpenType features people choose (FontPicker shows those it knows) */
+/** a line in every script it covers (the font list's panel shows it in the family) */
+export const XFONT_SAMPLE = 'Latin Ελληνικά Кириллица 中文 日本語 한국어';
 export const XFONT_FEATURES = ['dlig', 'dnom', 'frac', 'lnum', 'numr', 'ordn', 'pnum', 'sinf', 'ss01', 'ss02', 'ss09', 'subs', 'sups', 'tnum', 'zero'];
 
 export const isXfont = (family: string) => family.trim().toLowerCase() === XFONT_FAMILY.toLowerCase();

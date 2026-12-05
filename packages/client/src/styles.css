@@ -3154,6 +3154,8 @@ html[data-theme="dark"][data-dark-pages] .lyx-par[data-layout="FrameTitle"] { co
 .ff-item:has(.ff-hint) > .ff-item-name { flex: none; max-width: 70%; }
 .ff-hint { flex: 1 1 0; min-width: 0; margin-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--ui-muted); font: 11px var(--ui-font); }
 .ff-note { padding: 0 6px 4px; color: var(--ui-muted); font: 11px/1.35 var(--ui-font); }
+/* a family's own line in its panel (Panacea: every script it covers, in it) */
+.ff-sample { padding: 2px 6px 4px; color: var(--ui-fg); font-size: 17px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ff-tag svg { display: block; }
 /* one font button wherever a font is chosen (FontPicker.tsx FontChooser): Settings, Document Settings, Text styles, a deck's theme */
 .ff-choose { display: inline-flex; max-width: 100%; min-width: 0; }

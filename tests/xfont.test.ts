@@ -23,7 +23,7 @@ const { OLFONT_DEF } = await import('../packages/core/src/fontface.ts');
 const { parseTex, writeTex, writeTexPreserving } = await import('../packages/core/src/tex/index.ts');
 const { stylesJson } = await import('../packages/core/src/textstyles.ts');
 const { typesettingPreamble, mdTypesetting } = await import('../packages/core/src/md/typesetting.ts');
-const { XFONT_FAMILY, XFONT_MEMBERS, XFONT_TEX_FALLBACKS, OLXFONT_DEF, memberRange, parseUnicodeRange, subtractRanges, formatUnicodeRange, xfontDeckCss, xfontGoogleQuery } = await import('../packages/core/src/xfont.ts');
+const { XFONT_FAMILY, XFONT_MEMBERS, XFONT_TEX_FALLBACKS, XFONT_SAMPLE, OLXFONT_DEF, memberRange, parseUnicodeRange, subtractRanges, formatUnicodeRange, xfontDeckCss, xfontGoogleQuery } = await import('../packages/core/src/xfont.ts');
 const { deckFontFor, fontResource, firstFontFamily } = await import('../packages/client/src/deliverable/deckfonts.ts');
 
 /** css2's answer for a member: its slices as Google cuts them (a Latin one, a CJK one, …) */
@@ -93,6 +93,9 @@ describe('the everything font', () => {
     const info = (await googleFontInfo(XFONT_FAMILY.toLowerCase()))!;
     expect(info.axes.map(a => [a.tag, a.min, a.max])).toEqual([['wght', 1, 1000], ['wdth', 25, 151], ['opsz', 1, 144], ['slnt', -10, 0], ['ROND', 0, 100]]);
     expect(info.instances.map(i => i.coords.wght)).toEqual([100, 200, 300, 400, 500, 600, 700, 800, 900]);
+    // (its panel shows a line in every script it covers, and that it is a large font)
+    expect(info.sample).toBe(XFONT_SAMPLE);
+    expect(info.note).toMatch(/about 1 MB the first time/);
   });
 
   it('is one family of its members\' slices by range, Google Sans Flex last (checked first), nothing downloaded yet', async () => {

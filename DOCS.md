@@ -5549,29 +5549,54 @@ selection at once.
   documents and slides (it is no default anywhere; Anodyne stays the interface font), *composed* of
   unmodified open fonts — Google Sans Flex for Latin (weight 1–1000, width 25–151, optical size 1–144,
   slant 0…−10, roundness), Noto Sans for Greek / Cyrillic / Devanagari (weight, width 62.5–100), Noto
-  Sans SC / JP / KR for CJK (weight). It is first in the catalogue (while Google Fonts is on) with
-  Google Sans Flex's axes. `google.css` for it is one family of the members' css2 woff2 slices, each
-  `unicode-range` narrowed to what the member is for (`memberRange`), all with the same descriptors
-  (weight 1–1000, width 25–151 %, upright: browsers pick one composite of equal descriptors per run);
-  later rules win, so CJK comes first and Google Sans Flex last. Each member's css2 stylesheet is asked
-  once a month (`<member>-web/slices.json`) and a slice is fetched from Google when a page first asks
-  for it. The run's weight and other axes apply to every member (a CJK run follows the weight, ignores
-  width and slant); italic is the browser's slanted upright. Decks get the font stack of the members
-  and one css2 link (`xfontDeckCss`, `xfontGoogleQuery`).
-  **In the PDF** (LuaLaTeX) `\olfont{Panacea}` is Google Sans Flex by its axes with luaotfload
-  **fallback fonts** at the face's weight — Noto Sans (also at its width), Noto Sans SC / JP / KR —
-  all slanted with the Latin in italic (the family has no italic: the slant axis), HarfBuzz, TeX
-  ligatures. Its definitions are `OLXFONT_DEF`, apart from `OLFONT_DEF`: the managed block holds them
-  only when the document uses the family (as a run's font, a text style's or the body's —
-  `\olmainfont{Panacea}`, never `\setmainfont`), so every other document's block stays byte for byte
-  what it was, and a document that starts using it gains them as lines of their own. They take over
-  `\olfontset` / `\olmainfont` for this family by their public names (`\NewCommandCopy`), whichever
-  version of `OLFONT_DEF` a file's block holds, and hand every other family on; the fallback lists
-  are made in Lua the first time a face asks (`olxfont.fallback(weight, width, italic)`). Under XeLaTeX
-  the text stays in the document's font with one warning ("Panacea needs LuaLaTeX"); under pdfLaTeX
-  every font by name is printed in the document's font, as before. `provideFaceFonts` copies Google
-  Sans Flex's and the fallbacks' variable files from google/fonts into `ol-fonts/xfont/`
-  (`xfontTexFiles`, kept in the cache; 43 MB). A build with all of them peaks at ~0.85 GB.
+  Sans SC / JP / KR for CJK (weight). Han characters take their simplified-Chinese forms (SC first, JP
+  and KR for what SC lacks). It is first in the catalogue (while Google Fonts is on) with Google Sans
+  Flex's axes; its panel shows a line in every script it covers, says it is a large font and links its
+  fonts' notices (`/licenses/panacea-OFL.txt`, which the VS Code webview gets with the other licences).
+  - **The editor**: `google.css` for it is one family of the members' css2 woff2 slices, each
+    `unicode-range` narrowed to what the member is for (`memberRange`), all with the same descriptors
+    (weight 1–1000, width 25–151 %, upright: browsers pick one composite of equal descriptors per run);
+    later rules win, so CJK comes first and Google Sans Flex last. The run's weight and other axes apply
+    to every member (a CJK run follows the weight, ignores width and slant); italic is the browser's
+    slanted upright. The browser asks only OverLyX's server (CSP `font-src 'self'`): each member's css2
+    stylesheet is asked by the server once a month (`<member>-web/slices.json`), a slice is fetched from
+    Google when a page first asks for it and kept under a name made of its range (a new release of the
+    stylesheet keeps the names of the ranges it keeps). A slice Google no longer has (404: its addresses
+    change with each release) makes the server ask the stylesheet again at once; Google not answering
+    gives a stylesheet with no files at once (the members asked side by side, then not again for ten
+    minutes) and the text shows in the fonts after it. Nothing of it is downloaded by anyone who does not
+    use it (the font list's sample is its name in a few glyphs of Google Sans Flex, css2 `text=`); a
+    page that uses it downloads the slices of the characters it shows — Google Sans Flex's basic Latin
+    slice is **1 MB** (all five axes; Anodyne's is 357 KB), a CJK slice ~20–90 KB of ~140 characters.
+  - **Decks** get the font stack of the members and one css2 `<link>` to Google Fonts (`xfontDeckCss`,
+    `xfontGoogleQuery`), like every catalogue font in a deck: **every viewer's browser asks Google** for
+    the stylesheet and the files (Google sees the viewer's address), and offline or where Google is
+    blocked the stack's next font stands in. A deck's PDF is printed by the server's Chromium, which
+    fetches them from Google itself (render.ts `CDN_HOSTS`).
+  - **The PDF** (LuaLaTeX): `\olfont{Panacea}` is Google Sans Flex by its axes with luaotfload **fallback
+    fonts** at the face's weight — Noto Sans (also at its width), Noto Sans SC / JP / KR — all slanted
+    with the Latin in italic (the family has no italic: the slant axis), HarfBuzz, TeX ligatures. Its
+    definitions are `OLXFONT_DEF`, apart from `OLFONT_DEF`: the managed block holds them only when the
+    document uses the family (as a run's font, a text style's or the body's — `\olmainfont{Panacea}`,
+    never `\setmainfont`), so every other document's block stays byte for byte what it was, and a
+    document that starts using it gains them as lines of their own. They take over `\olfontset` /
+    `\olmainfont` for this family by their public names (`\NewCommandCopy`), whichever version of
+    `OLFONT_DEF` a file's block holds, and hand every other family on; the fallback lists are made in
+    Lua the first time a face asks (`olxfont.fallback(weight, width, italic)`). Under XeLaTeX the text
+    stays in the document's font with one warning ("Panacea needs LuaLaTeX"), as it does when the
+    family's fonts are not in the build (Google unreachable at the first build; a VS Code build on
+    one's own computer, which gets no fonts by name); under pdfLaTeX every font by name is printed in
+    the document's font, as before. `provideFaceFonts` copies Google Sans Flex's and the fallbacks'
+    variable files from google/fonts into `ol-fonts/xfont/` (`xfontTexFiles`: fetched once, side by
+    side). A build with all of them peaks at ~0.85 GB; the first one takes ~2.5 minutes (43 MB of
+    downloads, luaotfload's names database), later ones seconds.
+  - **Disk**: everything lives in `data/cache/google-fonts/` (`<member>-web/` slices, `xfont-tex/`,
+    `google-sans-flex/`): fully warmed ~18 MB of slices (367) and 42 MB for TeX; each project that builds
+    with it keeps ~21 MB of luaotfload's cache in its sandbox home (`data/sandbox-homes/`). On
+    overlyx.app `data/` is on the root disk (`/root/lyx/overlyx/data`).
+  - **VS Code**: the bridge fetches a My-fonts family that comes in parts by Unicode range (Panacea,
+    the emoji font) part by part as the editors show its characters, not all of it (vscode
+    `host/fonts.ts fetchFamily`).
 
 ### Emoji
 
