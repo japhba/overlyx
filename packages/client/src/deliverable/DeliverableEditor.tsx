@@ -1484,7 +1484,9 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         }
         case 'nodeEditing': if (fromCanvas) { setNodeEd(m.path ? { selected: m.selected, total: m.total } : null); if (m.path && document.activeElement !== canvasFrame.current) canvasFrame.current?.focus(); } break;
         case 'key': if (!(fromRail && railKey(m, true))) onRuntimeKey(m); break;
-        case 'pressed': if (fromCanvas) railKeys.current = false; break;
+        // a press on the canvas is one outside every palette, menu and picker of the page — which hears no press in a frame
+        // (the Shapes palette stayed open over the slide while shapes were drawn): told so, as the press on the frame it is
+        case 'pressed': if (fromCanvas) { railKeys.current = false; canvasFrame.current?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); } break;
         case 'contextmenu': {
           const f = (fromRail ? railFrame : canvasFrame).current;
           if (!f) break;
