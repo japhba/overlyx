@@ -28,7 +28,7 @@ mkdirSync(join(ROOT, 'projects', 'ada', 'p'), { recursive: true });
 writeFileSync(join(ROOT, 'projects', 'ada', 'p', 'main.tex'), '\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n');
 
 const { attachWebSocket } = await import('../packages/server/src/ws.ts');
-const { authMiddleware, authRouter, createUser, toSessionUser, signSession } = await import('../packages/server/src/auth.ts');
+const { authMiddleware, authRouter, createUser, toSessionUser, signSession, signOutElsewhere } = await import('../packages/server/src/auth.ts');
 const { registerProject } = await import('../packages/server/src/access.ts');
 const { JWT_SECRET } = await import('../packages/server/src/config.ts');
 const { connectParams } = await import('../packages/core/src/collab/connect.ts');
@@ -42,6 +42,8 @@ const app = express();
 app.use(authMiddleware);
 app.use('/api/auth', authRouter());
 app.get('/api/me', (req, res) => { res.json({ user: req.user?.username ?? null }); });
+// (index.ts: under /api, signed-in accounts only)
+app.post('/api/account/sign-out-elsewhere', (req, res) => { signOutElsewhere(req, res); res.json({ ok: true }); });
 const server = http.createServer(app);
 attachWebSocket(server);
 server.listen(0, '127.0.0.1');
@@ -93,5 +95,28 @@ describe('signing out', () => {
     expect(sidOf(r.renewed!)).toBeTruthy();
     // and a cookie with one is left as it is until it is a day old
     expect((await me(r.renewed!)).renewed).toBeNull();
+  });
+});
+
+describe('signing out everywhere else (Settings ▸ Account)', () => {
+  it('ends every other session — cookies, copies, open editors — and this browser goes on with a new cookie', async () => {
+    const laptop = signSession(ada), phone = signSession(ada), copy = laptop;
+    const laptopEditor = await editor(laptop), phoneEditor = await editor(phone);
+    const phoneClosed = once(phoneEditor, 'close'), laptopClosed = once(laptopEditor, 'close');
+
+    const r = await fetch(`http://127.0.0.1:${port}/api/account/sign-out-elsewhere`, { method: 'POST', headers: { cookie: `ol_session=${laptop}` } });
+    expect(r.status).toBe(200);
+    const fresh = r.headers.get('set-cookie')?.match(/ol_session=([^;]+)/)?.[1];
+    expect(fresh).toBeTruthy();
+    expect((await phoneClosed)[0]).toBe(4003);
+    expect((await laptopClosed)[0]).toBe(4003);   // (its own editors connect again, with the new cookie)
+
+    expect((await me(phone)).user).toBeNull();
+    expect((await me(copy)).user).toBeNull();
+    expect((await me(fresh!)).user).toBe('ada');
+    const again = await editor(fresh!);
+    expect(again.readyState).toBe(WebSocket.OPEN);
+    again.close();
+    await once(again, 'close');
   });
 });

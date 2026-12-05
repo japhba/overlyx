@@ -10,7 +10,7 @@ import { notifySignup } from './mailer.ts';
 import { tidy } from '@overlyx/core/agentname.ts';
 import { isDriveCallback, finishConnect } from './gdocs/google.ts';
 import type { AccessScope } from './tokenAuth.ts';
-import { sessionGeneration, sessionEnded, endSession } from './sessiongen.ts';
+import { sessionGeneration, sessionEnded, endSession, bumpSessionGeneration } from './sessiongen.ts';
 import { addressKey } from './ratelimit.ts';
 
 export interface SessionUser {
@@ -168,6 +168,19 @@ export function setSessionCookie(req: Request, res: Response, u: SessionUser, si
     httpOnly: true, sameSite: 'lax', secure: config.publicUrl.startsWith('https') || req.secure,
     maxAge: config.sessionDays * 24 * 3600 * 1000, path: '/',
   });
+}
+
+/**
+ * Settings ▸ Account ▸ Sign out everywhere else: every session of the account ends — its cookies, their
+ * copies and renewals, what they hold open (sessiongen.ts bumpSessionGeneration, as a password change
+ * does) — and this browser gets a cookie of the new generation, so it stays signed in (its editors are
+ * closed with the rest and connect again with it). For an account that signs in with Google, which has
+ * no password to change, the only way to end a session it no longer controls. Git / CLI / MCP
+ * credentials are not sessions: they stay until revoked (Settings ▸ Connections).
+ */
+export function signOutElsewhere(req: Request, res: Response): void {
+  bumpSessionGeneration(req.user!.id);
+  setSessionCookie(req, res, req.user!);
 }
 
 /**

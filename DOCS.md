@@ -2734,7 +2734,10 @@ blend.
   days): every cookie carries its session's id (`sid`, made at the sign-in, kept by each renewal —
   a cookie from before gets one at its next request), `POST /api/auth/logout` puts it in
   `ended_sessions` until its cookies would have expired, and what that session holds open closes;
-  the account's other browsers stay signed in. Git / CLI / MCP
+  the account's other browsers stay signed in. **Sign out everywhere else** (*Other browsers*,
+  `POST /api/account/sign-out-elsewhere`, auth.ts `signOutElsewhere`) moves the session generation
+  on as a password change does and gives this browser a new cookie — the way for an account that
+  signs in with Google (no password to change) to end a session it no longer controls. Git / CLI / MCP
   credentials are not sessions and keep working; E2E keys are unlocked by the recovery code, never
   the password. The picture stays the Google account's (it is refreshed at every Google sign-in).
   The status bar's build stamp reads `2026-11-21 12:06` (`buildStampShown`; the stamp itself, which

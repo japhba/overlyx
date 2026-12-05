@@ -52,7 +52,7 @@ import { AxisSlider } from './FontPicker';
 import { EditorStyles } from './EditorStyles';
 import { TextStylesPanel } from './TextStyles';
 import { REWRITE_KEY } from '../editor/ai/rewrite';
-import { Dialog, uiAlert } from './Dialogs';
+import { Dialog, uiAlert, uiConfirm } from './Dialogs';
 import { InlineModelPicker, ownProviders } from './AgentModelPicker';
 import { usableModel } from '../editor/ai/servermodel';
 import { speechChoices, chooseHearer, hearerLabel } from '../deliverable/speechchoice';
@@ -814,6 +814,14 @@ function AccountProfile({ user }: { user: User }) {
     } catch (e) { setNameSay({ err: (e as Error).message }); }
     finally { setBusy(false); }
   };
+  const [outSay, setOutSay] = useState<{ ok?: string; err?: string }>({});
+  const signOutElsewhere = async () => {
+    if (busy || !(await uiConfirm('Sign Out Everywhere Else', 'Sign your account out of every other browser and device? Editors open there stop and ask to sign in again (what was typed there is kept and saved once someone signs in). This browser stays signed in.', { okLabel: 'Sign out elsewhere' }))) return;
+    setBusy(true); setOutSay({});
+    try { await api.signOutElsewhere(); setOutSay({ ok: 'Every other browser and device is signed out; this one stays signed in.' }); }
+    catch (e) { setOutSay({ err: (e as Error).message }); }
+    finally { setBusy(false); }
+  };
   const mismatch = !!again && next !== again;
   const savePassword = async () => {
     if (busy || !cur || !next || next !== again) return;
@@ -847,6 +855,11 @@ function AccountProfile({ user }: { user: User }) {
         {pwSay.ok && <div class="set-hint" role="status">{pwSay.ok}</div>}
         {pwSay.err && <div class="err" role="alert">{pwSay.err}</div>}
       </form>}
+    </Setting>
+    <Setting id="signOutElsewhere" label="Other browsers" hint="Signed in somewhere you no longer use, or on someone else’s computer? This ends every other session of your account at once; this browser stays signed in. Computers and apps signed in to your account (Connections) keep their access until you revoke them there.">
+      <div class="set-buttons"><button type="button" class="btn small" disabled={busy} data-sign-out-elsewhere onClick={() => void signOutElsewhere()}>Sign out everywhere else…</button></div>
+      {outSay.ok && <div class="set-hint" role="status">{outSay.ok}</div>}
+      {outSay.err && <div class="err" role="alert">{outSay.err}</div>}
     </Setting>
   </>;
 }

@@ -21,7 +21,7 @@ import { listMcpTokens, deleteMcpToken } from './mcpTokens.ts';
 import { cliDownloadRoutes } from './cliDownload.ts';
 import { cliLoginRoutes } from './cliLogin.ts';
 import { userSettings, setUserSettings, userKeys, setUserKeys, docFolds, setDocFolds, docPlace, setDocPlace, markDocOpened, lastOpenedByProject, lastFileByProject, openedFilesByProject } from './userSettings.ts';
-import { authMiddleware, authRouter, requireAuth, createUser, createGuest, generatePassword, setSessionCookie, toSessionUser, sessionOf, type SessionUser } from './auth.ts';
+import { authMiddleware, authRouter, requireAuth, createUser, createGuest, generatePassword, setSessionCookie, signOutElsewhere, toSessionUser, sessionOf, type SessionUser } from './auth.ts';
 import { attachWebSocket, originAllowed } from './ws.ts';
 import { manager, docWorkers, projectChangedListeners, graphicsChangedListeners, DocumentPaused } from './docs.ts';
 import { writeRescuedEdits } from './rescue.ts';
@@ -864,6 +864,9 @@ api.post('/account/password', async (req, res, next) => {
   try { await changePassword(req.user!, req.body?.current, req.body?.next); setSessionCookie(req, res, req.user!); res.json({ ok: true }); }
   catch (e) { if (e instanceof ProfileError) res.status(e.status).json({ error: e.message }); else next(e); }
 });
+
+/** Settings ▸ Account ▸ Sign out everywhere else (auth.ts signOutElsewhere): this browser stays signed in */
+api.post('/account/sign-out-elsewhere', (req, res) => { signOutElsewhere(req, res); res.json({ ok: true }); });
 
 /** The signed-in account's server-side settings (userSettings.ts) — the Settings panel. */
 api.get('/settings', (req, res) => { res.json({ settings: userSettings(req.user!.id) }); });

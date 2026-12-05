@@ -348,6 +348,8 @@ export const api = {
   setDisplayName: (name: string) => req<{ user: User }>('POST', '/api/account/name', { name }),
   /** every other browser is signed out; this one keeps going with a new cookie */
   changePassword: (current: string, next: string) => req<{ ok: boolean }>('POST', '/api/account/password', { current, next }),
+  /** every other browser is signed out, as by a password change; this one keeps going with a new cookie */
+  signOutElsewhere: () => req<{ ok: boolean }>('POST', '/api/account/sign-out-elsewhere'),
   accountDeletion: () => req<DeletionPreview>('GET', '/api/account/deletion'),
   /** administrators: problem reports, error records, mail to privacy@ / contact@ (server feedback.ts) */
   adminReports: (kind?: string) => req<{ reports: AdminReport[] }>('GET', `/api/admin/reports${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`),
