@@ -433,7 +433,7 @@ export function NewProjectDialog({ user, onClose, onCreated, notify, onImport, g
       {canEncrypt && encrypted && <p class="dialog-hint" data-new-e2e-hint>Only you and the people you share it with can read it: the server keeps ciphertext, and the PDF is built in your browser. Agents, AI, git, sync and public links are not available for it.</p>}
       <p class="dialog-hint">{kind === 'empty' ? 'A project holds documents, slides, figures and a bibliography together. Share it to work on it with others.' : kind === 'board' ? `It gets a project of its own, “${typed || k.name}”, where the pictures you put on it are kept too.` : `It gets a project of its own, “${typed || k.name}”, where figures and a bibliography can go too.`}</p>
       {onImport && !user.guest && <p class="dialog-hint ol-new-import" data-new-import>Or bring a project over: {' '}
-        <button type="button" class="fallback-link" data-new-import-from="overleaf" onClick={() => onImport('overleaf')}>from Overleaf…</button>{' · '}
+        <button type="button" class="fallback-link" data-new-import-from="overleaf" title="A .zip of a LaTeX project — downloaded from Overleaf, or made of your own folder — or Overleaf's Git access" onClick={() => onImport('overleaf')}>a LaTeX project (.zip, Overleaf)…</button>{' · '}
         <button type="button" class="fallback-link" data-new-import-from="lyx" onClick={() => onImport('lyx')}>from a LyX file (.lyx)…</button>
         {gdocs && <>{' · '}<button type="button" class="fallback-link" data-new-import-from="gdocs" onClick={() => onImport('gdocs')}>from Google Docs…</button></>}
       </p>}
