@@ -1842,10 +1842,8 @@ class BodyParser {
     // paragraph (\column{…}) with the content after it, as for the command form
     if (env === 'column' && ctx.envLayout?.startsWith('Columns') && this.dc.styles.has('Column')) { this.handleColumnEnv(s, ctx, st); return; }
     // environments from the layout files
-    // — not a title-block one inside raw LaTeX (elsarticle's \begin{frontmatter}, an unknown
-    // environment): the writer would open the title block (\begin{frontmatter}, \maketitle) again around it
     const style = this.envStyles.get(env);
-    if (style && !(ctx.rawDepth && style.inTitle)) { this.handleEnvLayout(s, ctx, st, env, style); return; }
+    if (style) { this.handleEnvLayout(s, ctx, st, env, style); return; }
     const il = this.envInsets.get(env);
     if (il) {
       const { name, arg } = insetNameOf(il);

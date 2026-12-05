@@ -395,13 +395,17 @@ export function latexParagraphs(ctx: ExportContext, text: TextInfo, os: TexStrea
     const style = styleOf(ctx, par, rp);
     // title handling — of the main text only: a title block opened in an inset's text (a note's
     // commented-out \author lines) would be closed outside it, in the main text (LyX keeps these
-    // flags in run parameters that insets get a copy of)
-    if (text.isMainText && style.inTitle) {
+    // flags in run parameters that insets get a copy of); and not inside raw LaTeX an earlier
+    // paragraph opened (elsarticle's \begin{frontmatter} kept raw around its abstract: the title
+    // block is already there; \IEEEtitleabstractindextext{…}: it would be opened inside the argument)
+    const link = ctx.linked?.get(par);
+    const titleHere = text.isMainText && !(link && !link.first);
+    if (titleHere && style.inTitle) {
       if (!ctx.haveMaketitle && !ctx.needMaketitle) {
         ctx.needMaketitle = true;
         if (ctx.dc.titleLatexType === 'Environment') os.write(`\\begin{${ctx.dc.titleLatexName}}\n`);
       }
-    } else if (text.isMainText && ctx.needMaketitle && !ctx.haveMaketitle && !style.inPreamble && !rp.inTitle) {
+    } else if (titleHere && ctx.needMaketitle && !ctx.haveMaketitle && !style.inPreamble && !rp.inTitle) {
       if (ctx.dc.titleLatexType === 'Environment') os.write(`\\end{${ctx.dc.titleLatexName}}\n`);
       else os.write(`\\${ctx.dc.titleLatexName}\n`);
       ctx.haveMaketitle = true;
