@@ -93,6 +93,16 @@ blend.
   read them and are not offered. The VS Code extension has no History (its files are in the user's
   own git there; the pane lives in the web app's shell). Binary files and plain text files have no
   versions in the version store; the git history above has them.
+* **Cross-references read as the PDF prints them** in the Modern interface — "Figure 1", "(2)",
+  "Section 3.1", "Theorem 2", by the reference's command and the package that writes it (`\ref`
+  the number, `\eqref` in parentheses, `\autoref` hyperref's names, `\cref`/`\Cref` cleveref's,
+  formatted ones prettyref's or refstyle's by the label's prefix; `\pageref` a `#` mark, the editor
+  having no pages), the label on hover; a label found nowhere is LaTeX's "??" as a warning, one in
+  another file of the project shows its label. Classic keeps LyX's chips ("Ref: fig:cost"). The
+  numbering walk (`plugins/numbering.ts`) records what each label names — LaTeX's `\@currentlabel`
+  where it stands, within its group — and puts it on the references (`spec.olRef`;
+  `editor/refdisplay.ts` makes the text, `nodeviews/leaf.ts` shows it); typing inside a paragraph
+  maps those decorations, a structural change (a figure inserted above) walks again.
 * **Notes and comments**: LyX-style notes (Note / Comment / Greyed out) and OverLyX comment
   threads (author, time, replies, resolve) are kept in the `.tex` file as `%%` comment blocks.
   On screen a note is a yellow sticky and a greyed-out part a quiet grey box. A comment thread is a

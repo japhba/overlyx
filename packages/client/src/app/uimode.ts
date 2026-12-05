@@ -47,6 +47,12 @@ function apply(): void {
   listeners.forEach(l => l());
 }
 
+/** call `fn` whenever the interface changes (what the editor's node views draw differently in each); returns the unsubscribe */
+export function onUiMode(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
 /** Preact hook: re-renders when the interface changes */
 export function useUiMode(): UiMode {
   const [, tick] = useState(0);

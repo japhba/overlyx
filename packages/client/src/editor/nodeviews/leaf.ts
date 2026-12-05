@@ -3,7 +3,7 @@
  * (label / ref / cite / href / include / bibtex / toc ...), and generic leaves.
  */
 import type { Node as PMNode } from 'prosemirror-model';
-import type { EditorView, NodeView } from 'prosemirror-view';
+import type { Decoration, EditorView, NodeView } from 'prosemirror-view';
 import { paramMap, unquote, linkHasMath, linkShownText, linkTextParts, todayText } from '@overlyx/core';
 import { isMarkdownDoc } from '../markdown';
 import { getPrefs, subscribePrefs } from '../../prefs';
@@ -19,6 +19,8 @@ import { figureMissing, makePlaceholder, placeholderTarget } from '../placeholde
 import { renderTitlePreview } from './title';
 import { renderStaticInto } from '../lyxmath/field';
 import { macroTableFor, mathViews } from '../lyxmath/macrotable';
+import { referenceDisplay, type LabelTarget, type RefStyle } from '../refdisplay';
+import { onUiMode, uiMode } from '../../app/uimode';
 
 function params(node: PMNode): Map<string, string> {
   try { return paramMap(JSON.parse(node.attrs.params || '[]')); } catch { return new Map(); }
@@ -252,20 +254,32 @@ export class GraphicsView implements NodeView {
   }
 }
 
-/** the citation views on screen: their author / year text comes from the metadata's bibliography and is redrawn when it is replaced */
+/** the citation views on screen: their author / year text comes from the metadata's bibliography and is redrawn when it is replaced (references: the labels of the other files) */
 const citationViews = new Set<CommandView>();
 onMetaChange(() => { for (const v of citationViews) v.refresh(); });
+
+/** what the numbering plugin put on a reference: the targets of its labels in this document (plugins/numbering.ts `spec.olRef`) */
+function refInfoOf(decorations: readonly Decoration[] | undefined): string | null {
+  for (const d of decorations ?? []) { const r = (d.spec as { olRef?: string } | undefined)?.olRef; if (r !== undefined) return r; }
+  return null;
+}
 
 const REF_LABEL: Record<string, string> = { ref: 'Ref', eqref: 'EqRef', pageref: 'Page', vref: 'vRef', vpageref: 'vPage', prettyref: 'Formatted', formatted: 'Formatted', nameref: 'Name', labelonly: 'Label' };
 
 export class CommandView implements NodeView {
   dom: HTMLElement;
+  /** a reference: what its labels name (null: no numbering here — the chip) */
+  private refInfo: string | null;
+  private unsubscribeUi: (() => void) | null = null;
 
-  constructor(private node: PMNode, private view: EditorView, private getPos: () => number | undefined) {
+  constructor(private node: PMNode, private view: EditorView, private getPos: () => number | undefined, decorations?: readonly Decoration[]) {
     this.dom = document.createElement('span');
     this.dom.contentEditable = 'false';
+    this.refInfo = refInfoOf(decorations);
     this.render();
     citationViews.add(this);
+    // a reference reads as its number in Modern and as LyX's chip in Classic
+    if (node.attrs.cmd === 'ref') this.unsubscribeUi = onUiMode(() => this.refresh());
     this.dom.addEventListener('dblclick', (ev) => {
       ev.preventDefault();
       // a child document opens on double-click, not a dialog — on the browser's own dblclick, which counts
@@ -300,7 +314,16 @@ export class CommandView implements NodeView {
         const target = unquote(p.get('reference'));
         text = `${REF_LABEL[latexCmd] ?? latexCmd}: ${target}`;
         title = `Cross-reference (${latexCmd}) to ${target}`;
-        this.dom.classList.add('lyx-button');
+        const shown = uiMode() === 'modern' ? this.shownReference() : null;
+        if (shown) {
+          // Modern: what the reader will see ("Figure 1", "(2)", "??" for a label nowhere), the label on hover
+          text = shown.text || target;
+          title = shown.missing ? `No label “${target}” — the PDF prints ?? here (double-click to choose another)`
+            : `${shown.text} — cross-reference to ${target}${shown.elsewhere.length ? ` (in ${[...new Set(shown.elsewhere.map(e => e.file))].join(', ')}; the number is in the PDF)` : ''} (double-click to edit)`;
+          this.dom.classList.add('ol-ref');
+          if (shown.missing) this.dom.classList.add('ol-ref-missing');
+          if (shown.elsewhere.length && !shown.missing) this.dom.classList.add('ol-ref-away');
+        } else this.dom.classList.add('lyx-button');
         break;
       }
       case 'citation': {
@@ -379,19 +402,32 @@ export class CommandView implements NodeView {
     this.dom.title = title || cmd;
     applyChangeAttrs(this.dom, this.node);   // after the className reset above
   }
-  update(node: PMNode): boolean {
+  /** what a reference prints, from the numbering's targets and the other files' labels (null: none known here) */
+  private shownReference() {
+    if (this.refInfo === null) return null;
+    try {
+      const info = JSON.parse(this.refInfo) as { t: Record<string, LabelTarget>; s: string };
+      const meta = editorContext.meta;
+      const own = meta?.id === viewDocId(this.view) ? meta.path : null;
+      const elsewhere = (label: string) => meta?.labels?.find(l => l.name === label && l.file !== own)?.file ?? null;
+      return referenceDisplay(JSON.parse(this.node.attrs.params || '[]'), info.t, JSON.parse(info.s) as RefStyle, elsewhere);
+    } catch { return null; }
+  }
+  update(node: PMNode, decorations?: readonly Decoration[]): boolean {
     if (node.type !== this.node.type) return false;
     // the same inset (ProseMirror also asks when only the decorations around it changed): its DOM stays —
     // drawn anew between the two clicks of a double-click, a child document's link was another element
     // under the second press, and Safari sent the dblclick to the paragraph instead
-    const same = node.sameMarkup(this.node);
+    const info = refInfoOf(decorations);
+    const same = node.sameMarkup(this.node) && info === this.refInfo;
     this.node = node;
-    if (!same) this.render();
+    this.refInfo = info;
+    if (!same) this.refresh(true);
     return true;
   }
-  /** redraw a citation from the current metadata (the bibliography may know its keys now) */
-  refresh() {
-    if (this.node.attrs.cmd !== 'citation') return;
+  /** redraw a citation from the current metadata (the bibliography may know its keys now), a reference from its numbers */
+  refresh(always = false) {
+    if (!always && this.node.attrs.cmd !== 'citation' && this.node.attrs.cmd !== 'ref') return;
     const selected = this.dom.classList.contains('ProseMirror-selectednode');
     this.render();
     if (selected) this.dom.classList.add('ProseMirror-selectednode');
@@ -399,7 +435,7 @@ export class CommandView implements NodeView {
   selectNode() { this.dom.classList.add('ProseMirror-selectednode'); }
   deselectNode() { this.dom.classList.remove('ProseMirror-selectednode'); }
   ignoreMutation() { return true; }
-  destroy() { citationViews.delete(this); }
+  destroy() { citationViews.delete(this); this.unsubscribeUi?.(); }
 }
 
 /** Generic leaf (VSpace, Info, External, Separator, ...) rendered as a LyX button. */

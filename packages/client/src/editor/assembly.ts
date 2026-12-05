@@ -103,7 +103,7 @@ export function editorNodeViews(): NonNullable<EditorProps['nodeViews']> {
     // (a raw inset alone in an article's paragraph is an HTML block, shown running: nodeviews/htmlblock.ts)
     inset: (node, view, getPos) => guarded(node, () => (node.attrs.name === 'ERT' ? new HtmlBlockView(node, view, getPos as () => number | undefined) : new InsetView(node, view, getPos as () => number | undefined))),
     graphics: (node, view, getPos) => guarded(node, () => new GraphicsView(node, view, getPos as () => number | undefined)),
-    command: (node, view, getPos) => guarded(node, () => new CommandView(node, view, getPos as () => number | undefined)),
+    command: (node, view, getPos, decorations) => guarded(node, () => new CommandView(node, view, getPos as () => number | undefined, decorations)),
     leaf: (node, view, getPos) => guarded(node, () => new LeafView(node, view, getPos as () => number | undefined)),
     // layout documents: pages of positioned objects (editor/layout)
     ...Object.fromEntries(Object.entries(LAYOUT_NODE_VIEWS).map(([name, make]) => [name, (node: PMNode, view: EditorView, getPos: () => number | undefined) => guarded(node, () => make(node, view, getPos as () => number | undefined))])),

@@ -1,17 +1,22 @@
 /**
  * Decorations that give the WYSIWYG view its LyX look: section numbers, list bullets and
  * numbers, float/caption numbers, footnote numbers, equation numbers, comment headers,
- * and paragraph depth/alignment classes.
+ * and paragraph depth/alignment classes — and what each cross-reference points at: the same walk
+ * records, for every label, what LaTeX's \@currentlabel is where it stands (the section, caption,
+ * equation row, theorem, list item or footnote before it, within the group it is in), and puts it
+ * on the references that name it (`spec.olRef`, which nodeviews/leaf.ts CommandView shows in the
+ * Modern interface as "Figure 1", "(2)" — refdisplay.ts).
  */
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { onlyWithinParagraphs, nodesIn, sameNodes } from './localedit';
-import { ENUM_STYLES, ITEMIZE_BULLETS, isNumberedSection, sectionLevel } from '../layouts';
-import { parseHeader } from '@overlyx/core';
+import { ENUM_STYLES, ITEMIZE_BULLETS, isNumberedSection, roman, sectionLevel } from '../layouts';
+import { parseHeader, paramMap, unquote } from '@overlyx/core';
 import { parseFormula } from '@overlyx/core';
 import { editorContext } from '../context';
 import { authorInitials, authorHue } from '../commentops';
+import { DEFAULT_REF_STYLE, refStyleOf, referenceNames, type LabelTarget, type RefStyle } from '../refdisplay';
 
 import type { EditorView } from 'prosemirror-view';
 export const numberingKey = new PluginKey<DecorationSet>('lyx-numbering');
@@ -29,8 +34,19 @@ function noIndentRule(): (layout: string) => boolean {
 
 interface Counters { sec: number[]; enumr: number[]; enumOpen: boolean[]; figure: number; table: number; foot: number; eq: number; theorem: number }
 
+/** \@currentlabel in a group: an inset gets its own copy, a caption sets its float's */
+interface Scope { cur: LabelTarget | null; silent: boolean }
+
 function build(doc: PMNode): DecorationSet {
   const decos: Decoration[] = [];
+  /** what each label refers to, and the references, for the decorations that tell them (after the walk) */
+  const labels = new Map<string, LabelTarget>();
+  const refs: { pos: number; node: PMNode }[] = [];
+  const setLabel = (name: string, scope: Scope, target: LabelTarget | null = scope.cur) => {
+    if (!scope.silent && name && !labels.has(name)) labels.set(name, target ?? { counter: '', num: '', title: '' });
+  };
+  /** \@currentlabel at the top level (the last numbered heading), and of the theorem being continued */
+  let secCurrent: LabelTarget | null = null, thmCurrent: LabelTarget | null = null;
   const c: Counters = { sec: [0, 0, 0, 0, 0, 0, 0], enumr: [0, 0, 0, 0, 0, 0, 0, 0, 0], enumOpen: [false, false, false, false, false, false, false, false, false], figure: 0, table: 0, foot: 0, eq: 0, theorem: 0 };
   let appendix = false;
   let prevLayout = '', prevDepth = 0;
@@ -56,11 +72,16 @@ function build(doc: PMNode): DecorationSet {
     return parts.join('.');
   };
 
-  const walkInsets = (node: PMNode, pos: number, floatType: string | null) => {
+  const walkInsets = (node: PMNode, pos: number, floatType: string | null, scope: Scope) => {
     node.forEach((child, off) => {
       const p = pos + off;
-      if (child.type.name === 'inset') {
+      if (child.type.name === 'command') {
+        if (child.attrs.cmd === 'ref') refs.push({ pos: p, node: child });
+        else if (child.attrs.cmd === 'label') setLabel(unquote(paramMap(JSON.parse(String(child.attrs.params || '[]'))).get('name')), scope);
+      } else if (child.type.name === 'inset') {
         const name = child.attrs.name as string, arg = child.attrs.arg as string;
+        /** the group the inset's paragraphs are in (a caption's: its float's) */
+        let inner: Scope | undefined;
         if (name === 'Foot') {
           // a markdown note referred to again (`[^a]` … `[^a]`: the same label and text) keeps its number
           const label = /^label "(.*)"$/.exec((JSON.parse(String(child.attrs.params || '[]')) as string[]).find(l => l.startsWith('label ')) ?? '')?.[1];
@@ -70,12 +91,16 @@ function build(doc: PMNode): DecorationSet {
           if (label !== undefined && !first) notes.set(label, { node: child, n });
           // (--fn-number: the number for the label's and the reference's CSS, which attr() cannot reach from inside)
           decos.push(Decoration.node(p, p + child.nodeSize, { 'data-number': String(n), style: `--fn-number:"${n}"`, ...(again ? { 'data-repeat': '' } : {}) }));
+          inner = { cur: { counter: 'footnote', num: String(n), title: '' }, silent: scope.silent };
         } else if (name === 'Caption') {
           const ft = floatType ?? 'figure';
           let label = '';
           if (ft === 'figure') { c.figure++; label = `Figure ${c.figure}:`; }
           else if (ft === 'table') { c.table++; label = `Table ${c.table}:`; }
           else label = `${ft[0].toUpperCase()}${ft.slice(1)}:`;
+          // \caption steps the float's counter: the labels after it in the float (and in it) name the float
+          if (ft === 'figure' || ft === 'table') scope.cur = { counter: ft, num: String(ft === 'figure' ? c.figure : c.table), title: child.textContent.trim() };
+          inner = scope;
           // (--caption-label: the label for the caption's first paragraph's ::before, which attr() cannot reach — it reads the paragraph's own attributes)
           decos.push(Decoration.node(p, p + child.nodeSize, { 'data-caption-label': label, style: `--caption-label:${JSON.stringify(label)}` }));
         } else if (name === 'Note' && arg === 'Comment') {
@@ -99,36 +124,58 @@ function build(doc: PMNode): DecorationSet {
             }
           });
         }
-        const inner = name === 'Float' || name === 'Wrap' ? arg : floatType;
+        const innerType = name === 'Float' || name === 'Wrap' ? arg : floatType;
+        // (a note is not printed: its labels are not the PDF's)
+        const group: Scope = inner ?? { cur: scope.cur, silent: scope.silent || name === 'Note' };
         // recurse into paragraphs of the inset
         child.forEach((para, poff) => {
           if (para.type.name === 'paragraph') {
             decorateParagraph(para, p + 1 + poff, true);
-            walkInsets(para, p + 1 + poff + 1, inner);
+            walkInsets(para, p + 1 + poff + 1, innerType, group);
           }
         });
       } else if (child.type.name === 'table') {
         child.forEach((row, roff) => row.forEach((cell, coff) => cell.forEach((para, paoff) => {
           const pp = p + 1 + roff + 1 + coff + 1 + paoff;
-          if (para.type.name === 'paragraph') { decorateParagraph(para, pp, true); walkInsets(para, pp + 1, floatType); }
+          if (para.type.name === 'paragraph') { decorateParagraph(para, pp, true); walkInsets(para, pp + 1, floatType, { cur: scope.cur, silent: scope.silent }); }
         })));
       } else if (child.type.name === 'math_display') {
         const h = parseFormula(String(child.attrs.latex));
-        const n = h.type === 'simple' || h.type === 'none' || h.type === 'unknown' ? 0 : h.type === 'equation' ? (h.numberedRows[0] === true ? 1 : 0) : h.type === 'multline' ? (h.numberedRows.some(x => x === true) ? 1 : 0) : h.numberedRows.filter(x => x === true).length;
-        if (n > 0) {
-          const nums: string[] = [];
-          for (let i = 0; i < n; i++) nums.push(String(++c.eq));
-          decos.push(Decoration.node(p, p + child.nodeSize, { 'data-eqnum': nums.map(x => `(${x})`).join('\n') }));
+        const nums: string[] = [];
+        const eq = (num: string): LabelTarget => ({ counter: 'equation', num, title: '' });
+        if (h.type === 'equation' || h.type === 'multline') {
+          // one number for the whole formula, whichever row holds the label
+          if (h.type === 'equation' ? h.numberedRows[0] === true : h.numberedRows.some(x => x === true)) nums.push(String(++c.eq));
+          for (const l of h.labels) if (l) setLabel(l, scope, nums.length ? eq(nums[0]) : scope.cur);
+        } else if (h.type === 'simple' || h.type === 'none' || h.type === 'unknown') {
+          for (const l of h.labels) if (l) setLabel(l, scope);
+        } else {
+          // a number per numbered row; a label names its row's (an unnumbered row's: what was current)
+          h.numberedRows.forEach((x, r) => {
+            const num = x === true ? String(++c.eq) : null;
+            if (num) nums.push(num);
+            const l = h.labels[r];
+            if (l) setLabel(l, scope, num ? eq(num) : scope.cur);
+          });
         }
+        if (nums.length) decos.push(Decoration.node(p, p + child.nodeSize, { 'data-eqnum': nums.map(x => `(${x})`).join('\n') }));
       }
     });
   };
 
+  /** a list item's \ref (enumi … enumiv, each level after the one above it: 1, 1a, 1(a)i, 1(a)iA) */
+  const enumRef = (depth: number): string => {
+    const own = (d: number) => { const n = c.enumr[d] ?? 0; return d % 4 === 0 ? String(n) : d % 4 === 1 ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : d % 4 === 2 ? roman(n) : String.fromCharCode(64 + ((n - 1) % 26) + 1); };
+    return depth === 0 ? own(0) : depth === 1 ? own(0) + own(1) : own(0) + `(${own(1)})` + own(2) + (depth >= 3 ? own(3) : '');
+  };
+  /** \@currentlabel for the labels of the top-level paragraph being decorated (an item's, a theorem's; null: the heading's) */
+  let parCurrent: LabelTarget | null = null;
   const decorateParagraph = (para: PMNode, pos: number, inInset: boolean) => {
     const layout = para.attrs.layout as string;
     const depth = para.attrs.depth as number;
     const attrs: Record<string, string> = {};
     let cls = '';
+    if (!inInset) parCurrent = null;
     if (!inInset) {
       if (para.attrs.appendix && !appendix) { appendix = true; c.sec.fill(0); }   // \appendix restarts the top-level counter, lettered from here on
       const lvl = sectionLevel(layout);
@@ -136,7 +183,12 @@ function build(doc: PMNode): DecorationSet {
         const idx = lvl + 1;
         c.sec[idx]++;
         for (let i = idx + 1; i < c.sec.length; i++) c.sec[i] = 0;
-        if (lvl <= (liveDepth ?? editorContext.meta?.secnumdepth ?? 3)) attrs['data-label'] = secLabel(lvl);
+        if (lvl <= (liveDepth ?? editorContext.meta?.secnumdepth ?? 3)) {
+          attrs['data-label'] = secLabel(lvl);
+          // (the top level after \appendix is an appendix: cleveref's and hyperref's name for it)
+          const top = c.sec.findIndex((n, i) => i > 0 && n > 0) === idx;
+          secCurrent = { counter: appendix && top ? 'appendix' : layout.toLowerCase(), num: attrs['data-label'], title: para.textContent.trim() };
+        }
       }
     }
     // An enumerate environment at depth d stays open across deeper paragraphs (a nested list or a
@@ -148,6 +200,8 @@ function build(doc: PMNode): DecorationSet {
       if (!c.enumOpen[depth]) { c.enumr[depth] = 0; c.enumOpen[depth] = true; }
       c.enumr[depth] = (c.enumr[depth] ?? 0) + 1;
       attrs['data-label'] = ENUM_STYLES[depth % 4](c.enumr[depth]);
+      // \ref of an item: LaTeX's \theenumi, with the outer items' before it for a nested one (\p@enumii: 1a, 1(a)i)
+      parCurrent = { counter: 'item', num: enumRef(depth), title: '' };
     } else if (layout === 'Itemize') {
       attrs['data-label'] = ITEMIZE_BULLETS[depth % 4];
     } else if (layout === 'Description' || layout === 'Labeling') {
@@ -155,8 +209,11 @@ function build(doc: PMNode): DecorationSet {
     } else if (/^(Theorem|Lemma|Corollary|Proposition|Conjecture|Definition|Example|Problem|Exercise|Remark|Claim|Fact|Case|Proof|Axiom|Notation|Solution|Question)\*?$/.test(layout)) {
       // consecutive paragraphs of the same layout form one environment (LyX): one label, one number
       const continues = prevLayout === layout && prevDepth === depth;
-      if (!layout.endsWith('*') && layout !== 'Proof') { if (!continues) c.theorem++; if (!continues) attrs['data-label'] = `${layout} ${c.theorem}.`; }
-      else if (!continues) attrs['data-label'] = layout.replace(/\*$/, '') + '.';
+      if (!layout.endsWith('*') && layout !== 'Proof') {
+        if (!continues) { c.theorem++; attrs['data-label'] = `${layout} ${c.theorem}.`; thmCurrent = { counter: layout.toLowerCase(), num: String(c.theorem), title: '' }; }
+      }
+      else if (!continues) { attrs['data-label'] = layout.replace(/\*$/, '') + '.'; thmCurrent = null; }
+      parCurrent = thmCurrent;
       cls += ' lyx-theorem' + (continues ? ' lyx-theorem-cont' : '');
     }
     if (!inInset) {
@@ -167,6 +224,8 @@ function build(doc: PMNode): DecorationSet {
     if (Object.keys(attrs).length || cls) decos.push(Decoration.node(pos, pos + para.nodeSize, { ...attrs, ...(cls ? { class: cls.trim() } : {}) }));
     prevLayout = layout; prevDepth = depth;
   };
+  /** the group a top-level paragraph's labels are in */
+  const topScope = (): Scope => ({ cur: parCurrent ?? secCurrent, silent: false });
 
   // layout documents: the paragraphs of every text box (and the notes); lists restart per box
   const walkLayout = (node: PMNode, pos: number) => {
@@ -179,7 +238,7 @@ function build(doc: PMNode): DecorationSet {
       child.forEach((para, poff) => {
         if (para.type.name !== 'paragraph') return;
         decorateParagraph(para, p + 1 + poff, true);
-        walkInsets(para, p + 1 + poff + 1, null);
+        walkInsets(para, p + 1 + poff + 1, null, { cur: secCurrent, silent: false });
       });
     });
   };
@@ -188,8 +247,16 @@ function build(doc: PMNode): DecorationSet {
     if (para.type.name === 'ol_page') { walkLayout(para, off); return; }
     if (para.type.name !== 'paragraph') return;
     decorateParagraph(para, off, false);
-    walkInsets(para, off + 1, null);
+    walkInsets(para, off + 1, null, topScope());
   });
+  // every reference with what its labels name (by value: a decoration that did not change keeps its view as it is)
+  const style = JSON.stringify(refStyle);
+  for (const r of refs) {
+    let names: string[] = [];
+    try { names = referenceNames(JSON.parse(String(r.node.attrs.params || '[]'))); } catch { /* shown as written */ }
+    const olRef = JSON.stringify({ t: Object.fromEntries(names.flatMap(n => labels.has(n) ? [[n, labels.get(n)!]] : [])), s: style });
+    decos.push(Decoration.node(r.pos, r.pos + r.node.nodeSize, {}, { olRef }));
+  }
   return DecorationSet.create(doc, decos);
 }
 
@@ -200,22 +267,26 @@ function build(doc: PMNode): DecorationSet {
  * LaTeX's default numbers until its first edit; Document ▸ Settings changes it while it is open.
  */
 let liveDepth: number | null = null;
+/** how the open document writes formatted references (its \crossref_package, cleveref's options): what they print */
+let refStyle: RefStyle = DEFAULT_REF_STYLE;
 const views = new Set<EditorView>();
 export function setDocumentNumbering(headerLines: readonly string[]): void {
   const line = headerLines.find(l => l.startsWith('\\secnumdepth '));
   const d = line ? Number(line.slice(13)) : NaN;
   const next = Number.isFinite(d) ? d : null;
-  if (next === liveDepth) return;
+  const style = refStyleOf(headerLines);
+  if (next === liveDepth && JSON.stringify(style) === JSON.stringify(refStyle)) return;
   liveDepth = next;
+  refStyle = style;
   for (const view of views) if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(numberingKey, true).setMeta('addToHistory', false));
 }
 
-/** what of a paragraph's content build() looks at: its insets, tables and displayed formulas */
+/** what of a paragraph's content build() looks at: its insets, tables and displayed formulas, its labels and references */
 const COUNTED = new Set(['inset', 'table', 'math_display']);
-const counted = (par: PMNode) => nodesIn(par, n => COUNTED.has(n.type.name));
+const counted = (par: PMNode) => nodesIn(par, n => COUNTED.has(n.type.name) || (n.type.name === 'command' && (n.attrs.cmd === 'label' || n.attrs.cmd === 'ref')));
 /**
  * Whether a paragraph numbers as it did: the four attributes build() reads, and the very same
- * insets, tables and displayed formulas. Typing elsewhere in it changes no counter — the decorations
+ * insets, tables, displayed formulas, labels and references. Typing elsewhere in it changes no counter — the decorations
  * are mapped (localedit.ts), not built again (32 ms a keystroke in a 680-paragraph paper, measured).
  */
 function sameNumbering(a: PMNode, b: PMNode): boolean {
