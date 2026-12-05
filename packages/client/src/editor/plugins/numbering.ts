@@ -16,6 +16,17 @@ import { authorInitials, authorHue } from '../commentops';
 import type { EditorView } from 'prosemirror-view';
 export const numberingKey = new PluginKey<DecorationSet>('lyx-numbering');
 
+/**
+ * Layouts after which a paragraph is not indented (LyX's NextNoIndent, as stdsections / stdlists /
+ * stdlayouts.inc set it: LaTeX suppresses the indentation after a heading, and text right after a
+ * list or a quote continues its paragraph). The document's layouts say it when known.
+ */
+const NEXT_NO_INDENT = /^(Part|Chapter|Section|Subsection|Subsubsection|Paragraph|Itemize|Enumerate|Description|Labeling|Quotation|Quote|Verse|Verbatim)\*?$/;
+function noIndentRule(): (layout: string) => boolean {
+  const known = new Map((editorContext.meta?.layouts ?? []).map(l => [l.name, l.nextNoIndent]));
+  return layout => known.get(layout) ?? NEXT_NO_INDENT.test(layout);
+}
+
 interface Counters { sec: number[]; enumr: number[]; enumOpen: boolean[]; figure: number; table: number; foot: number; eq: number; theorem: number }
 
 function build(doc: PMNode): DecorationSet {
@@ -23,6 +34,18 @@ function build(doc: PMNode): DecorationSet {
   const c: Counters = { sec: [0, 0, 0, 0, 0, 0, 0], enumr: [0, 0, 0, 0, 0, 0, 0, 0, 0], enumOpen: [false, false, false, false, false, false, false, false, false], figure: 0, table: 0, foot: 0, eq: 0, theorem: 0 };
   let appendix = false;
   let prevLayout = '', prevDepth = 0;
+  /** the top-level paragraphs so far (layout, depth): whether one is indented depends on those before it */
+  const tops: { layout: string; depth: number }[] = [];
+  const nextNoIndent = noIndentRule();
+  /** LyX TextMetrics::leftMargin: no indentation after a NextNoIndent layout at the same depth (Text::depthHook) */
+  const afterNoIndent = (layout: string, depth: number): boolean => {
+    const last = tops.length - 1;
+    if (last < 0 || tops[last].depth < depth) return false;
+    let hook = last;
+    while (hook > 0 && tops[hook].depth > depth) hook--;
+    if (tops[hook].depth > depth) return false;
+    return tops[hook].layout === layout ? hook !== last && nextNoIndent(tops[last].layout) : nextNoIndent(tops[hook].layout);
+  };
   const notes = new Map<string, { node: PMNode; n: number }>();
   const secLabel = (level: number) => {
     const parts: string[] = [];
@@ -53,7 +76,8 @@ function build(doc: PMNode): DecorationSet {
           if (ft === 'figure') { c.figure++; label = `Figure ${c.figure}:`; }
           else if (ft === 'table') { c.table++; label = `Table ${c.table}:`; }
           else label = `${ft[0].toUpperCase()}${ft.slice(1)}:`;
-          decos.push(Decoration.node(p, p + child.nodeSize, { 'data-caption-label': label }));
+          // (--caption-label: the label for the caption's first paragraph's ::before, which attr() cannot reach — it reads the paragraph's own attributes)
+          decos.push(Decoration.node(p, p + child.nodeSize, { 'data-caption-label': label, style: `--caption-label:${JSON.stringify(label)}` }));
         } else if (name === 'Note' && arg === 'Comment') {
           // comment thread headers: "Name (2026-08-26 14:03):" — shown as an avatar + name + time line
           // (the avatar and the muted time come from the attributes; the parentheses and the colon are
@@ -134,6 +158,10 @@ function build(doc: PMNode): DecorationSet {
       if (!layout.endsWith('*') && layout !== 'Proof') { if (!continues) c.theorem++; if (!continues) attrs['data-label'] = `${layout} ${c.theorem}.`; }
       else if (!continues) attrs['data-label'] = layout.replace(/\*$/, '') + '.';
       cls += ' lyx-theorem' + (continues ? ' lyx-theorem-cont' : '');
+    }
+    if (!inInset) {
+      if (layout === 'Standard' && afterNoIndent(layout, depth)) cls += ' lyx-nextnoindent';
+      tops.push({ layout, depth });
     }
     if (para.attrs.align) attrs['data-align'] = para.attrs.align;
     if (Object.keys(attrs).length || cls) decos.push(Decoration.node(pos, pos + para.nodeSize, { ...attrs, ...(cls ? { class: cls.trim() } : {}) }));

@@ -967,6 +967,8 @@ export interface LayoutDescription {
   isEnvironment: boolean;
   isCommand: boolean;
   inTitle: boolean;
+  /** LyX NextNoIndent: the paragraph after it starts without indentation (a heading, a list, a quote) */
+  nextNoIndent: boolean;
   obsoletedBy?: string;
 }
 
@@ -1037,7 +1039,7 @@ export function describeLayouts(dc: DocumentClass): LayoutDescription[] {
       name: s.name, category: s.category, labelType: s.labelType, labelString: s.labelString, tocLevel: s.tocLevel,
       latexType: s.latexType, latexName: s.latexName, isNumbered: s.labelCounter !== '' && s.labelType !== 'No_Label',
       isEnvironment: s.latexType !== 'Paragraph' && s.latexType !== 'Command', isCommand: s.latexType === 'Command',
-      inTitle: s.inTitle, obsoletedBy: s.obsoletedBy,
+      inTitle: s.inTitle, nextNoIndent: s.nextNoIndent, obsoletedBy: s.obsoletedBy,
     });
   }
   return out;

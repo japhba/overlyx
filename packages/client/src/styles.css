@@ -567,7 +567,7 @@ html[data-justify] .lyx-editor > .lyx-par:not([data-align]):is([data-layout="Sta
 .lyx-par[data-align="right"] { text-align: right; }
 .lyx-par[data-align="left"] { text-align: left; }
 .lyx-par.lyx-layout-standard { text-indent: 1.4em; }
-.lyx-par.lyx-layout-standard[data-noindent="1"] { text-indent: 0; }
+.lyx-par.lyx-layout-standard[data-noindent="1"], .lyx-par.lyx-layout-standard.lyx-nextnoindent { text-indent: 0; }
 /* Paragraph separation "Vertical space" (editor/paragraphsep.ts): flush left, \defskip between paragraphs */
 html[data-par-sep] .lyx-editor > .lyx-par.lyx-layout-standard { text-indent: 0; }
 html[data-par-sep] .lyx-editor > .lyx-par + .lyx-par.lyx-layout-standard { margin-top: calc(var(--ol-pt) * 6); }
@@ -764,7 +764,7 @@ html[data-theme="dark"][data-dark-pages] .lyx-inset-note-note > .inset-box > .in
 .lyx-inset-caption > .inset-box { display: block; border: 0; padding: 2px 0; background: transparent; }
 .lyx-inset-caption > .inset-box > .inset-content, .lyx-inset-caption > .inset-box > .inset-content > .lyx-par:first-child { display: block; }
 .lyx-inset-caption > .inset-box > .inset-label { display: none; }
-.lyx-inset-caption[data-caption-label] > .inset-box > .inset-content > .lyx-par:first-child::before { content: attr(data-caption-label) " "; }
+.lyx-inset-caption[data-caption-label] > .inset-box > .inset-content > .lyx-par:first-child::before { content: var(--caption-label, "") " "; }
 .lyx-inset-caption > .inset-box > .inset-content > .lyx-par:first-child::before { content: "Caption: "; font-weight: 700; }
 .lyx-inset-caption[data-caption-label] > .inset-box > .inset-content > .lyx-par:first-child::before { font-weight: 700; }
 .lyx-inset-caption > .inset-box > .inset-content > .lyx-par { font-size: 0.95em; text-align: center; }

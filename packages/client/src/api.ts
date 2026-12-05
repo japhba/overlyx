@@ -82,7 +82,7 @@ export interface ShareInfo { name?: string; title?: string | null; owner: { id: 
   sharedKinds?: Record<string, 'folder' | 'file' | null>;
   /** anyone may view it at its address and clone it, no account needed; `visitors`: who opened it so */
   public?: boolean; visitors?: number }
-export interface LayoutInfo { name: string; category?: string; labelType?: string; tocLevel?: number; latexType?: string; latexName?: string; isNumbered?: boolean }
+export interface LayoutInfo { name: string; category?: string; labelType?: string; tocLevel?: number; latexType?: string; latexName?: string; isNumbered?: boolean; nextNoIndent?: boolean }
 export interface TexHeading { level: number; text: string; n: number; num?: string; starred: boolean }
 export interface SyncBox { page: number; x: number; y: number; h: number; v: number; W: number; H: number }
 export interface BibItem { key: string; author: string; year: string; title: string }
