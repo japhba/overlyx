@@ -18,6 +18,7 @@ import { api, type PMJSON } from '../../api';
 import { InlineModelPicker, inlineModelLabel, ownInlineAi } from '../../app/AgentModelPicker';
 import { getPrefs, setPref } from '../../prefs';
 import { editorContext, viewDocId } from '../context';
+import { usableModel } from './servermodel';
 import { currentParagraph } from '../commands';
 import { nodeText } from '../cliptext';
 import { renderFragment, isInlineFragment } from './render';
@@ -102,7 +103,7 @@ class RewritePanel {
     // models first (each with its AA intelligence index and measured response time), then the
     // account's providers (app/AgentModelPicker.tsx)
     this.picker = this.dom.querySelector('.ai-model') as HTMLElement;
-    const pick = () => render(h(InlineModelPicker, { server: editorContext.ai ?? null, value: getPrefs().aiModel, placement: 'down', onChange: (k: string) => { setPref('aiModel', k); pick(); } }), this.picker);
+    const pick = () => render(h(InlineModelPicker, { server: editorContext.ai ?? null, value: usableModel(getPrefs().aiModel, editorContext.ai).model ?? '', placement: 'down', onChange: (k: string) => { setPref('aiModel', k); pick(); } }), this.picker);
     pick();
     this.status = this.dom.querySelector('.ai-status')!;
     this.preview = this.dom.querySelector('.ai-preview')!;
@@ -183,7 +184,8 @@ class RewritePanel {
     this.ctrl?.abort();
     const ac = this.ctrl = new AbortController();
     // the busy status names the model and counts the seconds (a thinking model can take 10 s+)
-    const modelId = getPrefs().aiModel || editorContext.ai?.model || '';
+    const model = usableModel(getPrefs().aiModel, editorContext.ai).model;
+    const modelId = model || editorContext.ai?.model || '';
     const label = inlineModelLabel(modelId) ?? editorContext.ai?.models.find(m => m.id === modelId)?.label ?? (modelId.replace(/^\w+:/, '') || 'the model');
     const t0 = Date.now();
     this.setStatus(`Asking ${label}…`, 'busy');
@@ -191,7 +193,6 @@ class RewritePanel {
     const t = this.target;
     const docId = t.kind === 'text' ? viewDocId(t.view) : t.kind === 'source' ? t.docId : (t.view ? viewDocId(t.view) : editorContext.docId ?? '');
     try {
-      const model = getPrefs().aiModel || undefined;
       const history = this.history.length ? this.history.slice(-5) : undefined;
       const r = t.kind === 'text'
         ? await api.aiRewrite(docId, { instruction, content: t.content, layout: t.layout, before: t.before, after: t.after, model, history }, ac.signal)

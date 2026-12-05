@@ -236,6 +236,8 @@ function loadOwn(fresh = false): Promise<{ status: AgentStatus | null; models: P
 }
 /** Whether the account has a provider of its own for the inline AI (works without the server's key); loads it once when unknown. */
 export async function ownInlineAi(): Promise<boolean> { return !!(await loadOwn()).status?.authenticated; }
+/** The providers the account has connected (Settings ▸ AI: where a typed-in model id can run). */
+export async function ownProviders(): Promise<AgentProvider[]> { return connectedProviders((await loadOwn()).status); }
 
 let lastLabels = new Map<string, string>();
 /** A model's name for a stored choice (`provider:id` or a bare OpenRouter id), as the last picker listed it. */

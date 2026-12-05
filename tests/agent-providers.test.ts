@@ -205,18 +205,18 @@ describe('the provider proxy', () => {
 
 describe('the inline AI on the account\'s own providers (the ⌘J picker)', () => {
   it('reads the picker\'s choice: the server\'s key for bare ids, the account\'s providers by prefix', () => {
-    expect(pickRoute('google/gemini-9', 'x/default', owner.id)).toEqual({ provider: 'overlyx', model: 'google/gemini-9' });
-    expect(pickRoute('overlyx:google/gemini-9', 'x/default', owner.id)).toEqual({ provider: 'overlyx', model: 'google/gemini-9' });
-    expect(pickRoute(undefined, 'x/default', owner.id)).toEqual({ provider: 'overlyx', model: 'x/default' });
-    expect(pickRoute('openrouter:anthropic/claude-sonnet-9', 'x/default', owner.id)).toMatchObject({ provider: 'openrouter', model: 'anthropic/claude-sonnet-9' });
-    expect(() => pickRoute('anthropic:claude-x', 'x/default', other.id)).toThrow(/no Anthropic API key/);
+    expect(pickRoute('google/gemini-3.5-flash-lite', 'x/default', owner)).toEqual({ provider: 'overlyx', model: 'google/gemini-3.5-flash-lite' });
+    expect(pickRoute('overlyx:google/gemini-3.5-flash-lite', 'x/default', owner)).toEqual({ provider: 'overlyx', model: 'google/gemini-3.5-flash-lite' });
+    expect(pickRoute(undefined, 'x/default', owner)).toEqual({ provider: 'overlyx', model: 'x/default' });
+    expect(pickRoute('openrouter:anthropic/claude-sonnet-9', 'x/default', owner)).toMatchObject({ provider: 'openrouter', model: 'anthropic/claude-sonnet-9' });
+    expect(() => pickRoute('anthropic:claude-x', 'x/default', other)).toThrow(/no Anthropic API key/);
   });
 
   it('asks the chosen provider with the account\'s key', async () => {
     await setKey(other.id, 'anthropic', 'sk-ant-good-olga');
     await setKey(other.id, 'openrouter', 'sk-or-good-olga');
     await setKey(other.id, 'openai', 'sk-good-olga');
-    const ask = (model: string) => chat([{ role: 'system', content: 'be brief' }, { role: 'user', content: 'hi' }], { route: pickRoute(model, 'x/default', other.id) });
+    const ask = (model: string) => chat([{ role: 'system', content: 'be brief' }, { role: 'user', content: 'hi' }], { route: pickRoute(model, 'x/default', other) });
     expect(await ask('anthropic:claude-test-9')).toBe('ok');
     expect(await ask('openrouter:google/gemini-9-pro')).toBe('or:google/gemini-9-pro:Bearer sk-or-good-olga');
     expect(await ask('openai:gpt-9')).toBe('oa:gpt-9');

@@ -6,6 +6,7 @@
 import { api } from '../../api';
 import { getPrefs } from '../../prefs';
 import { editorContext } from '../context';
+import { usableModel } from './servermodel';
 import { mathCursorListeners, mathFocusListeners, type LyxMathField } from '../lyxmath/field';
 
 const CURSOR = '⟦CURSOR⟧';
@@ -45,7 +46,7 @@ export function installMathAssist(): void {
     const ac = ctrl = new AbortController();
     editorContext.aiBusy?.(true);
     try {
-      const r = await api.aiComplete(docId, { kind: 'math', before, after, formula, paragraph, model: getPrefs().aiCompletionModel || undefined }, ac.signal);
+      const r = await api.aiComplete(docId, { kind: 'math', before, after, formula, paragraph, model: usableModel(getPrefs().aiCompletionModel, editorContext.ai).model }, ac.signal);
       if (ac.signal.aborted) return;
       if (cache.size > 60) cache.clear();
       cache.set(key, r.text);

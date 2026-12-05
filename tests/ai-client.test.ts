@@ -10,6 +10,7 @@ import { schema, renderHullSource, parseFormula } from '../packages/core/src/ind
 import { completionContext } from '../packages/client/src/editor/ai/complete.ts';
 import { formulaWithCursor } from '../packages/client/src/editor/ai/mathassist.ts';
 import { injectGhost } from '../packages/client/src/editor/lyxmath/field.ts';
+import { usableModel } from '../packages/client/src/editor/ai/servermodel.ts';
 
 const par = (text: string, layout = 'Standard') => schema.nodes.paragraph.create({ layout, depth: 0 }, text ? schema.text(text) : undefined);
 const doc = (...pars: ReturnType<typeof par>[]) => schema.nodes.doc.create(null, pars);
@@ -85,5 +86,22 @@ describe('IDE-style suggestion handling', async () => {
     expect(typedSince(req, { pos: 14, before: 'Elsewhere now', after: '' })).toBeNull();
     expect(typedSince(req, { pos: 12, before: 'The chaos is ', after: '' })).toBeNull();   // positions and text disagree (a formula was inserted)
     expect(typedSince(req, { pos: 14, before: 'The chaos is ', after: 'changed' })).toBeNull();
+  });
+});
+
+describe('usableModel (a stored choice the server\'s key would refuse goes as the default)', () => {
+  const ai = { serverModels: ['google/listed', 'google/default'], anyModel: false };
+  it('keeps listed models, own providers and an administrator\'s choice; drops unlisted ids on the server\'s key', () => {
+    expect(usableModel('', ai)).toEqual({ model: undefined, dropped: null });
+    expect(usableModel('google/listed', ai)).toEqual({ model: 'google/listed', dropped: null });
+    expect(usableModel('overlyx:google/listed', ai)).toEqual({ model: 'overlyx:google/listed', dropped: null });
+    expect(usableModel('openai/o9-pro', ai)).toEqual({ model: undefined, dropped: 'openai/o9-pro' });
+    expect(usableModel('overlyx:openai/o9-pro', ai)).toEqual({ model: undefined, dropped: 'openai/o9-pro' });
+    expect(usableModel('deepseek/r9:free', ai)).toEqual({ model: undefined, dropped: 'deepseek/r9:free' });
+    expect(usableModel('openrouter:openai/o9-pro', ai)).toEqual({ model: 'openrouter:openai/o9-pro', dropped: null });
+    expect(usableModel('anthropic:claude-x', ai)).toEqual({ model: 'anthropic:claude-x', dropped: null });
+    expect(usableModel('openai/o9-pro', { ...ai, anyModel: true }).model).toBe('openai/o9-pro');
+    // the server's answer not there yet: sent as it is (the server decides)
+    expect(usableModel('openai/o9-pro', null).model).toBe('openai/o9-pro');
   });
 });

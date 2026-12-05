@@ -3752,8 +3752,16 @@ blend.
     AI assistance) enables it; it is a plain on/off switch for autocomplete (text and formulas
     together), nothing else — rewriting stays on ⌘J / the Tools menu.
   * *Models* — Preferences ▸ Models chooses the model for ⌘J (rewrite) and for autocomplete separately (a
-    list with measured notes, or any OpenRouter id typed in); the choice is per browser and sent with
-    each request (`model`, validated on the server); the server defaults apply otherwise.
+    list with measured notes, or the account's own providers); the choice is kept with the account and
+    sent with each request (`model`); the server defaults apply otherwise. On the server's own key
+    the server runs only the listed models and its configured defaults (ai.ts `pickModel`, the one
+    place a request's model becomes a model that key pays for — rewrite, autocomplete, handwriting);
+    any OpenRouter id only for an administrator (`users.is_admin`), anybody else is refused (403).
+    An account's own keys run any id: "Other model id…" for autocomplete is offered to an
+    administrator (the server's key) and to an account with its own OpenRouter key (stored as
+    `openrouter:<id>`), to nobody else. A typed-in id stored from before that rule is sent as the
+    server's default instead (client `editor/ai/servermodel.ts`, from `/ai/status` `serverModels`,
+    `anyModel`), and Settings ▸ AI says so under the picker.
 * **Cursor memory**: a document reopens with the cursor where it was the last time it was open in
   this browser (`localStorage.ol.cursor:<doc>`, `packages/client/src/editor/cursormemory.ts`; the text
   before the cursor is used to find the place again when the document changed meanwhile).

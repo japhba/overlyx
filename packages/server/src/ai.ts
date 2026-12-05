@@ -34,7 +34,7 @@ export interface ModelInfo {
   /** response time on a ⌘K-sized rewrite (measured 2026-09-02, scratch/ai-rewrite-bench.mjs) */
   speed: string;
 }
-/** Models offered in the pickers (any OpenRouter id may still be typed in). */
+/** Models offered in the pickers (on the server's key: these and the configured defaults — serverModels; an administrator, or an account's own key, may run any id). */
 export const MODELS: ModelInfo[] = [
   { id: 'google/gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite', aa: 26, speed: '~1 s', note: 'no thinking, follows the document’s notation (default)' },
   { id: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', aa: 7, speed: '0.6–0.7 s', note: 'fastest and cheapest; fine for simple edits' },
@@ -45,14 +45,29 @@ export const MODELS: ModelInfo[] = [
   { id: 'openai/gpt-5.4-nano', label: 'GPT-5.4 nano', aa: 38, speed: '~1.5 s', note: 'OpenAI’s fast one' },
   { id: 'google/gemini-3.7-flash', label: 'Gemini 3.7 Flash', aa: 56, speed: '7–15 s', note: 'thinks hard — only for difficult rewrites' },
 ];
-export function aiStatus(): { available: boolean; model: string; completionModel: string; inkModel: string; models: ModelInfo[] } {
-  return { available: aiAvailable(), model: config.ai.model, completionModel: config.ai.completionModel, inkModel: config.ai.inkModel, models: MODELS };
+/** who asks for a model (req.user): an administrator (users.is_admin) may run any model on the server's key */
+export interface Asker { id: number; isAdmin?: boolean }
+/** The models the server's key runs for everyone: the listed ones and the configured defaults. */
+export function serverModels(): string[] {
+  return [...new Set([...MODELS.map(m => m.id), config.ai.model, config.ai.completionModel, config.ai.inkModel, config.ai.speechModel])];
 }
-/** A model id chosen in the client, if it looks like an OpenRouter id; else the server's default. */
-export function pickModel(requested: unknown, fallback: string): string {
+export function aiStatus(asker?: Asker): { available: boolean; model: string; completionModel: string; inkModel: string; models: ModelInfo[]; serverModels: string[]; anyModel: boolean } {
+  return { available: aiAvailable(), model: config.ai.model, completionModel: config.ai.completionModel, inkModel: config.ai.inkModel, models: MODELS, serverModels: serverModels(), anyModel: !!asker?.isAdmin };
+}
+/**
+ * A model id chosen in the client for the server's key — the one place where a request's model becomes
+ * a model the server's OpenRouter key pays for (⌘J rewrite and autocomplete through pickRoute, the pen's
+ * handwriting): nothing or something not shaped like an OpenRouter id → `fallback`; one of serverModels
+ * → it; any other id only for an administrator — anybody else is refused (403): the server's key is
+ * not theirs to spend on the most expensive model of OpenRouter's catalogue. Their own keys take any
+ * id (pickRoute). No asker counts as no administrator.
+ */
+export function pickModel(requested: unknown, fallback: string, asker?: Asker): string {
   if (typeof requested !== 'string') return fallback;
   const id = requested.trim();
-  return /^[a-z0-9-]+\/[a-z0-9._:-]+$/i.test(id) && id.length <= 80 ? id : fallback;
+  if (!(/^[a-z0-9-]+\/[a-z0-9._:-]+$/i.test(id) && id.length <= 80)) return fallback;
+  if (asker?.isAdmin || serverModels().includes(id)) return id;
+  throw new AiError(`${id} is not one of the models this server offers on its own key — choose one of the listed models, or add your own OpenRouter key in the model menu (Settings ▸ AI) to use any model.`, 403);
 }
 
 /**
@@ -63,18 +78,19 @@ export function pickModel(requested: unknown, fallback: string): string {
  */
 export type AiProvider = 'overlyx' | AgentProvider;
 export interface AiRoute { provider: AiProvider; model: string; userId?: number }
-export function pickRoute(requested: unknown, fallback: string, userId?: number): AiRoute {
+export function pickRoute(requested: unknown, fallback: string, asker?: Asker): AiRoute {
   const s = typeof requested === 'string' ? requested.trim() : '';
   const i = s.indexOf(':');
   const provider = s.slice(0, i);
   if (i > 0 && (provider === 'overlyx' || isAgentProvider(provider))) {
     const model = s.slice(i + 1);
-    if (provider === 'overlyx') return { provider, model: pickModel(model, fallback) };
+    if (provider === 'overlyx') return { provider, model: pickModel(model, fallback, asker) };
+    const userId = asker?.id;
     if (userId === undefined || !/^[\w.:/-]{1,120}$/.test(model)) throw new AiError('That model cannot be used here.', 400);
     if (provider !== 'chatgpt' && !keyOf(userId, provider)) throw new AiError(`There is no ${PROVIDER_NAMES[provider]} key on your account — add it from the model menu.`, 400);
     return { provider, model, userId };
   }
-  return { provider: 'overlyx', model: pickModel(s || undefined, fallback) };
+  return { provider: 'overlyx', model: pickModel(s || undefined, fallback, asker) };
 }
 /** A route needs the server's OpenRouter key. */
 export const usesServerKey = (r: AiRoute) => r.provider === 'overlyx';
@@ -311,8 +327,8 @@ export interface RewriteRequest {
   instruction: string; content: PMJSON[]; layout?: string;
   /** model chosen in the client's picker: `provider:model` (pickRoute) or an OpenRouter id on the server's key (validated; the server default otherwise) */
   model?: string;
-  /** the account asking: its own providers may be chosen */
-  userId?: number;
+  /** the account asking: its own providers may be chosen; an administrator may run any model on the server's key (pickModel) */
+  user?: Asker;
   /** text of the paragraph before / after the cursor (locates the cursor in the document when nothing is selected) */
   before?: string; after?: string;
   math?: { latex: string; display: boolean; selection?: string };
@@ -334,7 +350,7 @@ function historySection(history: RewriteRequest['history']): string {
 export async function rewrite(doc: OpenDoc, req: RewriteRequest, signal?: AbortSignal): Promise<RewriteResult> {
   const instruction = req.instruction.trim();
   if (!instruction) throw new AiError('Say what to do with the passage.', 400);
-  const route = pickRoute(req.model, config.ai.model, req.userId);
+  const route = pickRoute(req.model, config.ai.model, req.user);
   const docText = await doc.textAsync();
   const macros = macroLines(doc);
   if (req.source) {
@@ -389,7 +405,7 @@ Rules:
 - Use the document's macros and notation (a macro list and the surrounding text are given). Never repeat what is before the cursor; do not write what is already after it.
 - If the formula is complete or no sensible continuation exists, reply with nothing at all.`;
 
-export interface CompleteRequest { kind: 'text' | 'math'; before: string; after: string; /** math: the formula so far with the cursor, and the paragraph text around it */ formula?: string; paragraph?: string; /** model chosen in the client's preferences */ model?: string }
+export interface CompleteRequest { kind: 'text' | 'math'; before: string; after: string; /** math: the formula so far with the cursor, and the paragraph text around it */ formula?: string; paragraph?: string; /** model chosen in the client's preferences: an id on the server's key, or `openrouter:id` on the account's own key (pickRoute) */ model?: string; /** the account asking (pickRoute) */ user?: Asker }
 export interface CompleteResult { text: string; nodes: PMJSON[] }
 
 /** A cached document context per document: the LaTeX source, refreshed at most every few seconds (typing pauses come often). */
@@ -413,16 +429,16 @@ export async function complete(doc: OpenDoc, req: CompleteRequest, signal?: Abor
   const preamble = bd > 0 ? docText.slice(0, Math.min(bd, 1500)) : '';
   const loc = before.trim() ? locate(docText, before.slice(-400)) : null;
   const earlier = loc ? docText.slice(Math.max(bd > 0 ? bd : 0, loc.start - 3000), loc.start) : docText.slice(bd > 0 ? bd : 0, (bd > 0 ? bd : 0) + 3000);
-  const model = pickModel(req.model, config.ai.completionModel);
+  const route = pickRoute(req.model, config.ai.completionModel, req.user);
   if (req.kind === 'math') {
     const user = `## Document (for context)\n${preamble}\n…\n${earlier}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n## Text around the formula\n${(req.paragraph ?? before).slice(-2000)}\n\n## The formula so far\n${req.formula ?? before + CURSOR + after}\n\nReply with the continuation at ${CURSOR} only.`;
-    const reply = cleanReply(await chat([{ role: 'system', content: COMPLETE_MATH_SYSTEM }, { role: 'user', content: user }], { model, temperature: 0.1, maxTokens: 80, signal, title: 'OverLyX autocomplete' }));
+    const reply = cleanReply(await chat([{ role: 'system', content: COMPLETE_MATH_SYSTEM }, { role: 'user', content: user }], { route, temperature: 0.1, maxTokens: 80, signal, title: 'OverLyX autocomplete' }));
     const text = reply.replace(/^\$+|\$+$/g, '').replace(/^\\\[|\\\]$/g, '').replace(/\n/g, ' ').trim();
     return { text, nodes: [] };
   }
   const sentence = sentenceSoFar(before);
   const user = `## Document (for context)\n${preamble}\n…\n${earlier}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n## Text at the cursor\n${before}${CURSOR}${after}\n\n## Sentence so far (repeat it verbatim, then continue)\n${sentence}\n\nReply with the sentence so far followed by its continuation.`;
-  const raw = await chat([{ role: 'system', content: COMPLETE_TEXT_SYSTEM }, { role: 'user', content: user }], { model, temperature: 0.2, maxTokens: 200, signal, title: 'OverLyX autocomplete' });
+  const raw = await chat([{ role: 'system', content: COMPLETE_TEXT_SYSTEM }, { role: 'user', content: user }], { route, temperature: 0.2, maxTokens: 200, signal, title: 'OverLyX autocomplete' });
   if (process.env.OVERLYX_AI_DEBUG) console.log('[ai] debug: before=' + JSON.stringify(before.slice(-60)) + ' raw=' + JSON.stringify(raw.slice(0, 200)));
   // a leading space is meaningful here (the reply starts a new word): keep it, drop the rest of the trimming
   let text = raw.replace(/\r\n/g, '\n');
@@ -527,6 +543,8 @@ export interface InkRequest {
   /** handwritten notes, not a formula (the lasso's Convert to text): plain text, its math as $…$ */
   notes?: boolean;
   model?: unknown;
+  /** the account asking (pickModel) */
+  user?: Asker;
 }
 
 /** at most this many characters of PNG data URL (about 1.5 MB of image) */
@@ -608,14 +626,14 @@ export async function recognizeInk(req: InkRequest, signal?: AbortSignal): Promi
     const reply = await chat([
       { role: 'system', content: NOTES_PROMPT },
       { role: 'user', content: [{ type: 'text', text: 'The handwritten notes:' }, { type: 'image_url', image_url: { url: image } }] },
-    ], { model: pickModel(req.model, config.ai.inkModel), temperature: 0, maxTokens: 1200, signal, title: 'OverLyX ink notes' });
+    ], { model: pickModel(req.model, config.ai.inkModel, req.user), temperature: 0, maxTokens: 1200, signal, title: 'OverLyX ink notes' });
     return parseNotesReply(reply);
   }
   const mode = req.text ? ' The cursor is inside \\text{…}: transcribe what is written as plain text (no math commands).' : '';
   const reply = await chat([
     { role: 'system', content: INK_PROMPT },
     { role: 'user', content: [{ type: 'text', text: where + mode }, { type: 'image_url', image_url: { url: image } }] },
-  ], { model: pickModel(req.model, config.ai.inkModel), temperature: 0, maxTokens: 400, signal, title: 'OverLyX ink' });
+  ], { model: pickModel(req.model, config.ai.inkModel, req.user), temperature: 0, maxTokens: 400, signal, title: 'OverLyX ink' });
   return parseInkReply(reply);
 }
 

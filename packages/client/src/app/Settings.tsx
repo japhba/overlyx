@@ -53,7 +53,8 @@ import { EditorStyles } from './EditorStyles';
 import { TextStylesPanel } from './TextStyles';
 import { REWRITE_KEY } from '../editor/ai/rewrite';
 import { Dialog, uiAlert } from './Dialogs';
-import { InlineModelPicker } from './AgentModelPicker';
+import { InlineModelPicker, ownProviders } from './AgentModelPicker';
+import { usableModel } from '../editor/ai/servermodel';
 import { speechChoices, chooseHearer, hearerLabel } from '../deliverable/speechchoice';
 import { AUTO_BUILD_CHOICES, AUTO_BUILD_DELAYS } from './pdfstatus';
 import { FOLLOW_DOCUMENT, GOOGLE_FACE, editorFace } from '../fonts/catalog';
@@ -141,23 +142,36 @@ const Switch = ({ checked, disabled, onChange, data }: { checked: boolean; disab
   </label>
 );
 
-/** A model choice: the server's default, one of the offered models, or a typed-in id. */
-function ModelPicker({ value, fallback, models, onChange, pref }: { value: string; fallback: string; models: AiModelInfo[]; onChange: (v: string) => void; pref: string }) {
+/**
+ * A model choice: the server's default, one of the offered models, or a typed-in OpenRouter id — offered
+ * only where it would run (`typed`): on the server's key for an administrator, on the account's own
+ * OpenRouter key (stored as `openrouter:id`) for anybody who has one; nowhere else (server ai.ts pickModel).
+ */
+function ModelPicker({ value, fallback, models, onChange, pref, typed }: { value: string; fallback: string; models: AiModelInfo[]; onChange: (v: string) => void; pref: string; typed: 'server' | 'own' | null }) {
+  const own = value.startsWith('openrouter:');
   const known = !value || models.some(m => m.id === value);
-  const [custom, setCustom] = useState(!known);
+  // (typing: "Other model id…" chosen, nothing typed yet)
+  const [typing, setTyping] = useState(false);
+  const custom = typing || !known;
   const cur = models.find(m => m.id === (value || fallback));
   return (
     <div class="model-row" style="display:flex;flex-direction:column;gap:4px">
-      <select data-pref={pref} value={custom ? '__custom' : value} onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '__custom') { setCustom(true); return; } setCustom(false); onChange(v); }}>
+      <select data-pref={pref} value={custom ? '__custom' : value} onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '__custom') { setTyping(true); return; } setTyping(false); onChange(v); }}>
         <option value="">Server default{fallback ? ` (${models.find(m => m.id === fallback)?.label ?? fallback})` : ''}</option>
         {models.map(m => <option key={m.id} value={m.id}>{m.label} — AA {m.aa ?? '?'} · {m.speed} — {m.note}</option>)}
-        <option value="__custom">Other model id…</option>
+        {(typed || custom) && <option value="__custom">{typed === 'own' ? 'Other model id, on your OpenRouter key…' : 'Other model id…'}</option>}
       </select>
-      {custom && <input type="text" data-pref-custom={pref} placeholder="provider/model-id (OpenRouter)" value={value} onInput={e => onChange((e.target as HTMLInputElement).value.trim())} />}
+      {custom && <input type="text" data-pref-custom={pref} placeholder="provider/model-id (OpenRouter)" value={own ? value.slice('openrouter:'.length) : value} onInput={e => { const v = (e.target as HTMLInputElement).value.trim(); onChange(v && typed === 'own' ? `openrouter:${v}` : v); }} />}
+      {custom && own && <span class="sub">On your own OpenRouter key</span>}
       {!custom && cur && value && <span class="sub">{cur.id}</span>}
     </div>
   );
 }
+
+/** Settings ▸ AI under a model picker: a choice from before that this server's key does not run (editor/ai/servermodel.ts), in plain words */
+const DroppedModel = ({ id, instead }: { id: string | null; instead: string }) => (id
+  ? <div class="set-over" data-model-dropped>You had chosen {id}. On its own key this server runs only the models listed here (any model only for its administrator), so {instead}, the server’s default, is used instead. Choose another model here — or add your own OpenRouter key in the Rewrite model menu to run any model on it.</div>
+  : null);
 
 /**
  * The sample under Settings ▸ Fonts, in the fonts chosen: the test document of
@@ -255,6 +269,11 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
   // who can transcribe spoken comments: asked again as the section opens (an OpenAI key may have been added since)
   const [speech, setSpeech] = useState(ai?.speech ?? null);
   useEffect(() => { if (section === 'ai') api.aiStatus().then(s => setSpeech(s.speech ?? null)).catch(() => {}); }, [section]);
+  // a typed-in autocomplete model runs on the server's key for an administrator, else on the account's own OpenRouter key
+  const [ownOpenRouter, setOwnOpenRouter] = useState(false);
+  useEffect(() => { if (section === 'ai') void ownProviders().then(ps => setOwnOpenRouter(ps.includes('openrouter'))); }, [section]);
+  const rewriteModel = usableModel(p.aiModel, ai), completionModel = usableModel(p.aiCompletionModel, ai);
+  const modelLabel = (id: string | undefined) => (id ? ai?.models.find(m => m.id === id)?.label ?? id : 'the default');
   const deviceSpeech = typeof window !== 'undefined' && !!((window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition);
 
   /* ------------------------------------------------------------ scopes */
@@ -481,13 +500,15 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
           </div>
         </Setting>
         <h3 class="set-group">Models</h3>
-        <p class="set-desc">Any OpenRouter model id works; the notes are from measurements on a real paper. {kept} What is sent: your instruction or the text around the cursor together with the document’s LaTeX source (so the model knows the notation, macros, citation keys) goes to the model through the OverLyX server. Nothing is written to the document without your Tab or Accept. The switches are also in the Tools menu, so the command palette finds them.</p>
+        <p class="set-desc">The listed models run on this server’s key{ai?.anyModel ? ' — and, as its administrator, any OpenRouter model id you type in' : ''}; with a key of your own (the Rewrite model menu) any model of that provider. The notes are from measurements on a real paper. {kept} What is sent: your instruction or the text around the cursor together with the document’s LaTeX source (so the model knows the notation, macros, citation keys) goes to the model through the OverLyX server. Nothing is written to the document without your Tab or Accept. The switches are also in the Tools menu, so the command palette finds them.</p>
         {/* the rewrite's picker is the ⌘J prompt's and the Agent panel's: the server's models, then your own providers */}
         <Setting id="aiModel" label={`Rewrite (${REWRITE_KEY})`}>
-          <div data-pref="aiModel"><InlineModelPicker server={ai ?? null} value={p.aiModel} onChange={v => setPref('aiModel', v)} placement="down" /></div>
+          <div data-pref="aiModel"><InlineModelPicker server={ai ?? null} value={rewriteModel.model ?? ''} onChange={v => setPref('aiModel', v)} placement="down" /></div>
+          <DroppedModel id={rewriteModel.dropped} instead={modelLabel(ai?.model)} />
         </Setting>
         <Setting id="aiCompletionModel" label="Autocomplete">
-          <ModelPicker value={p.aiCompletionModel} fallback={ai?.completionModel ?? ''} models={ai?.models ?? []} onChange={v => setPref('aiCompletionModel', v)} pref="aiCompletionModel" />
+          <ModelPicker value={completionModel.model ?? ''} fallback={ai?.completionModel ?? ''} models={ai?.models ?? []} onChange={v => setPref('aiCompletionModel', v)} pref="aiCompletionModel" typed={ai?.anyModel ? 'server' : ownOpenRouter ? 'own' : null} />
+          <DroppedModel id={completionModel.dropped} instead={modelLabel(ai?.completionModel)} />
         </Setting>
         <h3 class="set-group">Spoken comments</h3>
         <Setting id="speechEngine" label="Put into words by" hint={<span data-speech-now>What you say with the comment pen’s push to talk becomes a comment on the slide. Now: {hearerLabel(chooseHearer(p.speechEngine, speech, deviceSpeech), speech)}. {kept}</span>}>

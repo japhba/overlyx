@@ -59,6 +59,7 @@ import { setHistoryOpener } from './disknotice';
 import { AgentPanel, askAgentAbout } from './AgentPanel';
 import { panelAgents } from './ExternalAgents';
 import { inlineModelLabel } from './AgentModelPicker';
+import { usableModel } from '../editor/ai/servermodel';
 import { PdfPanel, stateFromBuild, EMPTY_PDF, type PdfState } from './PdfPanel';
 import { watchBuild, type BuildWatch } from './buildwatch';
 import { E2eKeyHost } from './E2eKeys';
@@ -1777,7 +1778,7 @@ function Workspace({ user, google, onSignIn, onLogout }: { user: User; google: b
       { label: 'Shortcut tips after mouse actions', checked: prefs.shortcutTips, action: () => setPref('shortcutTips', !prefs.shortcutTips) },
       { sep: true },
       { label: 'AI assistance ▸', sub: [
-        { label: ai === null ? 'Checking the server…' : ai.available ? `Models: ${(prefs.aiModel && inlineModelLabel(prefs.aiModel)) || prefs.aiModel || ai.model} (${REWRITE_KEY}) · ${prefs.aiCompletionModel || ai.completionModel} (autocomplete)` : 'Not configured on this server (OPENROUTER_API_KEY)', disabled: true },
+        { label: ai === null ? 'Checking the server…' : ai.available ? `Models: ${(m => (m && inlineModelLabel(m)) || m || ai.model)(usableModel(prefs.aiModel, ai).model)} (${REWRITE_KEY}) · ${usableModel(prefs.aiCompletionModel, ai).model || ai.completionModel} (autocomplete)` : 'Not configured on this server (OPENROUTER_API_KEY)', disabled: true },
         { label: 'Choose the models… (Settings)', action: () => setDialog({ name: 'preferences', arg: 'ai' }) },
         { label: 'Show the ✦ button on the toolbar (autocomplete on/off)', checked: prefs.aiButton, action: () => setPref('aiButton', !prefs.aiButton) },
         { sep: true },

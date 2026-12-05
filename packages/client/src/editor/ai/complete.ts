@@ -23,6 +23,7 @@ import { getPrefs } from '../../prefs';
 import { editorContext, viewDocId } from '../context';
 import { nodeText } from '../cliptext';
 import { renderFragment } from './render';
+import { usableModel } from './servermodel';
 
 export interface Ghost {
   pos: number;
@@ -260,7 +261,7 @@ export function aiCompletePlugin(): Plugin<CompleteState> {
         editorContext.aiBusy?.(true);
         let shown = false;
         try {
-          const r = await api.aiComplete(viewDocId(view), { kind: 'text', before: ctx.before, after: ctx.after, model: getPrefs().aiCompletionModel || undefined }, ac.signal);
+          const r = await api.aiComplete(viewDocId(view), { kind: 'text', before: ctx.before, after: ctx.after, model: usableModel(getPrefs().aiCompletionModel, editorContext.ai).model }, ac.signal);
           if (ac.signal.aborted) return;
           if (cache.size > 80) cache.clear();
           cache.set(cacheKey(ctx), r.nodes);

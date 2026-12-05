@@ -208,15 +208,15 @@ describe('sentenceSoFar / stripOverlap (the reply repeats the sentence up to the
 });
 
 describe('model choice', () => {
-  it('a client-chosen OpenRouter id is used; anything else falls back to the default', async () => {
+  it('a client-chosen listed OpenRouter id is used; a malformed one falls back to the default (unlisted ones: ai-server-models.test.ts)', async () => {
     expect(ai.pickModel('google/gemini-3.5-flash-lite', 'x/y')).toBe('google/gemini-3.5-flash-lite');
     expect(ai.pickModel('  anthropic/claude-haiku-4.5 ', 'x/y')).toBe('anthropic/claude-haiku-4.5');
     expect(ai.pickModel('no slash', 'x/y')).toBe('x/y');
     expect(ai.pickModel('bad/../id', 'x/y')).toBe('x/y');
     expect(ai.pickModel(undefined, 'x/y')).toBe('x/y');
     nextReply = 'The exponent grows.';
-    await ai.complete(doc, { kind: 'text', before: 'The exponent', after: '', model: 'openai/gpt-4.1-nano' });
-    expect(lastRequest.model).toBe('openai/gpt-4.1-nano');
+    await ai.complete(doc, { kind: 'text', before: 'The exponent', after: '', model: 'openai/gpt-5.4-nano' });
+    expect(lastRequest.model).toBe('openai/gpt-5.4-nano');
     await ai.rewrite(doc, { instruction: 'x', content: [], model: 'anthropic/claude-haiku-4.5' });
     expect(lastRequest.model).toBe('anthropic/claude-haiku-4.5');
     expect(ai.aiStatus().models.some(m => m.id === 'google/gemini-3.5-flash-lite')).toBe(true);
