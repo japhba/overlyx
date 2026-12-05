@@ -2,13 +2,32 @@
  * Navigation history (packages/client/src/app/navhistory.ts): which cursor moves become entries,
  * Back / Forward, arrival at a restored place, coalescing while a document opens.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { NavHistory, JUMP_DISTANCE } from '../packages/client/src/app/navhistory.ts';
 
 const at = (pos: number) => ({ pos, ctx: 'text before ' + pos });
 const A = 'p/main.tex', B = 'p/appendix.tex';
 
 describe('navigation history', () => {
+  it('is written at most once a second and at once when flushed — not at every keystroke', () => {
+    vi.useFakeTimers();
+    const writes: string[] = [];
+    vi.stubGlobal('sessionStorage', { setItem: (_k: string, v: string) => { writes.push(v); }, getItem: () => null });
+    try {
+      const h = new NavHistory();
+      for (let i = 0; i < 50; i++) h.visit(A, at(10 + i), { now: 1000 + i, docChanged: i > 0 });   // typing
+      expect(writes).toHaveLength(0);
+      vi.advanceTimersByTime(1000);
+      expect(writes).toHaveLength(1);
+      expect(JSON.parse(writes[0]).entries[0].cursor.pos).toBe(59);
+      h.visit(B, at(1), { now: 5000 });
+      h.flush();   // (the page hidden or left)
+      expect(writes).toHaveLength(2);
+      vi.advanceTimersByTime(2000);
+      expect(writes).toHaveLength(2);
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
   it('typing and small moves update the current entry; a far move or an explicit jump adds one', () => {
     const h = new NavHistory();
     h.visit(A, at(10), { now: 1000 });

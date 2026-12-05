@@ -9,7 +9,9 @@
  * target. Positions are kept the way the cursor memory keeps them (offset + the text before the
  * cursor), so an entry still finds its place after the document changed.
  *
- * The stack survives a reload of the page (sessionStorage, one per browser tab).
+ * The stack survives a reload of the page (sessionStorage, one per browser tab). It is written at most
+ * once a second and when the page is hidden or left — not at every selection change, which is every
+ * keystroke (0.5 ms each in a long paper: the whole stack serialised).
  */
 import type { EditorState } from 'prosemirror-state';
 import { cursorToSave, type SavedCursor } from '../editor/cursormemory';
@@ -29,6 +31,7 @@ const SETTLE_MS = 1500;
 /** a restore that never arrives (the document could not be opened) is forgotten after this */
 const RESTORE_TIMEOUT_MS = 15000;
 const STORAGE = 'ol.nav';
+const SAVE_MS = 1000;
 
 export class NavHistory {
   entries: NavLocation[] = [];
@@ -39,6 +42,7 @@ export class NavHistory {
   /** the entry being navigated to (Back/Forward): its first cursor position is the arrival, not a new jump */
   private restoring: { loc: NavLocation; until: number } | null = null;
   private listeners = new Set<() => void>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   canBack(): boolean { return this.index > 0; }
   canForward(): boolean { return this.index >= 0 && this.index < this.entries.length - 1; }
@@ -120,7 +124,12 @@ export class NavHistory {
   }
   /** the caller placed the cursor at the location returned by back/forward itself (or gave up) */
   restored(): void { this.restoring = null; }
+  /** the stack to be written soon (`flush`: now) */
   save(): void {
+    if (!this.saveTimer) this.saveTimer = setTimeout(() => this.flush(), SAVE_MS);
+  }
+  flush(): void {
+    if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     try { sessionStorage.setItem(STORAGE, JSON.stringify({ entries: this.entries, index: this.index })); } catch { /* storage disabled */ }
   }
   load(): void {
@@ -139,3 +148,8 @@ const samePlace = (a: SavedCursor | null, b: SavedCursor | null): boolean => (a 
 
 /** the workspace's history */
 export const navHistory = new NavHistory();
+// (a reload or a tab put away: what is pending is written now)
+if (typeof addEventListener === 'function') {
+  addEventListener('pagehide', () => navHistory.flush());
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') navHistory.flush(); });
+}
