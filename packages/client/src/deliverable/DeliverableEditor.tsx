@@ -1467,8 +1467,11 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         // (a click in the slide list: with Shift or Ctrl/⌘ it selects several — slideselection.ts)
         // (before the canvas has told its slides: the slide to show once it has — backTo, as the one looked at last)
         case 'goto': if (fromRail && !slidesRef.current.length) { backTo.current = m.slide; break; }
-          // (a click in the slide list selects slides, not what was selected on the canvas: Delete, Enter, Ctrl+D are the list's — railKey)
-          if (fromRail) { railKeys.current = true; if (selRef.current.length) toCanvas({ ol: 'select', paths: [] }); slideList.pick(m.slide, m.shift ? 'range' : m.ctrl ? 'toggle' : 'one'); if (m.open) slideList.open(); break; } setCurrent(m.slide); toCanvas({ ol: 'scrollTo', slide: m.slide, smooth: false }); toRail({ ol: 'current', slide: m.slide }); break;
+          // (a click in the slide list selects slides, not what was selected on the canvas, and the keys come to this document: Delete,
+          // Enter, Ctrl+D, the arrows are the list's — railKey. The list's frame takes no focus from a click — its pointerdown is the
+          // runtime's, and a sandboxed frame focused from here does not get the keys — so they went on to the canvas when it had the
+          // focus, which passes on no Enter, arrow or Home with nothing selected)
+          if (fromRail) { railKeys.current = true; if (selRef.current.length) toCanvas({ ol: 'select', paths: [] }); if (document.activeElement !== document.body) (document.activeElement as HTMLElement | null)?.blur?.(); slideList.pick(m.slide, m.shift ? 'range' : m.ctrl ? 'toggle' : 'one'); if (m.open) slideList.open(); break; } setCurrent(m.slide); toCanvas({ ol: 'scrollTo', slide: m.slide, smooth: false }); toRail({ ol: 'current', slide: m.slide }); break;
         case 'slidesDrop': if (fromRail) slideList.drop(m.from, m.to); break;
         case 'pasteSlides': if (fromCanvas) void slideList.paste(m.html); break;
         case 'ops': {
