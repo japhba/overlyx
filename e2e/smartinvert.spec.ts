@@ -1,6 +1,6 @@
 /**
- * Smart invert in the theme switch's menu (MenuBar.tsx themeMenuItems, app/darkpages.ts): one switch
- * for the pages of every kind — here a document's: dark in the dark theme, white paper inside the
+ * Smart invert in the theme switch's menu (MenuBar.tsx themeMenuItems, app/darkpages.ts): the switch
+ * for what is read — here a document's page: dark in the dark theme, white paper inside the
  * dark interface when it is off — and one for their figures (a plot on white goes light on dark with
  * the page); the Settings' Appearance section has the same switches.
  */
@@ -54,7 +54,7 @@ test('the theme switch’s menu: smart invert of the pages and their figures —
   await openMenu(page);
   const menu = page.locator('.ctx-menu[data-theme-menu]');
   await expect(menu).toContainText('Smart invert in the dark theme');
-  await expect(menuItem(page, 'Pages — documents, PDFs, slides')).toHaveClass(/checked/);
+  await expect(menuItem(page, 'Documents and PDFs')).toHaveClass(/checked/);
   await expect(menuItem(page, 'Figures too — photos keep their colours')).toHaveClass(/checked/);
   await expect(menu).toContainText('Text in the dark theme');
   await expect(menuItem(page, 'Appearance settings…')).toBeVisible();
@@ -69,7 +69,7 @@ test('the theme switch’s menu: smart invert of the pages and their figures —
 
   // pages off: white paper with the light theme's colours, the interface around it stays dark
   await openMenu(page);
-  await menuItem(page, 'Pages — documents, PDFs, slides').click();
+  await menuItem(page, 'Documents and PDFs').click();
   await expect.poll(async () => (await look(page)).page).toBe('rgb(255, 255, 255)');
   const paper = await look(page);
   expect(paper.text).toBe('rgb(17, 17, 17)');
@@ -78,7 +78,7 @@ test('the theme switch’s menu: smart invert of the pages and their figures —
   expect(paper.chrome).toBe(dark.chrome);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await openMenu(page);
-  await expect(menuItem(page, 'Pages — documents, PDFs, slides')).not.toHaveClass(/checked/);
+  await expect(menuItem(page, 'Documents and PDFs')).not.toHaveClass(/checked/);
   await expect(menuItem(page, 'Figures too')).toHaveClass(/disabled/);
 
   // the settings: Appearance, the same switches

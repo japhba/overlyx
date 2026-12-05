@@ -121,7 +121,7 @@ test('dark pages: the paper in the page colour, colours keep their hue, the phot
   const docPage = () => page.locator('.editor-page').first().evaluate(e => [getComputedStyle(e).backgroundColor, getComputedStyle(e.querySelector('.lyx-editor')!).color]);
   await expect.poll(docPage).toEqual(['rgb(255, 255, 255)', 'rgb(17, 17, 17)']);
   await page.locator('[data-theme-toggle]').first().click();
-  await expect(page.locator('.ctx-menu[data-theme-menu] .ctx-item', { hasText: 'Pages — documents, PDFs, slides' })).not.toHaveClass(/checked/);
+  await expect(page.locator('.ctx-menu[data-theme-menu] .ctx-item', { hasText: 'Documents and PDFs' })).not.toHaveClass(/checked/);
   await page.keyboard.press('Escape');
   await page.locator('[data-pdf-dark]').click();
   await expect.poll(async () => isPage(await pixel(page, 0.03, 0.03)), { timeout: 10000 }).toBe(true);

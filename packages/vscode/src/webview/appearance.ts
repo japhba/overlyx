@@ -9,8 +9,8 @@ import { G, vscode, applyTheme } from './globals';
 import { getPrefs, setPref, subscribePrefs, type Prefs } from '@client/prefs';
 import type { Appearance, ThemeChoice } from '../shared/protocol';
 
-const KEYS = ['darkPages', 'invertFigures', 'darkTone'] as const;
-const pick = (p: Prefs): Appearance => ({ darkPages: p.darkPages, invertFigures: p.invertFigures, darkTone: p.darkTone });
+const KEYS = ['darkPages', 'darkLayouts', 'invertFigures', 'darkTone'] as const;
+const pick = (p: Prefs): Appearance => ({ darkPages: p.darkPages, darkLayouts: p.darkLayouts, invertFigures: p.invertFigures, darkTone: p.darkTone });
 const same = (a: Appearance, b: Appearance) => KEYS.every(k => a[k] === b[k]);
 
 let hostDark = G.dark;
@@ -33,6 +33,7 @@ export function relayAppearance(onTheme?: (t: ThemeChoice) => void): void {
     applying = true;
     try {
       if (a.darkPages !== undefined) setPref('darkPages', a.darkPages);
+      if (a.darkLayouts !== undefined) setPref('darkLayouts', a.darkLayouts);
       if (a.invertFigures !== undefined) setPref('invertFigures', a.invertFigures);
       if (a.darkTone !== undefined) setPref('darkTone', a.darkTone);
     } finally { applying = false; }

@@ -312,7 +312,7 @@ export type ToRuntime =
   | { ol: 'peers'; peers: PeerInfo[] }
   /**
    * The editor's dark theme (app/darkpages.ts): `invert` — the slides shown light on dark (smart
-   * invert, prefs.darkPages; the canvas and the rail, never presenting); `figures` — line-art pictures
+   * invert, prefs.darkLayouts; the canvas and the rail, never presenting); `figures` — line-art pictures
    * inverted with them, photographs back in their colours (prefs.invertFigures; without it every
    * picture keeps its colours); `desk` — the rail's background (the canvas's comes with the view),
    * null for the page's own

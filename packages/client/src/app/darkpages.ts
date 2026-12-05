@@ -1,21 +1,24 @@
 /**
- * Smart invert — the pages in the dark theme, one switch for all of them (prefs.darkPages, on by
- * default; the theme switch's menu, MenuBar.tsx themeMenuItems). On, the content of every page is
- * shown light on dark, colours keeping their hue:
- *  - documents (.tex, .md): the editor's page is dark through the theme's tokens (styles.css);
- *  - PDFs: the paper in the page colour, the ink in the text tone, baked into the canvas (app/pdfdark.ts);
- *  - HTML slides and posters: each slide inverted with a 180° hue rotation in the deck runtime's
- *    canvas and rail frames (`{ol:'dark'}`, runtime/darkpages.ts);
- *  - layout documents' pages (beamer objects) and their thumbnails (styles.css).
- * Off, every page keeps its own colours: a document is white paper inside the dark interface (the
+ * Smart invert — the pages in the dark theme, shown light on dark, colours keeping their hue. Two
+ * switches (the theme switch's menu, MenuBar.tsx themeMenuItems), by what a page is for:
+ *  - what is read, prefs.darkPages, on by default:
+ *    - documents (.tex, .md, articles): the editor's page is dark through the theme's tokens (styles.css);
+ *    - PDFs: the paper in the page colour, the ink in the text tone, baked into the canvas (app/pdfdark.ts);
+ *  - what is laid out to be looked at, prefs.darkLayouts, off by default (the owner, 5 Dec 2026: "it
+ *    can be irritating to the user if their slides start looking different suddenly" — a design is
+ *    made of its colours, and with the theme following the system it changed with the hour):
+ *    - HTML slides, posters and web pages: each slide inverted with a 180° hue rotation in the deck
+ *      runtime's canvas and rail frames (`{ol:'dark'}`, runtime/darkpages.ts);
+ *    - layout documents' pages (beamer objects) and their thumbnails (styles.css).
+ * Off, a page keeps its own colours: a document is white paper inside the dark interface (the
  * light theme's tokens on `.editor-page`, styles.css), a PDF and the slides as they print.
- * With prefs.invertFigures the figures go with the page — a plot or diagram on a white base turns
- * light on dark, a photograph keeps its colours (editor/figureinvert.ts judges each by its pixels);
- * without it every picture keeps its colours. Presenting shows slides as designed, always.
+ * With prefs.invertFigures the figures go with an inverted page — a plot or diagram on a white base
+ * turns light on dark, a photograph keeps its colours (editor/figureinvert.ts judges each by its
+ * pixels); without it every picture keeps its colours. Presenting shows slides as designed, always.
  *
- * theme.ts mirrors both preferences on <html> (`data-dark-pages`, `data-invert-figures`) for the
- * stylesheet, which combines them with `data-theme` — set by theme.ts in the web client and by the
- * host in the VS Code webviews, so the rules hold in both.
+ * theme.ts mirrors the preferences on <html> (`data-dark-pages`, `data-dark-layouts`,
+ * `data-invert-figures`) for the stylesheet, which combines them with `data-theme` — set by theme.ts
+ * in the web client and by the host in the VS Code webviews, so the rules hold in both.
  */
 import { useEffect, useState } from 'preact/hooks';
 import { getPrefs, setPref, subscribePrefs } from '../prefs';
@@ -64,15 +67,23 @@ export interface DarkPages {
   figures: boolean;
 }
 
-export function darkPages(): DarkPages {
+function state(on: boolean): DarkPages {
   const dark = isDarkTheme();
-  const p = getPrefs();
-  const invert = dark && p.darkPages;
-  return { dark, invert, figures: invert && p.invertFigures };
+  const invert = dark && on;
+  return { dark, invert, figures: invert && getPrefs().invertFigures };
 }
 
-/** switch smart invert of the pages on or off (everywhere: one preference) */
+/** what is read — documents, PDFs */
+export function darkPages(): DarkPages { return state(getPrefs().darkPages); }
+
+/** what is laid out to be looked at — slides, posters, web pages, layout documents' pages */
+export function darkLayouts(): DarkPages { return state(getPrefs().darkLayouts); }
+
+/** switch smart invert of documents and PDFs on or off */
 export function toggleDarkPages(): void { setPref('darkPages', !getPrefs().darkPages); }
+
+/** switch smart invert of slides, posters and layout pages on or off */
+export function toggleDarkLayouts(): void { setPref('darkLayouts', !getPrefs().darkLayouts); }
 
 /** calls `cb` whenever the theme or the preferences change; returns the unsubscribe */
 export function onDarkPages(cb: () => void): () => void {
@@ -82,9 +93,9 @@ export function onDarkPages(cb: () => void): () => void {
   return () => { mo.disconnect(); unsub(); };
 }
 
-/** Preact hook: `darkPages()`, re-rendered when it changes */
-export function useDarkPagesState(): DarkPages {
-  const [s, set] = useState(darkPages);
-  useEffect(() => onDarkPages(() => set(p => { const n = darkPages(); return n.dark === p.dark && n.invert === p.invert && n.figures === p.figures ? p : n; })), []);
+/** Preact hook: `darkLayouts()`, re-rendered when it changes */
+export function useDarkLayoutsState(): DarkPages {
+  const [s, set] = useState(darkLayouts);
+  useEffect(() => onDarkPages(() => set(p => { const n = darkLayouts(); return n.dark === p.dark && n.invert === p.invert && n.figures === p.figures ? p : n; })), []);
   return s;
 }

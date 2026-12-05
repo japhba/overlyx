@@ -103,7 +103,7 @@ import { onTake, voiceSlide, cancelTalk, audioName, type VoiceTake } from './voi
 import { planVoiceComments, commentInkId, commentInkPaths, looseCommentInk, type CommentStroke } from '@overlyx/core/voicecomment.ts';
 import { COMMENT_GLOW } from '@overlyx/core/inkpresets.ts';
 import { EditModeSwitch, modeScope, setOwnSuggesting, suggestingFor, switchModeScope, type EditMode, type ModeScope } from '../app/EditModeSwitch';
-import { useDarkPagesState, toggleDarkPages, invertedColor, deskBeside, DARK_DESK, INVERT_FILTER } from '../app/darkpages';
+import { useDarkLayoutsState, toggleDarkLayouts, invertedColor, deskBeside, DARK_DESK, INVERT_FILTER } from '../app/darkpages';
 import { recordReliability, recordInteraction } from '../usage';
 import { reportJump, reportPalm } from '../glitches';
 import { DrawPalette } from './drawpalette';
@@ -423,7 +423,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
   }, [liveView]);
   const [view, setViewState] = useState<CanvasView>(() => loadView(host.path));
   // the dark theme: a dark grey canvas unless one was chosen; the slides light on dark with smart invert (app/darkpages.ts)
-  const darkS = useDarkPagesState();
+  const darkS = useDarkLayoutsState();
   const darkRef = useRef(darkS); darkRef.current = darkS;
   // (a web page has no canvas around it: the desk would be its own background — black words on dark grey; smart invert darkens it instead)
   /**
@@ -2860,7 +2860,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
       ] },
       { label: 'Checkerboard canvas', checked: v.deskChecker, action: () => setView({ deskChecker: !v.deskChecker }) },
       { label: 'Checkerboard under the slides (shows transparency)', checked: v.pageChecker, action: () => setView({ pageChecker: !v.pageChecker }) },
-      ...(darkRef.current.dark ? [{ label: 'Smart invert pages (dark theme)', checked: darkRef.current.invert, action: toggleDarkPages }] : []),
+      ...(darkRef.current.dark ? [{ label: 'Smart invert slides (dark theme)', checked: darkRef.current.invert, action: toggleDarkLayouts }] : []),
       { sep: true },
       { label: zoomRef.current > 1.01 ? 'Fit the slide' : 'Back to the slide', action: fitSlide },
     ];
@@ -2891,7 +2891,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
         { label: 'Other colour…', action: () => pickAt(x, y, 'Background colour', close => <ColorGrid current={v.desk} close={close} none="Automatic" onPick={c => setView({ desk: c, deskChecker: false })} />) },
         { label: 'Checkerboard', checked: v.deskChecker, action: () => setView({ deskChecker: !v.deskChecker }) },
       ] },
-      ...(darkRef.current.dark ? [{ label: 'Smart invert pages (dark theme)', checked: darkRef.current.invert, action: toggleDarkPages }] : []),
+      ...(darkRef.current.dark ? [{ label: 'Smart invert slides (dark theme)', checked: darkRef.current.invert, action: toggleDarkLayouts }] : []),
       { sep: true },
       { label: zoomRef.current > 1.01 ? 'Fit the drawing' : 'Back to the drawing', action: fitSlide },
     ];
@@ -4337,8 +4337,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
     </button>
   );
   const invertBtn = darkS.dark && (
-    <button class={'dl-btn dl-invert' + (darkS.invert ? ' on' : '')} data-dl-invert aria-pressed={darkS.invert} onClick={toggleDarkPages}
-      title={darkS.invert ? 'Smart invert: the slides light on dark, photographs in their colours — documents, PDFs and slides alike. Click for their own colours' : 'The slides’ own colours — click to smart-invert the pages (documents, PDFs and slides alike)'}>◐</button>
+    <button class={'dl-btn dl-invert' + (darkS.invert ? ' on' : '')} data-dl-invert aria-pressed={darkS.invert} onClick={toggleDarkLayouts}
+      title={darkS.invert ? 'Smart invert: slides, posters and layouts light on dark, photographs in their colours. Click for their own colours' : 'The slides’ own colours, as designed — click to show slides, posters and layouts light on dark in the dark theme'}>◐</button>
   );
   const objectsBtn = (
     <button class={'dl-btn dl-objects-btn' + (objOpen ? ' on' : '')} data-tb="dk-objects" onClick={() => toggleObjects()}
@@ -4386,7 +4386,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
     { label: 'Editing', checked: !viewing && !suggesting, disabled: readOnly, action: () => setMode('editing') },
     { label: 'Suggesting', checked: !viewing && suggesting, disabled: readOnly, action: () => setMode('suggesting') },
     { label: 'Viewing', checked: viewing, action: () => setMode('viewing') },
-    ...(darkS.dark ? [{ sep: true }, { label: 'Smart invert pages', checked: darkS.invert, action: toggleDarkPages }] : []),
+    ...(darkS.dark ? [{ sep: true }, { label: 'Smart invert slides', checked: darkS.invert, action: toggleDarkLayouts }] : []),
     ...(kind !== 'page' ? [{ sep: true }, { label: 'Page setup…', disabled: readOnlyRef.current || locked || suggesting, action: () => pageSetup() }] : []),
     // (a menu of its own, not a submenu: a submenu opens on hover, which a finger does not do)
     ...(!host.bindSvgExporter ? [{ sep: true }, { label: 'Download…', action: () => downloads(x, y) }] : []),

@@ -17,7 +17,7 @@ export type ThemeChoice = 'system' | 'light' | 'dark';
  * theme, smart invert of the pages and their figures, the dark theme's text tone (client prefs.ts).
  * A message carries what changed.
  */
-export interface Appearance { theme?: ThemeChoice; darkPages?: boolean; invertFigures?: boolean; darkTone?: 'white' | 'sepia' | 'gray' }
+export interface Appearance { theme?: ThemeChoice; darkPages?: boolean; darkLayouts?: boolean; invertFigures?: boolean; darkTone?: 'white' | 'sepia' | 'gray' }
 
 export interface OutlineEntry { pos: number; level: number; text: string; layout: string; num?: string }
 

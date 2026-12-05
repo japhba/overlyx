@@ -2543,7 +2543,7 @@ blend.
   where the switch sits in the editor's top bar next to WYSIWYG / TeX / Split / PDF, *Default (follows
   VS Code)* —, *Light* or *Dark* (remembered in this browser / webview as `ol.theme`; Default
   removes it), as do *View ▸ Theme* and *Settings ▸ Appearance* in the web client. Below them
-  *Smart invert in the dark theme* — *Pages* and *Figures too* (see **Smart invert** below) — then the
+  *Smart invert in the dark theme* — *Documents and PDFs*, *Slides, posters and layouts* and *Figures too* (see **Smart invert** below) — then the
   text tone of the dark theme — white, or a sepia / grey tone like Apple Books' reading themes, for
   everything white on the page (text, formulas, caret; `prefs.darkTone` → `data-tone` on html,
   tokens in styles.css) — and *Appearance settings…*. The same choices: *View ▸ Dark theme ▸*
@@ -3125,11 +3125,16 @@ blend.
   page is drawn (an SVG filter through the canvas's `filter`, pixel by pixel where a browser lacks it —
   Safari); a CSS filter on the canvases cost a re-filter on every frame and halved the frame rate
   while scrolling. The ◐ button in the PDF toolbar (dark theme only) switches smart invert
-  (below) — for every page, not the PDF alone; the VS Code PDF panel follows VS Code's dark themes the
+  (below) — for documents and PDFs, not the PDF alone; the VS Code PDF panel follows VS Code's dark themes the
   same way. `e2e/darkpdf.spec.ts` reads the canvas pixels back.
-* **Smart invert** (`app/darkpages.ts`, pref `darkPages`, on by default; the theme switch's menu):
-  in the dark theme the content of *every* page is shown light on dark, colours keeping their hue —
-  one switch, so documents, PDFs and slides always agree. Documents (.tex, .md): the theme's tokens
+* **Smart invert** (`app/darkpages.ts`; the theme switch's menu): in the dark theme the content
+  of a page is shown light on dark, colours keeping their hue. Two switches, by what a page is for:
+  what is read — documents and PDFs, pref `darkPages`, on by default — and what is laid out to be
+  looked at — slides, posters, web pages, layout documents' pages, pref `darkLayouts`, **off by
+  default** since 5 Dec 2026 (the owner: "it can be irritating to the user if their slides start
+  looking different suddenly" — a design is made of its colours, and with the theme following the
+  system it changed with the hour; until then one switch did both, on by default. A browser that
+  had the slides' pre-October switch on keeps them inverted). Documents (.tex, .md): the theme's tokens
   make the page dark; off, `.editor-page` gets the light theme's colour tokens — and so does the
   `.editor-scroll` around it, ruler included: a table or formula spilling out of the sheet into the
   pane, or Modern's sheet narrower than a wide pane, stood on the dark canvas (dark words on dark,
@@ -3138,22 +3143,24 @@ blend.
   blocks of their own so the page keeps them) — white paper inside the dark interface, like Word's
   page colour switch; the few literal dark-theme colours inside the page (LyX text colours, note
   labels, frame titles, authors' change colours in shellutil.tsx) apply only with
-  `html[data-dark-pages]`. PDFs: the dark pages above. HTML slides and posters: the deck runtime
+  `html[data-dark-pages]`. PDFs: the dark pages above. HTML slides and posters (`darkLayouts`,
+  `useDarkLayoutsState` in the deck editor, whose ◐ beside the zoom switches it): the deck runtime
   (`deliverable/runtime/darkpages.ts`, `{ol:'dark', invert, figures}` to the canvas and rail frames,
   never the presentation) inverts each slide with `invert(1) hue-rotate(180deg)` and videos,
   canvases, frames, background pictures and SVG images back; a web page (no slides) is inverted at
   its root, its background with it, the runtime's overlay inverted back, and gets no dark desk (that
   was its own background: black words on dark grey). Layout documents' pages and their thumbnails:
-  styles.css, `.ol-present-stage` excluded. The canvas around slides and layout pages is dark grey
+  styles.css (`html[data-dark-layouts]`), `.ol-present-stage` excluded. The canvas around slides and layout pages is dark grey
   (`DARK_DESK`) in the dark theme unless a canvas colour was chosen (*Canvas colour ▸ Automatic*).
   **Figures too** (`invertFigures`): every `<img>` is judged by its pixels with the editor's
   classifier (`editor/figureinvert.ts`) — line art goes light on dark with its page, a photograph
   keeps its colours: editor figures (`smart-invert`), PDF graphics (pdfdark.ts), slide pictures
   (`data-ol-lineart`, a runtime attribute never written to the text; the opaque-origin frame loads
   the picture once more with CORS to read it), layout images (`ol-lineart`, layout/nodeviews.ts);
-  off, every picture keeps its colours. theme.ts mirrors both prefs on <html> (`data-dark-pages`,
-  `data-invert-figures`); `darkPdf` / `invertSlides` from before are carried over once (a PDF set to
-  its own colours keeps every page in its own colours). Switched by the theme switch's menu, *View ▸
+  off, every picture keeps its colours. theme.ts mirrors the prefs on <html> (`data-dark-pages`,
+  `data-dark-layouts`, `data-invert-figures`); `darkPdf` / `invertSlides` from before are carried over
+  once (a PDF set to its own colours keeps documents and PDFs in their own colours; slides switched
+  on stay on). Switched by the theme switch's menu, *View ▸
   Dark theme*, *Settings ▸ Appearance*, the ◐ in the PDF toolbar and beside a deck's zoom, and the
   canvas's right-click menu. VS Code: each webview keeps its own storage, so the theme and these
   choices go through the host (`host/appearance.ts`, global state) to the other editors, PDF panels

@@ -24,15 +24,17 @@ export function darkToneMenuItems(): MenuItem[] {
 }
 
 /**
- * Smart invert (app/darkpages.ts): the pages — documents, PDFs, slides, posters, layout pages, one
- * switch for all — and with them their figures (line art; photographs keep their colours)
+ * Smart invert (app/darkpages.ts): what is read (documents, PDFs), what is laid out to be looked at
+ * (slides, posters, layout pages — off unless chosen: a design keeps its colours), and with an
+ * inverted page its figures (line art; photographs keep their colours)
  */
 export function smartInvertMenuItems(): MenuItem[] {
   const p = getPrefs();
   return [
     { label: 'Smart invert in the dark theme', info: true },
-    { label: 'Pages — documents, PDFs, slides', checked: p.darkPages, action: () => setPref('darkPages', !p.darkPages) },
-    { label: 'Figures too — photos keep their colours', checked: p.invertFigures, disabled: !p.darkPages, action: () => setPref('invertFigures', !p.invertFigures) },
+    { label: 'Documents and PDFs', checked: p.darkPages, action: () => setPref('darkPages', !p.darkPages) },
+    { label: 'Slides, posters and layouts', checked: p.darkLayouts, action: () => setPref('darkLayouts', !p.darkLayouts) },
+    { label: 'Figures too — photos keep their colours', checked: p.invertFigures, disabled: !p.darkPages && !p.darkLayouts, action: () => setPref('invertFigures', !p.invertFigures) },
   ];
 }
 
@@ -40,8 +42,9 @@ export function smartInvertMenuItems(): MenuItem[] {
 export function darkThemeMenuEntries(): MenuEntry[] {
   const p = getPrefs();
   return [{ label: 'Dark theme ▸', sub: [
-    { label: 'Smart invert pages (documents, PDFs, slides)', checked: p.darkPages, action: () => setPref('darkPages', !p.darkPages) },
-    { label: 'Smart invert figures too (photos keep their colours)', checked: p.invertFigures, disabled: !p.darkPages, action: () => setPref('invertFigures', !p.invertFigures) },
+    { label: 'Smart invert documents and PDFs', checked: p.darkPages, action: () => setPref('darkPages', !p.darkPages) },
+    { label: 'Smart invert slides, posters and layouts', checked: p.darkLayouts, action: () => setPref('darkLayouts', !p.darkLayouts) },
+    { label: 'Smart invert figures too (photos keep their colours)', checked: p.invertFigures, disabled: !p.darkPages && !p.darkLayouts, action: () => setPref('invertFigures', !p.invertFigures) },
     { sep: true },
     ...DARK_TONES.map(t => ({ label: `${t.label} text`, checked: p.darkTone === t.id, action: () => setPref('darkTone', t.id) })),
   ] }];

@@ -72,13 +72,15 @@ subscribePrefs(applyGrade);
 applyGrade(getPrefs());
 
 /**
- * Smart invert (prefs.darkPages, prefs.invertFigures — app/darkpages.ts): `data-dark-pages` and
- * `data-invert-figures` on <html>, which styles.css combines with `data-theme` — the editor's page
- * dark or white paper, figures and layout pages inverted or not
+ * Smart invert (prefs.darkPages, prefs.darkLayouts, prefs.invertFigures — app/darkpages.ts):
+ * `data-dark-pages`, `data-dark-layouts` and `data-invert-figures` on <html>, which styles.css
+ * combines with `data-theme` — the editor's page dark or white paper, layout pages inverted or
+ * not, and their figures with them
  */
 function applyDarkPages(p: Prefs): void {
   const el = document.documentElement;
   el.toggleAttribute('data-dark-pages', !!p.darkPages);
+  el.toggleAttribute('data-dark-layouts', !!p.darkLayouts);
   el.toggleAttribute('data-invert-figures', !!p.invertFigures);
 }
 subscribePrefs(applyDarkPages);

@@ -32,12 +32,18 @@ export interface Prefs {
   /** pause before a completion is requested (ms) */
   aiCompleteDelay: number;
   /**
-   * Smart invert, the dark theme's pages (app/darkpages.ts): the content of every page — documents,
-   * PDFs, slides, posters, layout pages — shown light on dark, colours keeping their hue; off, every
-   * page keeps its own colours (white paper in the dark interface). The theme switch's menu.
+   * Smart invert, the dark theme's pages (app/darkpages.ts): the content of a document's page and of a
+   * PDF shown light on dark, colours keeping their hue; off, every page keeps its own colours (white
+   * paper in the dark interface). The theme switch's menu.
    */
   darkPages: boolean;
-  /** with darkPages, figures too: plots and diagrams on a white base turn light on dark with the page, photographs keep their colours (editor/figureinvert.ts) */
+  /**
+   * …and of what is laid out to be looked at — slides, posters, web pages, layout documents' pages.
+   * Off by default: a design is made of its colours, and slides that look different from one day to
+   * the next (the theme followed the system into the evening) irritate; text reads the same either way.
+   */
+  darkLayouts: boolean;
+  /** with darkPages / darkLayouts, figures too: plots and diagrams on a white base turn light on dark with the page, photographs keep their colours (editor/figureinvert.ts) */
   invertFigures: boolean;
   /** OpenRouter model ids for ⌘J (rewrite) and for autocomplete ('' = the server's default) */
   aiModel: string;
@@ -101,7 +107,7 @@ export interface Prefs {
   boardPointers: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { spellcheck: true, spellEngine: 'overlyx', autoCorrect: false, aiButton: false, aiRewrite: false, aiCompleteText: false, aiCompleteMath: false, aiCompleteDelay: 200, darkPages: true, invertFigures: true, aiModel: '', aiCompletionModel: '', darkTone: 'white', textGrade: 0, usageStats: true, betaDiagnostics: false, autoBuild: 'shown', autoBuildDelay: 1, editorFont: 'document', editorMathFont: 'match', screenStyles: {}, shortcutTips: true, selectionBar: true, mathKeyboard: 'auto', aiInk: false, speechEngine: 'auto', showResolvedComments: false, boardGrid: 'dots', boardGridSize: 32, boardSnap: false, boardPointers: true };
+export const DEFAULT_PREFS: Prefs = { spellcheck: true, spellEngine: 'overlyx', autoCorrect: false, aiButton: false, aiRewrite: false, aiCompleteText: false, aiCompleteMath: false, aiCompleteDelay: 200, darkPages: true, darkLayouts: false, invertFigures: true, aiModel: '', aiCompletionModel: '', darkTone: 'white', textGrade: 0, usageStats: true, betaDiagnostics: false, autoBuild: 'shown', autoBuildDelay: 1, editorFont: 'document', editorMathFont: 'match', screenStyles: {}, shortcutTips: true, selectionBar: true, mathKeyboard: 'auto', aiInk: false, speechEngine: 'auto', showResolvedComments: false, boardGrid: 'dots', boardGridSize: 32, boardSnap: false, boardPointers: true };
 /** delays that were the default in earlier builds: a stored one of these follows the current default */
 const OLD_DEFAULT_DELAYS = new Set([600, 450]);
 const STORAGE = 'ol.prefs';
@@ -116,9 +122,12 @@ function load(): Prefs {
     if (v && typeof v === 'object' && !v.autoCorrectChosen) delete v.autoCorrect;
     // 11 Oct 2026: one smart-invert switch for every page — the PDF's dark pages (`darkPdf`, on by
     // default) and the slides' (`invertSlides`, off by default) became `darkPages`; a PDF switched
-    // to its own colours keeps the pages in their own colours everywhere
+    // to its own colours keeps the pages in their own colours everywhere.
+    // 5 Dec 2026: slides, posters and layout pages have their own switch again (`darkLayouts`, off
+    // unless chosen — a design keeps its colours); the slides' old switch, switched on, was a choice.
     if (v && typeof v === 'object' && ('darkPdf' in v || 'invertSlides' in v)) {
       if (!('darkPages' in v)) v.darkPages = v.darkPdf !== false;
+      if (v.invertSlides === true && !('darkLayouts' in v)) v.darkLayouts = true;
       delete v.darkPdf; delete v.invertSlides;
     }
     // 17 Oct 2026: the editor draws the document's own font unless the person chose another (Text

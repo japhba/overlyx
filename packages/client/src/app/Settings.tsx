@@ -283,7 +283,7 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
   const onOff = (v: boolean) => (v ? 'On' : 'Off');
 
   /** a switch for a preference of this person's own (User only) */
-  const check = (key: 'invertFigures' | 'aiButton' | 'aiRewrite' | 'aiCompleteText' | 'aiCompleteMath' | 'aiInk' | 'usageStats' | 'betaDiagnostics' | 'shortcutTips' | 'selectionBar' | 'darkPages', label: string, hint: string, disabled = false) => (
+  const check = (key: 'invertFigures' | 'aiButton' | 'aiRewrite' | 'aiCompleteText' | 'aiCompleteMath' | 'aiInk' | 'usageStats' | 'betaDiagnostics' | 'shortcutTips' | 'selectionBar' | 'darkPages' | 'darkLayouts', label: string, hint: string, disabled = false) => (
     <Setting id={key} label={label} hint={hint} state={{ here: p[key] !== DEFAULT_PREFS[key] }} onReset={() => setPref(key, DEFAULT_PREFS[key])}>
       <Switch checked={p[key]} disabled={disabled} data={{ 'data-pref': key }} onChange={v => { setPref(key, v); if (key === 'betaDiagnostics' && v) recordReliability('diagnostics.enabled'); }} />
     </Setting>
@@ -297,8 +297,9 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
   // smart invert and the text tone (app/darkpages.ts): Appearance, or the editor's section where a shell has no Appearance (VS Code)
   const darkTheme = <div data-settings-dark>
     <h3 class="set-group">Dark theme</h3>
-    {check('darkPages', 'Smart invert pages', 'The content of every page is shown light on dark — documents, PDFs, slides and posters, layout pages — in the page colour and text tone of the dark theme; colours keep their hue. Off: every page keeps its own colours, white paper inside the dark interface. Presenting shows slides as designed. The theme switch’s menu, the ◐ in the PDF toolbar and beside a deck’s zoom switch it too.')}
-    {check('invertFigures', 'Smart invert figures too', 'Plots and diagrams on a white or transparent base turn light on dark with the page; photographs keep their colours (each picture is judged by its pixels). Off: every picture keeps its colours.', !p.darkPages)}
+    {check('darkPages', 'Smart invert documents and PDFs', 'The pages you read are shown light on dark — documents and PDFs — in the page colour and text tone of the dark theme; colours keep their hue. Off: they keep their own colours, white paper inside the dark interface. The theme switch’s menu and the ◐ in the PDF toolbar switch it too.')}
+    {check('darkLayouts', 'Smart invert slides, posters and layouts', 'Slides, posters, web pages and layout pages are shown light on dark too, colours keeping their hue. Off, as it is unless you choose it: they look the way you designed them in either theme. Presenting shows slides as designed. The theme switch’s menu and the ◐ beside a deck’s zoom switch it too.')}
+    {check('invertFigures', 'Smart invert figures too', 'Plots and diagrams on a white or transparent base turn light on dark with the page; photographs keep their colours (each picture is judged by its pixels). Off: every picture keeps its colours.', !p.darkPages && !p.darkLayouts)}
     <Setting id="darkTone" label="Text" hint="The text and formulas of the dark theme in white, or in a warmer or softer tone like Apple Books’ sepia and grey reading themes — PDFs take it too." state={{ here: p.darkTone !== DEFAULT_PREFS.darkTone }} onReset={() => setPref('darkTone', DEFAULT_PREFS.darkTone)}>
       <div class="set-choices">{DARK_TONES.map(t => (
         <label class="pref inline" key={t.id}><input type="radio" name="ol-dark-tone" data-pref-tone={t.id} checked={p.darkTone === t.id} onChange={() => setPref('darkTone', t.id)} /><span>{t.label}</span></label>

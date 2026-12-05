@@ -53,7 +53,8 @@ const imgFilter = async (f: Frame, cls: string): Promise<string> => f.evaluate(`
 const prefs = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('ol.prefs') ?? '{}') as Record<string, unknown>);
 
 async function darkPage(page: Page): Promise<void> {
-  await page.addInitScript(() => { try { localStorage.setItem('ol.theme', 'dark'); } catch { /* */ } });
+  // (slides and layouts keep their colours in the dark theme unless chosen — prefs.darkLayouts: chosen here)
+  await page.addInitScript(() => { try { localStorage.setItem('ol.theme', 'dark'); if (!sessionStorage.getItem('e2e.layouts')) { const p = JSON.parse(localStorage.getItem('ol.prefs') || '{}'); p.darkLayouts = true; localStorage.setItem('ol.prefs', JSON.stringify(p)); sessionStorage.setItem('e2e.layouts', '1'); } } catch { /* */ } });
   await login(page);
 }
 async function themeMenu(page: Page, item: string): Promise<void> {
@@ -73,7 +74,7 @@ test('a deck in the dark theme: dark grey canvas, slides smart-inverted (photo i
   const rail = await frameOf(page, '.dl-railframe');
   await expect.poll(() => canvas.evaluate('getComputedStyle(document.documentElement).backgroundColor')).toBe(DARK_GREY);
   await expect.poll(() => rail.evaluate('getComputedStyle(document.body).backgroundColor')).toBe(DARK_GREY);
-  // smart invert is on by default: light on dark, on the canvas and in the rail
+  // smart invert of slides, chosen above: light on dark, on the canvas and in the rail
   await expect(page.locator('[data-dl-invert]')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => slideFilter(canvas)).toBe(INVERTED);
   await expect.poll(() => slideFilter(rail)).toBe(INVERTED);
@@ -93,7 +94,7 @@ test('a deck in the dark theme: dark grey canvas, slides smart-inverted (photo i
   await expect.poll(() => slideFilter(canvas)).toBe('none');
   await expect.poll(() => slideFilter(rail)).toBe('none');
   expect(await imgFilter(canvas, 'photo')).toBe('none');
-  expect((await prefs(page)).darkPages).toBe(false);
+  expect((await prefs(page)).darkLayouts).toBe(false);
   await page.locator('[data-dl-invert]').click();
   await expect.poll(() => slideFilter(canvas)).toBe(INVERTED);
   // presenting: as designed
@@ -112,7 +113,7 @@ test('a deck in the dark theme: dark grey canvas, slides smart-inverted (photo i
   await expect.poll(() => page.locator('.dl-canvas').evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)');
   await page.mouse.click(box.x + 20, box.y + box.height - 20, { button: 'right' });
   // the right-click menu switches smart invert too
-  await page.locator('.ctx-menu').last().getByText('Smart invert pages (dark theme)').click();
+  await page.locator('.ctx-menu').last().getByText('Smart invert slides (dark theme)').click();
   await expect.poll(() => slideFilter(canvas)).toBe('none');
   await page.mouse.click(box.x + 20, box.y + box.height - 20, { button: 'right' });
   await page.locator('.ctx-menu').first().getByText('Canvas colour').hover();
@@ -139,12 +140,12 @@ test('a layout document in the dark theme: dark grey canvas, pages smart-inverte
   // the canvas's right-click menu switches it off: the pages as designed, the canvas still dark grey
   const p = (await page.locator('.lyx-editor .ol-page').first().boundingBox())!;
   await page.mouse.click(p.x - 15, p.y + 40, { button: 'right' });
-  await page.locator('.ctx-menu').last().getByText('Smart invert pages (dark theme)').click();
+  await page.locator('.ctx-menu').last().getByText('Smart invert slides (dark theme)').click();
   await expect.poll(pageFilter).toBe('none');
   await expect.poll(() => picFilter(0)).toBe('none');
   expect(await page.locator('.editor-page').first().evaluate(e => getComputedStyle(e).backgroundColor)).toBe(DARK_GREY);
   await page.mouse.click(p.x - 15, p.y + 40, { button: 'right' });
-  await page.locator('.ctx-menu').last().getByText('Smart invert pages (dark theme)').click();
+  await page.locator('.ctx-menu').last().getByText('Smart invert slides (dark theme)').click();
   await expect.poll(pageFilter).toBe(INVERTED);
   // light theme: nothing inverted, the canvas as the page
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
