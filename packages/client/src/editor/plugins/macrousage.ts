@@ -14,10 +14,14 @@ import { editorContext } from '../context';
 
 const own = (name: string) => !!editorContext.meta?.macros && Object.prototype.hasOwnProperty.call(editorContext.meta.macros, name.replace(/\*$/, ''));
 
-/** The command a TeX-code box shows first: `\vspace{…}` → vspace, `\begin{tikzpicture}` → the environment; comments skipped. */
+/**
+ * The command a TeX-code box shows first: `\vspace{…}` → vspace, `\begin{tikzpicture}` → the
+ * environment — also `\end{…}`, the box that ends an environment the reader keeps as TeX code
+ * around its editable content (not a command `\end`); comments skipped.
+ */
 export function ertCommand(text: string): { kind: 'text' | 'env'; name: string } | null {
   const code = text.replace(/(^|[^\\])%.*$/gm, '$1');
-  const m = /\\begin\s*\{([A-Za-z]+\*?)\}|\\([A-Za-z]+\*?)/.exec(code);
+  const m = /\\(?:begin|end)\s*\{([A-Za-z@]+\*?)\}|\\([A-Za-z]+\*?)/.exec(code);
   if (!m) return null;
   return m[1] ? { kind: 'env', name: m[1] } : { kind: 'text', name: m[2] };
 }

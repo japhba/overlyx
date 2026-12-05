@@ -104,5 +104,8 @@ describe('what is reported', () => {
     expect(ertCommand('\\vspace{2mm}\\noindent')).toEqual({ kind: 'text', name: 'vspace' });
     expect(ertCommand('% a comment \\foo\n\\begin{tikzpicture}\\draw (0,0);\\end{tikzpicture}')).toEqual({ kind: 'env', name: 'tikzpicture' });
     expect(ertCommand('plain words')).toBeNull();
+    // the box that ends an unknown environment (its content is editable between the two boxes)
+    expect(ertCommand('\\end{icmlauthorlist}')).toEqual({ kind: 'env', name: 'icmlauthorlist' });
+    expect(ertCommand('\\begin{@twocolumnfalse}')?.kind).toBe('env');
   });
 });
