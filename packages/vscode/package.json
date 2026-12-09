@@ -514,7 +514,7 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@types/vscode": "1.90.0",
-    "@vscode/vsce": "^3.9.0",
+    "@vscode/vsce": "^4.1.1",
     "@vscode/test-electron": "^2.4.1",
     "zod": "^4.5.2"
   }
