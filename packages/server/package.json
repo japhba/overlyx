@@ -26,7 +26,7 @@
     "nodemailer": "^9.1.1",
     "playwright-core": "1.64.0",
     "smtp-server": "3.19.13",
-    "ws": "^8.18.0",
+    "ws": "^8.23.1",
     "y-prosemirror": "^1.3.7",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.32",
