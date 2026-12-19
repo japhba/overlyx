@@ -21,6 +21,7 @@ import { post, state, srcOf, pathOf, slides, slideOf, docRect } from './env';
 import { isSvgPart, isLocked, selection, commit, visibleSlideEl, kindOf } from './edit';
 import { isSolo } from './solo';
 import { pasteTable } from './table';
+import { imagePng, svgPng } from '../../editor/picturepng';
 
 const MARK = /<!--overlyx-objects(?: from=(-?\d+))?-->/;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -173,6 +174,24 @@ export function postClip(sel: Element[]): void {
   if (key === lastClip) return;
   lastClip = key;
   post({ ol: 'clip', html: c?.html ?? null, plain: c?.plain ?? null });
+}
+
+/**
+ * The picture selected — one picture, or a drawing — as PNG (null: no picture selected, or it cannot
+ * be drawn): the editor puts it on the clipboard beside the copy (editor/pictureclip.ts).
+ */
+export async function pictureBlob(): Promise<Blob | null> {
+  const sel = selection();
+  if (sel.length !== 1) return null;
+  const el = sel[0];
+  try {
+    if (el instanceof HTMLImageElement) return await imagePng(el);
+    if (el instanceof SVGSVGElement && !isSvgPart(el)) return await svgPng(el);
+    // (a picture in its crop frame, a figure around one picture)
+    const imgs = el.querySelectorAll('img');
+    if (imgs.length === 1 && !(el.textContent ?? '').trim()) return await imagePng(imgs[0]);
+  } catch (e) { console.info('[copy] the picture could not be drawn', e); }
+  return null;
 }
 
 /** where a paste goes: the slide in view (one slide on the canvas), else the selection's */

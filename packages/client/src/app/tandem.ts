@@ -58,7 +58,7 @@ export interface TandemState {
 export interface TandemPeer { c: string; d: string; name: string; s: TandemState | null }
 
 /** what the chip shows */
-export interface TandemView { project: string | null; on: boolean; name: string; others: { c: string; name: string; on: boolean }[] }
+export interface TandemView { project: string | null; on: boolean; name: string; others: { c: string; name: string; on: boolean; doc?: string; slide?: number; top?: number }[] }
 
 /** a document editor's window (App.tsx) */
 export interface TandemText { scroller(): HTMLElement | null; view(): EditorView | null }
@@ -131,10 +131,12 @@ let settleUntil = 0;
 let scrollQuietUntil = 0;
 /** when this person last put a hand on this device (a scroll is a move only just after) */
 let lastInput = 0;
+/** when this person last moved here — to another file, slide or place (the account's other devices offer to come here: JumpOffer.tsx) */
+let lastMove = 0;
 /** this screen began presenting because the other did */
 let presentedByTandem = false;
 /** a followed place still to be reached (the file opens, the deck loads) */
-let pending: { doc: string; slide?: number; top?: number; pres?: boolean; until: number } | null = null;
+let pending: { doc: string; slide?: number; top?: number; pres?: boolean; until: number; reached?: boolean } | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 
 const plain = (id: string | null | undefined) => (id ? id.replace(/^raw:/, '') : null);
@@ -143,7 +145,7 @@ const bump = (ch: 'p' | 't' | 'r') => { maxN = Math.max(maxN, me.k.p[0], me.k.t[
 const storeKey = (p: string) => 'ol.tandem:' + p;
 
 function view(): TandemView {
-  const others = [...peers.values()].filter(p => p.d !== DEVICE).map(p => ({ c: p.c, name: p.name, on: !!p.s?.on }));
+  const others = [...peers.values()].filter(p => p.d !== DEVICE).map(p => ({ c: p.c, name: p.name, on: !!p.s?.on, doc: plain(p.s?.doc) ?? undefined, slide: p.s?.slide, top: p.s?.top }));
   return { project, on: me.on, name: NAME, others };
 }
 const emit = () => { const v = view(); for (const fn of subs) { try { fn(v); } catch (e) { console.error('tandem listener failed', e); } } };
@@ -165,7 +167,7 @@ function publish(): void {
   lastPost = Date.now();
   const p = project;
   void fetch(`${API_BASE}/api/projects/${encodeURIComponent(p)}/tandem`, {
-    method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ c: SCREEN, s: me }),
+    method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ c: SCREEN, s: lastMove ? { ...me, ua: Date.now() - lastMove } : me }),
   }).catch(() => { /* offline: the next state goes */ });
 }
 
@@ -307,10 +309,68 @@ function reach(): void {
     }
   } else if (done && text && p.top !== undefined) {
     if (!scrollTextTo(p.top)) done = false;
-    else if (Date.now() < p.until - 3000) done = false;   // (once more as the document settles)
+    else {
+      // (once more as the document settles — for a second after it was first reached)
+      if (!p.reached) { p.reached = true; p.until = Math.min(p.until, Date.now() + 4000); }
+      if (Date.now() < p.until - 3000) done = false;
+    }
   } else if (done && (p.slide !== undefined || p.pres)) done = false;   // (the deck is still loading)
   if (done && !p.pres) { pending = null; return; }
   pendingTimer = setTimeout(reach, 350);
+}
+
+/* ------------------------------------------------------------------ going where another device is */
+
+/** a screen of this account on another device, as the server lists them (any project) */
+export interface ScreenElsewhere {
+  c: string;
+  /** its device's name ("iPad", "Mac") */
+  name: string;
+  project: string;
+  /** the file it shows (the address's id), the slide, the place in the text */
+  doc: string;
+  slide?: number;
+  top?: number;
+  /** how long ago the person last moved there (ms) */
+  ago: number;
+}
+
+/** The account's screens on other devices that show a file, the one last used first. */
+export async function screensElsewhere(): Promise<ScreenElsewhere[]> {
+  const r = await fetch(`${API_BASE}/api/tandem/screens?d=${encodeURIComponent(DEVICE)}`, { credentials: 'same-origin' });
+  if (!r.ok) return [];
+  const j = await r.json() as { screens?: { c?: unknown; d?: unknown; n?: unknown; project?: unknown; s?: unknown; ago?: unknown }[] };
+  const out: ScreenElsewhere[] = [];
+  for (const o of j.screens ?? []) {
+    const st = checked(o.s), doc = plain(st?.doc);
+    if (!st || !doc || o.d === DEVICE || typeof o.c !== 'string' || typeof o.project !== 'string' || typeof o.ago !== 'number') continue;
+    out.push({ c: o.c, name: typeof o.n === 'string' && o.n ? o.n : 'Another device', project: o.project, doc, slide: st.slide, top: st.top, ago: o.ago });
+  }
+  return out.sort((a, b) => a.ago - b.ago);
+}
+
+/** this device's name ("iPad", "Mac") */
+export const thisDevice = (): string => NAME;
+
+/** where this screen is: the file, the slide, the place in the text */
+export function placeHere(): { doc: string | null; slide?: number; top?: number } {
+  return { doc: plain(me.doc), slide: me.slide, top: me.top };
+}
+
+/** how long since this person last put a hand on this screen (ms; Infinity: not since it was opened) */
+export function idleHere(): number {
+  listenInput();
+  return lastInput ? Date.now() - lastInput : Infinity;
+}
+
+/** Go where another screen is, once: its file, then its slide or place in the text (tandem stays as it is). */
+export function jumpTo(p: { doc: string; slide?: number; top?: number }): void {
+  const doc = plain(p.doc);
+  if (!doc) return;
+  if (doc !== plain(me.doc)) { settleUntil = Date.now() + 3000; followed.doc = doc; location.hash = '#/' + doc; }
+  // (another project may take a while to open)
+  pending = { doc, slide: p.slide, top: p.top, until: Date.now() + 10_000 };
+  reach();
 }
 
 /* ------------------------------------------------------------------ the document's place */
@@ -346,8 +406,10 @@ function listenInput(): void {
 
 /** a change here: a move (made by this person) unless it carries out what was followed */
 function change(ch: 'p' | 't' | 'r', move: boolean): void {
+  if (move && ch === 'p') lastMove = Date.now();
   if (move && me.on) bump(ch);
   publish();
+  if (ch === 'p' && peers.size) emit();   // (the chip's "↪ iPad" shows while the other device is elsewhere)
 }
 const settling = () => Date.now() < settleUntil;
 /** one use of what was followed: this change carries it out */

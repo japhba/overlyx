@@ -23,6 +23,7 @@ import { mapAssets, mappedAttribute, setMappedAttribute } from '../offlineassets
 import { renderCites, refreshCites, addEntries, CITE_CSS } from './cite';
 import { applySource, applyPatches, whenTypeset } from './reconcile';
 import * as edit from './edit';
+import { pictureBlob } from './clip';
 import { setGuidesShown } from './guides';
 import { setGrid, rulerGuide } from './grid';
 import { railFx } from './transition';
@@ -449,6 +450,7 @@ function onMessage(e: MessageEvent): void {
     case 'review': if (MODE === 'edit') { setReview(m.view); edit.report(); edit.draw(); } break;
     case 'newComment': if (MODE === 'edit') edit.newComment(); break;
     case 'paste': if (MODE === 'edit') edit.pasteHere(m); break;
+    case 'pictureBlob': if (MODE === 'edit') { const id = m.id; void pictureBlob().then(blob => post({ ol: 'pictureBlob', id, blob })); } break;
     case 'weave': if (MODE === 'edit') weave(); break;
     case 'check': if (MODE === 'thumb') void runCheck(m.id); break;
     case 'checkFix': if (MODE === 'edit') checkFix(m.path as Path, m.fix); break;

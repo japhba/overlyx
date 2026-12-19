@@ -396,6 +396,8 @@ export type ToRuntime =
   | { ol: 'weave' }
   /** Ctrl+V with the keyboard in the editor: what the clipboard holds, pasted on the canvas (runtime/clip.ts) */
   | { ol: 'paste'; html: string; plain: string; files: { name: string; type: string; data: ArrayBuffer }[] }
+  /** the picture selected as PNG, for the clipboard (answered by `pictureBlob` with the same id) */
+  | { ol: 'pictureBlob'; id: number }
   /** how the deck's text looks where the editor asks (a new slide's placeholders take it: decklayouts.ts) — answered with `looks` */
   | { ol: 'looks'; id: number; paths: Path[] }
   /** the Check pane's frame (checks.ts): what is wrong with the slides as they are now — answered with `checked` (runtime/check.ts) */
@@ -469,6 +471,8 @@ export type FromRuntime =
   | { ol: 'pasteText'; version: number; slide: Path | null; after: Path | null; text: string }
   /** what Ctrl+C copies of the selection now (null: nothing), for the editor to answer a copy at once (runtime/clip.ts) */
   | { ol: 'clip'; html: string | null; plain: string | null }
+  /** the picture selected as PNG (null: none, or it could not be drawn) — runtime/clip.ts pictureBlob */
+  | { ol: 'pictureBlob'; id: number; blob: Blob | null }
   /** where the caret is in the text being retyped (null: none), for the others */
   | { ol: 'caret'; caret: TextCaret | null }
   /**

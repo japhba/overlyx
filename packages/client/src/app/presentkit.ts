@@ -87,8 +87,11 @@ export function presentLinked(): boolean {
 export function savePresentLinked(on: boolean): void {
   try { localStorage.setItem(PRESENT_LINKED_KEY, on ? '1' : '0'); } catch { /* a sandboxed frame: its editor keeps it */ }
 }
-/** how often a presenter's state goes to the other screens at most, while a stroke or the laser moves (ms) */
-export const SHARE_MS = 50;
+/**
+ * how often a presenter's state goes out at most, while a stroke or the laser moves (ms): every frame —
+ * to a window of this browser at once, to other devices at most every NET_MS (presentshare.ts sharePresent)
+ */
+export const SHARE_MS = 16;
 /** a pinch that began at the whole slide, zoomed out to this: every slide on a grid */
 export const OVERVIEW_AT = 0.72;
 /** on the overview, fingers (a trackpad) spreading by this much open the slide under them */

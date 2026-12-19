@@ -1,10 +1,12 @@
 /**
  * The status bar's Tandem chip (app/tandem.ts): shown while another device of this account has the
  * project open — "Tandem with iPad" turns tandem on here, "In tandem with iPad" off. Never on by itself:
- * a screen whose partner turned it on says so ("Join iPad in tandem") and waits for a click.
+ * a screen whose partner turned it on says so ("Join iPad in tandem") and waits for a click. Not in
+ * tandem, "↪ iPad" beside it goes where the iPad is, once (JumpOffer.tsx offers it as a device is picked up).
  */
 import { useEffect, useState } from 'preact/hooks';
-import { setTandemOn, subscribeTandem, type TandemView } from './tandem';
+import { jumpTo, placeHere, setTandemOn, subscribeTandem, type TandemView } from './tandem';
+import { elsewhere } from './JumpOffer';
 import './tandem.css';
 
 const GLYPH = (
@@ -30,9 +32,15 @@ export function TandemChip() {
     : state === 'waiting'
       ? `Tandem is on here. Turn it on on ${other} too (the same chip there), and both follow each other.`
       : `${other[0].toUpperCase() + other.slice(1)} has this project open too. Tandem: each follows what you do on the other — the file, the slide or the place in the text, the pen, presenting (on a tablet with only the drawing tools). Each shows it at its own size.`;
+  // not in tandem: once, to where the other device is (the device that shows a file, else the first)
+  const there = !v.on ? v.others.find(o => o.doc) : undefined;
+  const go = there?.doc && elsewhere({ doc: there.doc, slide: there.slide, top: there.top }, placeHere()) ? there : null;
   return (
-    <button type="button" class={'tandem-chip ' + state} data-tandem={state} aria-pressed={v.on} title={title} onClick={() => setTandemOn(!v.on)}>
-      {GLYPH}<span>{label}</span>
-    </button>
+    <>
+      <button type="button" class={'tandem-chip ' + state} data-tandem={state} aria-pressed={v.on} title={title} onClick={() => setTandemOn(!v.on)}>
+        {GLYPH}<span>{label}</span>
+      </button>
+      {go && <button type="button" class="tandem-chip tandem-go" data-tandem-go title={`Go where ${go.name === v.name ? `your other ${go.name}` : `the ${go.name}`} is: its file${go.slide !== undefined ? ', its slide' : ', its place in the text'} (once — Tandem follows for good)`} onClick={() => jumpTo({ doc: go.doc!, slide: go.slide, top: go.top })}>↪ {go.name}</button>}
+    </>
   );
 }

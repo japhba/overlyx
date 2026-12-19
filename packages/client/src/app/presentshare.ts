@@ -553,9 +553,9 @@ export function presenterAtStart(peers: readonly PresenterState[]): { on: boolea
  * whenever one of them changed (a cursor moving elsewhere in the document is no news for the slides);
  * `mine`: the client is signed in as this one is (its `user`'s username).
  */
-export function watchPresenters(aw: Awareness, cb: (peers: PresenterState[]) => void): () => void {
+export function watchPresenters(aw: Awareness, cb: (peers: PresenterState[]) => void, key?: string | null): () => void {
+  const lane = laneOf(aw, key);
   let last = new Map<number, unknown>();
-  const userOf = (st: unknown) => { const u = (st as { user?: { username?: unknown } } | null)?.user?.username; return typeof u === 'string' && u ? u : null; };
   const f = (force: boolean) => {
     const next = new Map<number, unknown>(), mine = new Map<number, boolean>();
     const me = userOf(aw.getLocalState());
@@ -563,12 +563,87 @@ export function watchPresenters(aw: Awareness, cb: (peers: PresenterState[]) => 
       const p = client === aw.clientID ? null : (st as Record<string, unknown>)[PRESENT_FIELD];
       if (p) { next.set(client, p); mine.set(client, !!me && userOf(st) === me); }
     });
+    // a window of this browser: its newer state, straight from it (presentLane)
+    lane.near.forEach((n, client) => {
+      if (client === aw.clientID || performance.now() - n.t > NEAR_MS) return;
+      if (n.s) { next.set(client, n.s); mine.set(client, !!me && n.u === me); } else next.delete(client);
+    });
     const same = next.size === last.size && [...next].every(([c, p]) => last.get(c) === p);
     last = next;
     if (force || !same) cb([...next].map(([client, state]) => ({ client, state, mine: mine.get(client) })));
   };
   const onChange = () => f(false);
   aw.on('change', onChange);
+  lane.subs.add(onChange);
   f(true);
-  return () => aw.off('change', onChange);
+  return () => { aw.off('change', onChange); lane.subs.delete(onChange); };
+}
+
+const userOf = (st: unknown) => { const u = (st as { user?: { username?: unknown } } | null)?.user?.username; return typeof u === 'string' && u ? u : null; };
+
+/* ------------------------------------------------------------------ the lanes */
+
+/** how often a presenter's state goes into the awareness (to the server, other devices) while only its laser or live stroke moves (ms) */
+export const NET_MS = 33;
+/** a window of this browser that said nothing for this long: its awareness state counts again (ms) */
+const NEAR_MS = 4000;
+
+interface Lane {
+  bc: BroadcastChannel | null;
+  /** the states of this browser's other windows presenting the document, by their awareness client, as they came (`t`: when) */
+  near: Map<number, { s: unknown; u: string | null; t: number }>;
+  subs: Set<() => void>;
+  /** the awareness's state: when it was set last, what waits to be set */
+  netAt: number;
+  netTimer: ReturnType<typeof setTimeout> | undefined;
+  sent: { at: string; iv: number } | null;
+}
+const lanes = new WeakMap<Awareness, Lane>();
+
+/** a document's lane (`key`: its id; none: the awareness only) */
+function laneOf(aw: Awareness, key: string | null | undefined): Lane {
+  const had = lanes.get(aw);
+  if (had) return had;
+  const bc = key && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ol.present:' + key) : null;
+  const l: Lane = { bc, near: new Map(), subs: new Set(), netAt: 0, netTimer: undefined, sent: null };
+  lanes.set(aw, l);
+  if (bc) {
+    bc.onmessage = (e: MessageEvent) => {
+      const m = e.data as { c?: unknown; u?: unknown; s?: unknown } | null;
+      if (!m || !Number.isInteger(m.c) || m.c === aw.clientID) return;
+      l.near.set(m.c as number, { s: m.s ?? null, u: typeof m.u === 'string' ? m.u : null, t: performance.now() });
+      for (const f of l.subs) f();
+    };
+    const bye = () => { try { bc.postMessage({ c: aw.clientID, s: null }); } catch { /* closed */ } };
+    addEventListener('pagehide', bye);
+    aw.on('destroy', () => { bye(); removeEventListener('pagehide', bye); clearTimeout(l.netTimer); bc.close(); });
+  }
+  return l;
+}
+
+/**
+ * A presenter's state shared — `sharePresent(aw, key, state)` in place of setting the awareness field
+ * (`key`: the document's id). Two windows of one browser presenting the same document (the presenter
+ * view and its audience window, a laptop and its projector; two tabs) hand it to each other at once
+ * through a BroadcastChannel, every frame — the awareness goes to the server and back, which took a
+ * laser's dot on the other window a noticeable moment. The awareness still gets it, for other devices
+ * and other people: at once when the slide, the step or the strokes changed, else at most every
+ * NET_MS (a moving laser, a stroke being drawn). watchPresenters takes a window's lane state over its
+ * awareness one while it is fresh.
+ */
+export function sharePresent(aw: Awareness, key: string | null | undefined, state: PresentState | null): void {
+  const l = laneOf(aw, key);
+  try { l.bc?.postMessage({ c: aw.clientID, u: userOf(aw.getLocalState()), s: state }); } catch { /* closed, or not cloneable */ }
+  const put = () => {
+    clearTimeout(l.netTimer);
+    l.netTimer = undefined;
+    l.netAt = performance.now();
+    l.sent = state ? { at: JSON.stringify(state.at), iv: state.iv } : null;
+    try { aw.setLocalStateField(PRESENT_FIELD, state); } catch { /* closing */ }
+  };
+  const news = !state || !l.sent || l.sent.iv !== state.iv || l.sent.at !== JSON.stringify(state.at);
+  const due = l.netAt + NET_MS - performance.now();
+  if (news || due <= 0) { put(); return; }
+  clearTimeout(l.netTimer);
+  l.netTimer = setTimeout(put, due);
 }

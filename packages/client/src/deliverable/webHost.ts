@@ -25,7 +25,7 @@ import { safeColor } from './runtime/carets';
 import { localWritesCommitted, snapshotCovers } from '../editor/savedstate';
 import { offlineFrames } from './offlineframes';
 import { noteArticle } from '../articlekinds';
-import { PRESENT_FIELD, watchPresenters } from '../app/presentshare';
+import { sharePresent, watchPresenters } from '../app/presentshare';
 import { isE2eDocId } from '../e2e/known';
 import { E2eSocket } from '../e2e/socket';
 import { e2eFrames, printE2ePage } from '../e2e/deckframes';
@@ -342,8 +342,9 @@ export function webHost(id: string, user: User): DeliverableHost & { destroy(): 
       provider.awareness.on('change', f);
       return () => provider.awareness.off('change', f);
     },
-    setPresent(state) { try { provider.awareness.setLocalStateField(PRESENT_FIELD, state); } catch { /* closing */ } },
-    onPresent: cb => watchPresenters(provider.awareness, cb),
+    // (two windows of this browser — the presenter view and its audience window — straight to each other too: presentshare.ts sharePresent)
+    setPresent(state) { sharePresent(provider.awareness, id, state); },
+    onPresent: cb => watchPresenters(provider.awareness, cb, id),
     docClock() { let n = 0; for (const c of Y.decodeStateVector(Y.encodeStateVector(ydoc)).values()) n += c; return n; },
     downloads(open, at) {
       // (the kind as the editor knows it: File ▸ Export asks on every change, a parse of the source each time would be too slow)

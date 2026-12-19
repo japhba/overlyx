@@ -65,6 +65,7 @@ import { editorContext, viewDocDir, viewDocId, viewProject } from './context';
 import { imageFiles, insertImageFiles, isSvgMarkup, looksLikeImageFileName, svgFile } from './imagepaste';
 import { clipboardText, sourceCopyPlugin } from './clipsource';
 import { clipboardSerializer, isCodeHtml } from './cliphtml';
+import { pictureCopyPlugin, ownPictureCopy } from './pictureclip';
 import { showContextMenu } from './contextmenu';
 import { editorContextMenu } from './editormenu';
 import { includeTarget, insertMath, splitParagraph } from './commands';
@@ -186,6 +187,7 @@ export function assemblePlugins(o: AssemblyOptions): Plugin[] {
     macroUsagePlugin(),   // commands only shown as TeX code (unknown in formulas, TeX-code boxes): their names counted, anonymously
     pasteTargetsPlugin(),
     sourceCopyPlugin(),   // a selection made in a .tex / .md document: the writer that copies it as LaTeX / markdown loads (clipsource.ts)
+    pictureCopyPlugin(),   // Ctrl/⌘+C on a figure (a layout page's picture): the picture itself on the clipboard too, as PNG
     linksPlugin(),   // the bubble under a hyperlink, the selection shown while the link box is open
     mirrorCaretPlugin(),
     macroDefsPlugin(o.getView),
@@ -361,6 +363,9 @@ export function editorViewProps(o: ViewPropsOptions): Pick<EditorProps, 'nodeVie
       },
     },
     handlePaste(view, event, slice) {
+      // a picture copied here (pictureclip.ts): what was copied — the figure, not its PNG as a new file
+      const own = event.clipboardData ? ownPictureCopy(event.clipboardData.getData('text/plain')) : null;
+      if (own !== null && imageFiles(event.clipboardData).length) { if (!viewOnly()) view.pasteHTML(own); return true; }
       // a layout document: images become image objects on the page (editor/layout/images.ts)
       if (!viewOnly() && layoutPaste(view, event)) return true;
       // an image on the clipboard (a screenshot, a copied image file): upload it, insert a graphics inset

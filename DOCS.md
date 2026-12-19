@@ -1647,9 +1647,9 @@ blend.
     left corner in the canvas (`selectionLabel`: Text, Shape, Line, Picture, SVG, "SVG ▸ path",
     Group, Formula, "3 shapes") and the contextual toolbar's sections carry the same names (the
     selection's own first: a shape's Shape tools before its Text ones; Arrange; Slide; Points while
-    editing nodes; Formula; Crop). Objects a drag would move show four-way arrows drawn as an SVG
-    cursor (the system `move` cursor shows as a hand or not at all in Safari and Chrome on macOS),
-    kept for the whole drag — resize and rotate drags keep their handle's cursor. Right-click on a
+    editing nodes; Formula; Crop). Objects a drag would move show the system's four-way `move` cursor
+    (Chrome and Safari on macOS draw the OS's own; until Dec 2026 a drawn SVG copy, thinner and blurred
+    on Retina screens), kept for the whole drag — resize and rotate drags keep their handle's cursor. Right-click on a
     drawing: *Edit points* opens the node editor on the shape under the pointer (a rectangle,
     ellipse or line becomes a path first).
   * **Comments and suggestions** (11 Oct 2026, the user: "build track changes and comments for
@@ -2049,6 +2049,19 @@ blend.
     start tag) was patched into that slide (core `html/source.ts`: a patch closing an element it did
     not open is no patch now, `closesOutside`). Probes: `scratch/forkc-presenter.mts`,
     `forkc-audience.mts`, `forkc-insert.mts`.
+    **Two windows of one browser hand the presenting state to each other directly** (19 Dec 2026, the
+    user: "have mouse sync more quickly between monitors (especially when two windows on the same
+    machine)"): the presenter view and its audience window (a laptop and its projector), or two tabs,
+    get each other's laser, live stroke and moves through a BroadcastChannel per document
+    (`presentshare.ts sharePresent` / `watchPresenters(aw, cb, key)`, channel `ol.present:<doc id>`,
+    keyed by the awareness client; a window's lane state wins over its awareness one while it spoke
+    within 4 s, and `null` — stopped, the page hidden — removes it at once). Before, every move went
+    to the server and back through the document's awareness. The kit now shares every frame
+    (`SHARE_MS` 16, was 50); the awareness, for other devices and other people, gets moves, slide
+    turns and finished strokes at once and a moving laser or live stroke at most every `NET_MS` 33 ms.
+    Another device still goes through the server: its delay is the network's round trip plus at most
+    33 ms (Bluetooth is not open to web pages; WebRTC between two devices on one network would save
+    the round trip — not built). Tested in `tests/twoscreens.test.ts`.
   * **Tandem: two devices of one account as one** (14 Nov 2026, the owner: "when say iPad and laptop
     are online within the same user and project, every device's input methods are reflected at the
     other's and interface state is synced, but rendering happens independently. Presentation mode is
@@ -2090,6 +2103,54 @@ blend.
     encrypted projects (the server would learn the file names; the server refuses them too) and not
     in the VS Code extension (it keeps no project connection of this sort; it would need its own
     host route). Other views (PDF, plain text files, boards) follow the file only, not the place in it.
+    **Going where the other device is, once** (19 Dec 2026, the user: "when having overlyx open on two
+    devices, offer to have one device jump to the other's place"): a device picked up — its tab shown
+    again, its window focused, a first touch or key after a minute without, a second after it opened
+    — asks the server for the account's screens on other devices in any project (`GET
+    /api/tandem/screens?d=<device>`: their state and `ago`, from `ua` in each posted state, how long
+    ago the person last moved there — another file, slide or place in the text). When the one used
+    last is not this device, was used since this one was last touched (within 30 min) and shows
+    another file, slide or place (a text's place a screen or more away, 600 positions), it offers
+    *Your iPad is at deck.html, slide 7 — Go there* (`app/JumpOffer.tsx`, above the status bar, 20 s,
+    ✕ or Esc; once per place). *Go there* opens that file and goes to its slide or place
+    (`tandem.ts jumpTo`, the follower's own `reach`). In the same project, not in tandem, the chip
+    has *↪ iPad* beside it for the same jump whenever the other device is elsewhere. Probe:
+    `scratch/twoscreens.mts` (STEP=jump, two contexts, one with an iPad user agent).
+  * **⌘C copies a picture as a picture** (19 Dec 2026, the user: "make cmd+c copy pictures to
+    clipboard"): a figure selected in a document (a node selection, or a range holding only it), a
+    picture on a layout page, a picture or a drawing selected on a slide go on the clipboard as PNG as
+    well, so they paste into any other program (`editor/pictureclip.ts`). The copy event takes only
+    text, so the copy event's HTML and text are put as before and `navigator.clipboard.write` then
+    replaces them with the PNG beside the same HTML and text (allowed while the key press counts;
+    where the browser refuses — an old one, VS Code's webview — the copy is what it was). Documents
+    and layout pages: `pictureCopyPlugin` in the shared assembly, listening on the editor after
+    ProseMirror's own copy handler. Slides: the editor asks the frame (`pictureBlob`, protocol), which
+    draws it (`runtime/clip.ts pictureBlob`, `editor/picturepng.ts`): a PNG file's own bytes, other
+    pictures drawn on a canvas, an SVG drawing at twice its size on the screen (its markup alone: the
+    page's stylesheets are not in it), at most 4096 px. Pasted back into OverLyX it is what was
+    copied, not a new picture file: the paste recognises its own text (`ownPictureCopy`) and takes
+    the HTML kept in memory (`view.pasteHTML`; slides: `paste` without the files). Probe:
+    `scratch/twoscreens.mts` (STEP=copy: `image/png` on the clipboard, paste back gives a second
+    figure and no upload).
+  * **A resting hand selects nothing** (19 Dec 2026, the user: "palm rejection is not working on safari
+    ipad, it keeps highlight-selecting text in the ui, especially in the bottom left"). Writing with the
+    Pencil, the heel of the hand rests on the screen; iPadOS passes it on as a finger, and a finger
+    held still is Safari's long press, which selected the words under it. The interface's chrome is
+    no text to select (`styles.css`: the status bar, the activity bar, the file tree, panel tabs,
+    deck toolbars and rail, contextual bars, every button and `[role=toolbar]`, with
+    `-webkit-touch-callout: none`; fields in them stay fields). And while a Pencil is in hand — its
+    touch on the page, or `penDown` from a slide's frame, until 30 s after the last
+    (`app/palmguard.ts`, `html.ol-pen-hand`) — nothing but editable text can be selected: the body is
+    `user-select: none`, fields and contenteditable text keep `text` (Scribble, the caret), Safari's
+    `selectstart` outside them is refused, and a selection the hand made just before the Pencil came
+    is taken away. The deck canvas already refused selection (`.dl-canvas`). Not tried on a real iPad
+    (Chromium emulation: no chrome text in the lower left selectable, `ol-pen-hand` set by a pen
+    pointer).
+  * **The move cursor is the system's** (19 Dec 2026, the user: "the crosshair to shift items on a page
+    is somehow looking quite different from the OS default"): objects a drag moves on a slide show
+    CSS `move` (`runtime/edit.ts MOVE_CURSOR`), which Chrome and Safari on macOS draw as the OS's own
+    four-way arrows (Chromium `CrCoreCursor kMove`, WebKit `cursor("Move")`); the drawn SVG copy was
+    thinner and blurred on Retina.
   * **Menus, the slide master, slide numbers, skipped slides** (24 Oct 2026, the user: "improve our
     slide/layout editor … compared against typical presentation editing, slide master etc. … my main
     concern is that things are intuitive"). **Menus**: the editor hands the menu bar (and the Modern

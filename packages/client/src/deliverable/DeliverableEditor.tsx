@@ -16,6 +16,8 @@ import type { ComponentChildren } from 'preact';
 import { api, type User } from '../api';
 import { showContextMenu, closeContextMenu, type MenuItem } from '../editor/contextmenu';
 import { editSvgFile } from '../editor/svgEditorEvents';
+import { canCopyPicture, copyPicture, ownPictureCopy } from '../editor/pictureclip';
+import { penInHand } from '../app/palmguard';
 import { drawDraft, figureMenuItems, newDraft, switchVersion, type FigureSlot } from '../editor/figuredraft';
 import { isFigureDraft, projectOfDoc } from '@overlyx/core';
 import { openDeckEmoji, deckEmojiMenu } from '../editor/emoji/deck';
@@ -668,6 +670,15 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
 
   const toFrame = (f: HTMLIFrameElement | null, msg: ToRuntime) => { try { f?.contentWindow?.postMessage(msg, '*'); } catch { /* gone */ } };
   const toCanvas = (msg: ToRuntime) => toFrame(canvasFrame.current, msg);
+  /** the selected picture as PNG, asked of the frame for the clipboard (editor/pictureclip.ts): by request id */
+  const pictureWanted = useRef(new Map<number, (b: Blob | null) => void>());
+  const pictureAsk = useRef(0);
+  const selectedPicturePng = (): Promise<Blob> => new Promise((resolve, reject) => {
+    const id = ++pictureAsk.current;
+    const t = setTimeout(() => { pictureWanted.current.delete(id); reject(new Error('the slide did not draw the picture')); }, 8000);
+    pictureWanted.current.set(id, b => { clearTimeout(t); if (b) resolve(b); else reject(new Error('no picture')); });
+    toCanvas({ ol: 'pictureBlob', id });
+  });
   const toRail = (msg: ToRuntime) => toFrame(railFrame.current, msg);
   /** the rail's own colour: round the thumbnails in its frame (the dark theme's canvas while it is not laid out yet) */
   const railColor = () => { const c = railBox.current ? getComputedStyle(railBox.current).backgroundColor : ''; return c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c) ? c : darkRef.current.dark ? DARK_DESK : null; };
@@ -1432,6 +1443,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
           }
           break;
         case 'glitch': if (fromCanvas && m.fields?.engine === 'deck') reportJump(m.fields); break;
+        case 'pictureBlob': if (fromCanvas) { const want = pictureWanted.current.get(m.id); pictureWanted.current.delete(m.id); want?.(m.blob instanceof Blob ? m.blob : null); } break;
         case 'palm': if (fromCanvas && Number.isFinite(m.contact)) reportPalm({ engine: 'deck', contact: m.contact, contactH: m.contactH, frameScale: m.scale }); break;
         case 'penRate': if (fromCanvas && Number.isFinite(m.moves) && Number.isFinite(m.frames)) notePenStroke({ moves: m.moves, frames: m.frames }); break;
         case 'words': if (fromCanvas) setWords(m.rect || m.choosing ? { rect: m.rect, style: m.style, choosing: m.choosing } : null); break;
@@ -1552,7 +1564,8 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
           break;
         case 'pinch': if (fromCanvas) onPinch(m); break;
         case 'pencil': if (fromCanvas && !inkRef.current.pencil) setInk({ pencil: true }); break;
-        case 'penDown': if (fromCanvas) penOnCanvas(m.down); break;
+        // (with the Pencil on the slide, the hand resting on the interface beside it selects no words: palmguard.ts)
+        case 'penDown': if (fromCanvas) { if (m.down) penInHand(); penOnCanvas(m.down); } break;
         case 'liveInk': if (fromCanvas) liveInkMsg.current(m); break;
         case 'history': if (fromCanvas) historyGesture(m.redo); break;
         case 'panEnd': if (fromCanvas) slideView.release(!!m.cancel); break;
@@ -3706,6 +3719,9 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
       e.preventDefault();
       e.clipboardData.setData('text/html', c.html);
       e.clipboardData.setData('text/plain', c.plain);
+      // one picture or drawing: the picture itself too, as PNG for other programs (drawn by the frame)
+      const one = selRef.current.length === 1 ? selRef.current[0] : null;
+      if (e.type === 'copy' && one && (one.kind === 'image' || one.kind === 'svg') && canCopyPicture()) copyPicture(selectedPicturePng(), c.html, c.plain);
     };
     const onCut = (e: ClipboardEvent) => {
       if (ours(e) && slidesTurn()) { onCopy(e); return; }
@@ -3718,6 +3734,9 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
       e.preventDefault();
       const cd = e.clipboardData;
       const html = cd.getData('text/html'), plain = cd.getData('text/plain');
+      // a picture copied here (with its PNG for other programs): the objects copied, not the PNG as a new file
+      const own = ownPictureCopy(plain);
+      if (own !== null) { toCanvas({ ol: 'paste', html: own, plain, files: [] }); return; }
       // (slides copied in a deck — this one or another: they go in after the slide shown)
       if (kindRef.current === 'deck' && slideList.hasSlidesClip(html)) { void slideList.paste(html); return; }
       void Promise.all(Array.from(cd.files ?? []).map(async f => ({ name: f.name, type: f.type, data: await f.arrayBuffer() })))

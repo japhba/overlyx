@@ -24,7 +24,7 @@ import { TEX_LINE_VARS } from './geom';
 import { annotateOverlays, applyOverlays, OverlayCounter } from './overlays';
 import { beamerSlides, hasFrames, clean } from './beamerslides';
 import { PresentKit, type ZoomView } from '../../app/presentkit';
-import { PRESENT_FIELD, watchPresenters } from '../../app/presentshare';
+import { sharePresent, watchPresenters } from '../../app/presentshare';
 import { viewAwareness } from '../viewawareness';
 
 /** the page's fonts (editor/layout/controller.ts readHeader): the presentation draws with the same */
@@ -154,7 +154,7 @@ class Presentation {
     this.slides = slides;
     document.body.append(this.root);
     // the other screens presenting the document: this one's state and theirs go through its awareness
-    const aw = viewAwareness(view);
+    const aw = viewAwareness(view), docKey = view.dom.dataset.docId ?? null;
     this.kit = new PresentKit({
       root: this.root,
       base: () => ({ x: this.stage.offsetLeft, y: this.stage.offsetTop, w: this.stage.offsetWidth, h: this.stage.offsetHeight }),
@@ -165,7 +165,7 @@ class Presentation {
       position: () => { const s = this.slides[this.index]; return s ? `${this.index + 1} / ${this.slides.length}` : ''; },
       at: () => ({ slide: this.index, step: this.step }),
       goTo: (i, step) => this.goTo(i, step),
-      share: aw ? state => { try { aw.setLocalStateField(PRESENT_FIELD, state); } catch { /* closing */ } } : undefined,
+      share: aw ? state => sharePresent(aw, docKey, state) : undefined,
       // (the bar's presenter-view button and S: the second window below)
       presenterView: { on: () => !!this.presenter && !this.presenter.closed, toggle: () => { if (this.presenter && !this.presenter.closed) { this.presenter.close(); this.presenter = null; } else this.openPresenter(); } },
       // every page on a grid (pinched out past the whole page, G or -)
@@ -188,7 +188,7 @@ class Presentation {
     this.index = start;
     this.show(start, 1, null);
     // (first: the kit's own state withdrawn as it ends is no news for it)
-    if (aw) this.cleanup.unshift(watchPresenters(aw, peers => this.kit.setPeers(peers)));
+    if (aw) this.cleanup.unshift(watchPresenters(aw, peers => this.kit.setPeers(peers), docKey));
     const onKey = (e: KeyboardEvent) => this.key(e);
     const onResize = () => this.fit();
     // leaving full screen (Escape, in a real browser) ends it — zoomed, it first goes back to the whole page, windowed

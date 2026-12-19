@@ -97,11 +97,11 @@ const TEXT_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div', 'span
 const REPLACED = new Set(['img', 'svg', 'video', 'canvas', 'iframe', 'object', 'embed', 'picture', 'audio']);
 const SVG_SHAPES = new Set(['rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text', 'tspan', 'g', 'use', 'image']);
 /**
- * The four-way arrows over an object a drag moves, and while it moves — drawn, not the system's `move`
- * cursor, which some browsers (Safari, Chrome on macOS) show as a hand or not at all.
+ * The four-way arrows over an object a drag moves, and while it moves: the system's own `move` cursor
+ * (Chrome and Safari on macOS draw the OS's, as Finder and Keynote show it — a drawn SVG copy looked
+ * thinner and blurred on a Retina screen; the user, Dec 2026: "looking quite different from the OS default").
  */
-const MOVE_SVG = `<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M12 1.5l3.6 4h-2.4v5.3h5.3V8.4l4 3.6-4 3.6v-2.4h-5.3v5.3h2.4l-3.6 4-3.6-4h2.4v-5.3H5.5v2.4L1.5 12l4-3.6v2.4h5.3V5.5H8.4z' fill='black' stroke='white' stroke-width='1.2' stroke-linejoin='round'/></svg>`;
-export const MOVE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(MOVE_SVG).replace(/'/g, '%27')}") 12 12, move`;
+export const MOVE_CURSOR = 'move';
 /** the eraser's cursor: the circle it rubs out with */
 const ERASER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="7" fill="white" fill-opacity="0.6" stroke="black" stroke-width="1.2"/></svg>')}") 10 10, cell`;
 const ROT_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M18 7a8 8 0 1 0 2 6' fill='none' stroke='white' stroke-width='4'/%3E%3Cpath d='M18 7a8 8 0 1 0 2 6' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M14 3l5 4-6 2z' fill='black' stroke='white' stroke-width='.8'/%3E%3C/svg%3E") 12 12, grab`;

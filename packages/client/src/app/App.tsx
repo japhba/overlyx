@@ -75,6 +75,7 @@ import { openLibrary, useLibraryPageOpen } from '../library/store';
 import { installCiteHover } from '../library/citehover';
 import { SyncChip, useExternalSync } from './SyncChip';
 import { TandemChip } from './TandemChip';
+import { JumpOffer } from './JumpOffer';
 import { bindTandemText, tandemProject, tandemShow } from './tandem';
 import { SourcePane, type SourceTarget, cursorLine, docBlocks, blockPos } from './SourcePane';
 import { activeMathField, mathFocusListeners, mathCursorListeners, type LyxMathField } from '../editor/lyxmath/field';
@@ -2414,6 +2415,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         ctx={{ docId, ready: isLyxDoc && status.synced && !!view, docTick, layout, inMath: !!mathField, saveState: save.state, rightTab, pdfBusy: pdf.busy, pdfBuiltAt: pdf.builtAt ?? 0, shareOpen: !!shareFor, gitOpen: !!gitFor, marginMode }}
         actions={{ openExample, showRight: () => { if (!rightTab) setRightTab('comments'); }, showPdf: () => showPane('pdf'), showFiles: () => setShowFiles(true) }} />}
       {/* last: any uiPrompt/uiConfirm/uiAlert (Dialogs.tsx) stacks above every other dialog above, including Home's and Git's */}
+      {/* the account's other device was used since, somewhere else: go there? (JumpOffer.tsx) */}
+      {!user.guest && <JumpOffer />}
       <SvgEditorHost />
       <E2eKeyHost />
       <DialogHost />
