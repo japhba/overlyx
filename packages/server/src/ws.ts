@@ -50,6 +50,15 @@ const MSG_AGENT_EDIT = 5;
 const MSG_OFFLINE_BASE = 7;
 /** OverLyX extension: a notice that a change on disk won over edits made here, kept in History (docnotices.ts; JSON: client app/disknotice.ts); the editor answers with the notice's id once it was seen */
 const MSG_NOTICE = 8;
+/**
+ * OverLyX extension: one screen's message to another screen of the same account presenting the
+ * document — the offer and the answer of a direct WebRTC link between two devices (client
+ * app/presentrtc.ts): [to client, from client, text]. Relayed as it is to the connection that holds
+ * the client `to`, only when that connection is the same account's and `from` is the sender's own
+ * client: a device's addresses (in the offer) go to no one else.
+ */
+export const MSG_RTC = 10;
+const RTC_MAX = 32 * 1024;
 const HEARTBEAT_MS = 10000;
 /*
  * The CRDT model editors must hold the document in (core collab/model.ts), from the connection's
@@ -272,6 +281,10 @@ async function handleConnection(conn: WebSocket, docId: string, user: SessionUse
           if (!readOnly) offlineBase(conn, decoding.readVarUint8Array(dec), user.name);
           break;
         }
+        case MSG_RTC: {
+          relayRtc(doc, conn, user.id, message, dec);
+          break;
+        }
         case MSG_AWARENESS: {
           // another connection's client ids, and the agents' (agentPresence.ts), are not this client's to set
           const update = sanitizeAwarenessUpdate(decoding.readVarUint8Array(dec), id => isAgentClient(doc, id) || [...doc.conns].some(([c, ids]) => c !== conn && ids.has(id)));
@@ -332,6 +345,18 @@ async function handleConnection(conn: WebSocket, docId: string, user: SessionUse
   for (const data of early) onMessage(data);
   // what happened to the document's edits while this person was not there (once; viewers made none)
   if (!readOnly) for (const n of unseenNotices(doc.id, user.id)) send(doc, conn, noticeMessage(n));
+}
+
+/** MSG_RTC from `conn` (its account `userId`; `dec` read past the type): to the same account's connection that holds the client it is for. */
+export function relayRtc(doc: OpenDoc, conn: WebSocket, userId: number, message: Uint8Array, dec: decoding.Decoder): void {
+  if (message.length > RTC_MAX) return;
+  const to = decoding.readVarUint(dec), from = decoding.readVarUint(dec);
+  if (!doc.conns.get(conn)?.has(from)) return;
+  for (const [c, ids] of doc.conns) {
+    if (c === conn || !ids.has(to)) continue;
+    if (doc.connUsers.get(c) === userId) send(doc, c, message);
+    return;
+  }
 }
 
 /** message 8: a notice (docnotices.ts) */

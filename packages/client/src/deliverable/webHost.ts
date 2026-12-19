@@ -26,6 +26,7 @@ import { localWritesCommitted, snapshotCovers } from '../editor/savedstate';
 import { offlineFrames } from './offlineframes';
 import { noteArticle } from '../articlekinds';
 import { sharePresent, watchPresenters } from '../app/presentshare';
+import { presentSignalling } from '../app/presentrtc';
 import { isE2eDocId } from '../e2e/known';
 import { E2eSocket } from '../e2e/socket';
 import { e2eFrames, printE2ePage } from '../e2e/deckframes';
@@ -72,6 +73,8 @@ export function webHost(id: string, user: User): DeliverableHost & { destroy(): 
   let persistence: IndexeddbPersistence | null = null;
   const handlers = (provider as unknown as { messageHandlers: ((enc: unknown, dec: decoding.Decoder, ...context: unknown[]) => void)[] }).messageHandlers;
   handlers[MSG_NOTICE] = noticeHandler();   // a change on disk won over edits made here (app/disknotice.ts)
+  // presenting on another device of this account: the offer and answer of a direct link to it (app/presentrtc.ts; not through the encrypted relay)
+  if (!encrypted) presentSignalling(provider);
   const text = ydoc.getText('html');
   // the text as one string for each version of it, not made anew at every ask: on a deck with much ink
   // it is half a MB, asked for many times an edit — and two equal copies compared as strings (a memo's

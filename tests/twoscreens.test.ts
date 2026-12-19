@@ -6,7 +6,9 @@
  *   BroadcastChannel), the awareness only at once for moves and strokes, else at most every NET_MS;
  * - the offer to go where the other device is (app/JumpOffer.tsx): when it is somewhere else, and
  *   what it says;
- * - a picture copied as PNG (editor/picturepng.ts): the size it is drawn at.
+ * - a picture copied as PNG (editor/picturepng.ts): the size it is drawn at;
+ * - two devices linked directly (app/presentrtc.ts): what goes on the channel — the strokes only when
+ *   they changed, long messages in parts.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as Y from 'yjs';
@@ -14,6 +16,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { sharePresent, watchPresenters, NET_MS, PRESENT_FIELD, type PresentState, type PresenterState } from '../packages/client/src/app/presentshare';
 import { elsewhere, offerText } from '../packages/client/src/app/JumpOffer';
 import { pictureSize } from '../packages/client/src/editor/picturepng';
+import { framed, outgoing, incoming, newWire, CHUNK } from '../packages/client/src/app/presentrtc';
 
 const state = (x: number, iv = 1, slide = 0): PresentState => ({
   v: 1, id: 'scr1', at: { slide, step: 1, n: 3, linked: true, t0: 1 }, iv, ink: {}, gone: [], live: null,
@@ -97,5 +100,37 @@ describe('a picture as PNG', () => {
     expect(pictureSize({ w: 9000, h: 3000 }, { w: 900, h: 300 }, false)).toEqual({ w: 4096, h: 1365 });
     expect(pictureSize({ w: 0, h: 0 }, { w: 300, h: 150 }, true, 1)).toEqual({ w: 600, h: 300 });
     expect(pictureSize({ w: 0, h: 0 }, { w: 0, h: 0 }, true)).toEqual({ w: 0, h: 0 });
+  });
+});
+
+describe('two devices linked directly', () => {
+  it('sends the strokes when they changed, else the rest, and the receiver puts them back', () => {
+    const out = newWire(), into = newWire();
+    const a = state(10, 1), b = state(20, 1), c = { ...state(30, 2), ink: { s0: ['p.1;0;#000000;2;0,0,4,4'] } };
+    const go = (s: PresentState | null) => framed(outgoing(out, s)).map(t => incoming(into, t)).pop();
+    expect(go(a)).toEqual(a);
+    const t2 = outgoing(newWire(), b);
+    expect(t2).toContain('"ink"');
+    const lean = outgoing(out, b);
+    expect(lean).not.toContain('"ink"');
+    expect(incoming(into, lean)).toEqual(b);
+    expect(go(c)).toEqual(c);   // (its iv changed: whole)
+    expect(go(null)).toBeNull();
+    // the rest without strokes this side never had: nothing
+    expect(incoming(newWire(), lean)).toBeUndefined();
+  });
+
+  it('a long message goes in parts and comes back whole; a part out of turn is dropped', () => {
+    const big = { ...state(1, 3), ink: { s0: Array.from({ length: 900 }, (_, i) => `p.${i.toString(36)};0;#112233;2;${'1,1,'.repeat(10)}0,0`) } };
+    const parts = framed(outgoing(newWire(), big));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every(p => p.length <= CHUNK + 12)).toBe(true);
+    const w = newWire();
+    const got = parts.map(p => incoming(w, p));
+    expect(got.slice(0, -1).every(g => g === undefined)).toBe(true);
+    expect(got[got.length - 1]).toEqual(big);
+    const w2 = newWire();
+    expect(incoming(w2, parts[1])).toBeUndefined();
+    expect(incoming(w2, parts[parts.length - 1])).toBeUndefined();
   });
 });

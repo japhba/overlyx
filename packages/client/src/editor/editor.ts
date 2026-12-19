@@ -36,6 +36,7 @@ import { isE2eDocId, registerOpenDoc } from '../e2e/project';
 import type { MergeEntry, MergeSource } from './plugins/mergereview';
 import type { User } from '../api';
 import { MSG_NOTICE, noticeHandler } from '../app/disknotice';
+import { presentSignalling } from '../app/presentrtc';
 /** the WebSocket message type that says where a renamed document went (server docs.ts MSG_MOVED) */
 const MSG_MOVED = 9;
 
@@ -292,6 +293,8 @@ export function createEditor(opts: EditorOptions): EditorHandle {
   // (message type 4, the server's heartbeat, is the connection watch's: connection.ts)
   // Message type 8 = a change on disk won over edits made here, kept in History: a notice (app/disknotice.ts)
   (provider as any).messageHandlers[MSG_NOTICE] = noticeHandler();
+  // Message type 10 = the offer or answer of a direct link to another device of this account presenting the document (app/presentrtc.ts)
+  if (!encrypted) presentSignalling(provider);
 
   // Message type 2 = document epoch (OverLyX extension, sent by the server before sync step 1). If the
   // server's Yjs history differs from the one our local copy belongs to (the server re-created the

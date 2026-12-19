@@ -17,7 +17,6 @@ import { api, type User } from '../api';
 import { showContextMenu, closeContextMenu, type MenuItem } from '../editor/contextmenu';
 import { editSvgFile } from '../editor/svgEditorEvents';
 import { canCopyPicture, copyPicture, ownPictureCopy } from '../editor/pictureclip';
-import { penInHand } from '../app/palmguard';
 import { drawDraft, figureMenuItems, newDraft, switchVersion, type FigureSlot } from '../editor/figuredraft';
 import { isFigureDraft, projectOfDoc } from '@overlyx/core';
 import { openDeckEmoji, deckEmojiMenu } from '../editor/emoji/deck';
@@ -1564,8 +1563,7 @@ export function DeliverableCanvas({ host, notify, chrome, place }: { host: Deliv
           break;
         case 'pinch': if (fromCanvas) onPinch(m); break;
         case 'pencil': if (fromCanvas && !inkRef.current.pencil) setInk({ pencil: true }); break;
-        // (with the Pencil on the slide, the hand resting on the interface beside it selects no words: palmguard.ts)
-        case 'penDown': if (fromCanvas) { if (m.down) penInHand(); penOnCanvas(m.down); } break;
+        case 'penDown': if (fromCanvas) penOnCanvas(m.down); break;
         case 'liveInk': if (fromCanvas) liveInkMsg.current(m); break;
         case 'history': if (fromCanvas) historyGesture(m.redo); break;
         case 'panEnd': if (fromCanvas) slideView.release(!!m.cancel); break;

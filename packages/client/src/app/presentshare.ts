@@ -4,7 +4,8 @@
  * slide cleared), the laser pointer and, while "Linked", the slide shown go from each screen to the
  * others, live. They travel in the document's awareness, the presence states its collaboration already
  * relays (HTML decks: the deliverable editor's, layout and beamer documents: the text editor's). No
- * server of its own.
+ * server of its own. Faster lanes beside it (sharePresent): a browser's windows hand it to each other
+ * through a BroadcastChannel, an account's devices on one network over a WebRTC link (presentrtc.ts).
  *
  * Each presenter's state (the field `present`, PresentState) holds:
  * - `at`: the slide and step it shows, whether it is linked, and `n`, a Lamport clock of the moves. A
@@ -31,6 +32,7 @@
  */
 import type { Awareness } from 'y-protocols/awareness';
 import type { InkStroke } from './presentkit';
+import { RtcLinks, canLink, browserId } from './presentrtc';
 
 export type Pt = [number, number];
 
@@ -563,7 +565,7 @@ export function watchPresenters(aw: Awareness, cb: (peers: PresenterState[]) => 
       const p = client === aw.clientID ? null : (st as Record<string, unknown>)[PRESENT_FIELD];
       if (p) { next.set(client, p); mine.set(client, !!me && userOf(st) === me); }
     });
-    // a window of this browser: its newer state, straight from it (presentLane)
+    // a window of this browser, a screen of this account on another device: its newer state, straight from it (the lanes)
     lane.near.forEach((n, client) => {
       if (client === aw.clientID || performance.now() - n.t > NEAR_MS) return;
       if (n.s) { next.set(client, n.s); mine.set(client, !!me && n.u === me); } else next.delete(client);
@@ -585,12 +587,14 @@ const userOf = (st: unknown) => { const u = (st as { user?: { username?: unknown
 
 /** how often a presenter's state goes into the awareness (to the server, other devices) while only its laser or live stroke moves (ms) */
 export const NET_MS = 33;
-/** a window of this browser that said nothing for this long: its awareness state counts again (ms) */
+/** a window of this browser (or a device linked directly) that said nothing for this long: its awareness state counts again (ms) */
 const NEAR_MS = 4000;
 
 interface Lane {
   bc: BroadcastChannel | null;
-  /** the states of this browser's other windows presenting the document, by their awareness client, as they came (`t`: when) */
+  /** the direct links to this account's screens on other devices presenting the document (presentrtc.ts), once this one presents */
+  rtc: RtcLinks | null;
+  /** the states of this browser's other windows and of those screens, by their awareness client, as they came (`t`: when) */
   near: Map<number, { s: unknown; u: string | null; t: number }>;
   subs: Set<() => void>;
   /** the awareness's state: when it was set last, what waits to be set */
@@ -605,7 +609,7 @@ function laneOf(aw: Awareness, key: string | null | undefined): Lane {
   const had = lanes.get(aw);
   if (had) return had;
   const bc = key && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ol.present:' + key) : null;
-  const l: Lane = { bc, near: new Map(), subs: new Set(), netAt: 0, netTimer: undefined, sent: null };
+  const l: Lane = { bc, rtc: null, near: new Map(), subs: new Set(), netAt: 0, netTimer: undefined, sent: null };
   lanes.set(aw, l);
   if (bc) {
     bc.onmessage = (e: MessageEvent) => {
@@ -621,6 +625,21 @@ function laneOf(aw: Awareness, key: string | null | undefined): Lane {
   return l;
 }
 
+/** a lane's direct links, made when its screen begins presenting (where the browser and the provider can) */
+function rtcOf(aw: Awareness, l: Lane): RtcLinks | null {
+  if (l.rtc || !canLink(aw)) return l.rtc;
+  const tell = () => { for (const f of l.subs) f(); };
+  l.rtc = new RtcLinks(aw, {
+    device: textHash('rtc:' + browserId()),
+    user: userOf,
+    presenting: st => !!(st as Record<string, unknown> | null)?.[PRESENT_FIELD],
+    // (the server relays the offers only between connections of one account: the screen is this one's)
+    got: (c, s) => { l.near.set(c, { s, u: userOf(aw.getLocalState()), t: performance.now() }); tell(); },
+    lost: c => { if (l.near.delete(c)) tell(); },
+  });
+  return l.rtc;
+}
+
 /**
  * A presenter's state shared — `sharePresent(aw, key, state)` in place of setting the awareness field
  * (`key`: the document's id). Two windows of one browser presenting the same document (the presenter
@@ -634,6 +653,8 @@ function laneOf(aw: Awareness, key: string | null | undefined): Lane {
 export function sharePresent(aw: Awareness, key: string | null | undefined, state: PresentState | null): void {
   const l = laneOf(aw, key);
   try { l.bc?.postMessage({ c: aw.clientID, u: userOf(aw.getLocalState()), s: state }); } catch { /* closed, or not cloneable */ }
+  // another device of this account presenting it, on the same network: straight to it too (presentrtc.ts)
+  if (state || l.rtc) rtcOf(aw, l)?.share(state);
   const put = () => {
     clearTimeout(l.netTimer);
     l.netTimer = undefined;

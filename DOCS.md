@@ -2059,9 +2059,27 @@ blend.
     to the server and back through the document's awareness. The kit now shares every frame
     (`SHARE_MS` 16, was 50); the awareness, for other devices and other people, gets moves, slide
     turns and finished strokes at once and a moving laser or live stroke at most every `NET_MS` 33 ms.
-    Another device still goes through the server: its delay is the network's round trip plus at most
-    33 ms (Bluetooth is not open to web pages; WebRTC between two devices on one network would save
-    the round trip — not built). Tested in `tests/twoscreens.test.ts`.
+    Tested in `tests/twoscreens.test.ts`.
+    **Two devices of one account link directly** (19 Dec 2026, the user: "please build the webrtc if
+    feasible"; Bluetooth is not open to web pages): a laptop and an iPad presenting the same document
+    open a WebRTC data channel to each other (`app/presentrtc.ts`, `RtcLinks`, made by `sharePresent`
+    once a screen presents) and send every state over it as over the BroadcastChannel; the receiver
+    hands it to `watchPresenters` the same way (fresh for 4 s, a link that goes forgets it at once).
+    Who links: the document's clients of the same account presenting it whose awareness has
+    `presentRtc` (set while presenting: a hash of the browser's `ol.deviceId`, so a browser's own
+    windows stay on their BroadcastChannel); the lower awareness client id offers. Offer and answer go
+    through the server as y-websocket message 10 (`ws.ts MSG_RTC` / `relayRtc`: `[to, from, text]`,
+    relayed only to a connection of the same account and only when `from` is the sender's own client,
+    so a device's addresses reach no one else; not for end-to-end encrypted projects). No STUN or TURN
+    server: each side gathers its own host candidates (mDNS names) before it sends, so two devices on
+    one network connect; others (another network, Wi-Fi that isolates its clients) fail within 12 s
+    and offer again after 3 s, 10 s, 30 s, then every minute, the awareness carrying everything
+    meanwhile. On the channel (ordered, reliable) the strokes go only when `id`/`iv` changed since the
+    last state it took, messages over 16 000 characters in parts, and states are skipped while over
+    256 KB wait. Probe `scratch/presentrtc.mts` (two Chromium contexts, the laptop's socket held back
+    400 ms by `routeWebSocket`): a slide turned there showed on the "iPad" after 76–147 ms over the
+    link, 462–475 ms without it (`NORTC=1`); 60 laser moves → 60 messages, 2 ms median on the link,
+    also with Chrome's default mDNS candidates. Not tried between two real devices.
   * **Tandem: two devices of one account as one** (14 Nov 2026, the owner: "when say iPad and laptop
     are online within the same user and project, every device's input methods are reflected at the
     other's and interface state is synced, but rendering happens independently. Presentation mode is
@@ -2138,14 +2156,11 @@ blend.
     held still is Safari's long press, which selected the words under it. The interface's chrome is
     no text to select (`styles.css`: the status bar, the activity bar, the file tree, panel tabs,
     deck toolbars and rail, contextual bars, every button and `[role=toolbar]`, with
-    `-webkit-touch-callout: none`; fields in them stay fields). And while a Pencil is in hand — its
-    touch on the page, or `penDown` from a slide's frame, until 30 s after the last
-    (`app/palmguard.ts`, `html.ol-pen-hand`) — nothing but editable text can be selected: the body is
-    `user-select: none`, fields and contenteditable text keep `text` (Scribble, the caret), Safari's
-    `selectstart` outside them is refused, and a selection the hand made just before the Pencil came
-    is taken away. The deck canvas already refused selection (`.dl-canvas`). Not tried on a real iPad
-    (Chromium emulation: no chrome text in the lower left selectable, `ol-pen-hand` set by a pen
-    pointer).
+    `-webkit-touch-callout: none`; fields in them stay fields). The deck canvas already refused
+    selection (`.dl-canvas`). A first version also made all but editable text unselectable for 30 s
+    after each Pencil touch (`palmguard.ts`); removed the same day (the user: "the 30s rule seems like
+    a poor fix"). Not tried on a real iPad (Chromium emulation: no chrome text in the lower left
+    selectable).
   * **The move cursor is the system's** (19 Dec 2026, the user: "the crosshair to shift items on a page
     is somehow looking quite different from the OS default"): objects a drag moves on a slide show
     CSS `move` (`runtime/edit.ts MOVE_CURSOR`), which Chrome and Safari on macOS draw as the OS's own

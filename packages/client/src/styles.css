@@ -1150,14 +1150,11 @@ html[data-theme="dark"] { --cm-accent: #f4c03c; --cm-chip-bg: #8a6b12; --cm-chip
 /* ------------------------------------------------------------ status bar */
 .statusbar { display: flex; align-items: center; gap: 14px; height: 24px; padding: 0 10px; background: var(--ui-bg); border-top: 1px solid var(--ui-border); font-size: 12px; color: var(--ui-muted); }
 /* The interface's chrome is no text to select: a long press — the heel of the hand resting on an iPad while the
-   Pencil writes — selected the status bar's words, file names, tabs and button labels (app/palmguard.ts; menus and
-   toolbars already were). Fields in it stay fields. */
+   Pencil writes — selected the status bar's words, file names, tabs and button labels (menus and toolbars already
+   were). Fields in it stay fields. */
 .statusbar, .activitybar, .filetree, .panel-tabs, .doc-tab, .dl-toolbar, .dl-rail, .ctx-bars, .tb-dock-top, button, [role="toolbar"], [role="tablist"] {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 :is(.statusbar, .activitybar, .filetree, .panel-tabs, .dl-toolbar, .dl-rail, .ctx-bars, [role="toolbar"]) :is(input, textarea, [contenteditable="true"]) { -webkit-user-select: text; user-select: text; }
-/* the Pencil in hand (palmguard.ts): nothing but text being edited can be selected — the hand resting beside it selects no words */
-html.ol-pen-hand body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-html.ol-pen-hand :is(input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]) { -webkit-user-select: text; user-select: text; }
 .statusbar .spacer { flex: 1; }
 /* the panels folded away (the files; a deck's slides and notes — app/CornerButton.tsx): their buttons in the screen's bottom-left corner, never over the page or the slide */
 .statusbar > .statusbar-corner, .statusbar > .statusbar-slot { display: inline-flex; align-items: center; gap: 2px; flex: none; overflow: visible; }
