@@ -98,7 +98,9 @@ const asMode = (mode: PMode, extra: string | undefined): PMode =>
 
 const FRAC_NAMES: Record<string, FracKind> = { frac: 'frac', dfrac: 'dfrac', tfrac: 'tfrac', nicefrac: 'nicefrac', binom: 'binom', dbinom: 'dbinom', tbinom: 'tbinom' };
 const PHANTOMS = new Set(['phantom', 'vphantom', 'hphantom', 'mathclap', 'mathllap', 'mathrlap']);
-const ONE_CELL_CMDS = new Set(['boldsymbol', 'bm', 'heavysymbol', 'lefteqn', 'cancel', 'bcancel', 'xcancel', 'boxed', 'fbox']);
+// (\pmod, \pod, \mod take their argument as amsmath and MathJax do; LyX's table has them as symbols,
+// so a formula's field wrapped \pmod alone — "Missing argument for \pmod" — and \pmod V showed in red)
+const ONE_CELL_CMDS = new Set(['boldsymbol', 'bm', 'heavysymbol', 'lefteqn', 'cancel', 'bcancel', 'xcancel', 'boxed', 'fbox', 'pmod', 'pod', 'mod']);
 const XARROWS = new Set(['xrightarrow', 'xleftarrow', 'xhookrightarrow', 'xhookleftarrow', 'xRightarrow', 'xLeftarrow', 'xleftrightarrow', 'xLeftrightarrow', 'xrightharpoondown', 'xrightharpoonup', 'xleftharpoondown', 'xleftharpoonup', 'xleftrightharpoons', 'xrightleftharpoons', 'xmapsto']);
 const REFS = new Set(['ref', 'eqref', 'prettyref', 'nameref', 'pageref', 'vpageref', 'vref', 'formatted', 'labelonly']);
 const CITES = new Set(['citealp', 'Citealp']);
@@ -666,7 +668,7 @@ class Parser {
         // a starred command that the table knows as its own entry (\operatorname*, \tag*):
         // the star belongs to the name
         if (!isUserMacro && SYMBOLS[name + '*'] && this.nextToken().ch === '*') { this.getToken(); name += '*'; }
-        const l = isUserMacro ? undefined : SYMBOLS[name];
+        const l = isUserMacro || ONE_CELL_CMDS.has(name) ? undefined : SYMBOLS[name];
         if (l && l.i !== 'macro') {
           if (l.i === 'big') {
             this.skipSpaces();

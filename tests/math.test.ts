@@ -173,6 +173,22 @@ describe('textcolor inherits the surrounding mode', () => {
   });
 });
 
+describe('\\pmod, \\pod, \\mod take their argument', () => {
+  // LyX's table has them as symbols: the field wrapped \pmod alone and MathJax failed (Missing argument for \pmod)
+  it.each([
+    [String.raw`$a\equiv b\pmod V$`, String.raw`$a\equiv b\pmod{V}$`],
+    [String.raw`$x\pod{n}$`, String.raw`$x\pod{n}$`],
+    [String.raw`$x\mod 7$`, String.raw`$x\mod{7}$`],
+  ])('%s', (source, written) => {
+    const hull = parseFormula(source);
+    expect(writeFormula(hull)).toBe(written);
+    for (const atoms of [false, true]) expect(toMathml(renderHullSource(hull, {}, { atoms }).latex)).toMatch(/mod|<mo[^>]*>\(/);
+  });
+  it('\\bmod stays a binary operator without an argument', () => {
+    expect(writeFormula(parseFormula(String.raw`$a\bmod b$`))).toBe(String.raw`$a\bmod b$`);
+  });
+});
+
 describe('editor labels inside math text', () => {
   it.each([
     String.raw`\citealp{sample_1}`,
