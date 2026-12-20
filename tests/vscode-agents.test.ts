@@ -28,6 +28,8 @@ const reg = await import('../packages/vscode/src/agents/register.ts');
 const { authorFor, handToEditor } = await import('../packages/vscode/src/agents/server.ts');
 const { inEditor, WindowUnreachable } = await import('../packages/vscode/src/agents/handover.ts');
 const { publishOpenDocuments, openDocuments } = await import('../packages/vscode/src/agents/openDocuments.ts');
+const render = await import('../packages/vscode/src/agents/render.ts');
+const { findChrome } = await import('../packages/vscode/src/agents/chrome.ts');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const lc = (cwd: string, author = 'Claude Code') => ({ cwd, layoutDir: LYX_LAYOUTS, author });
@@ -226,7 +228,7 @@ describe('local tools: the MCP server agents start (stdio)', () => {
     // only when the user asks for it — the instructions (Claude Code) and the descriptions (Codex) both say so
     expect(init.result.instructions).toMatch(/^Tracked changes in LaTeX \(\.tex\) and markdown \(\.md\) documents, for the OverLyX editor\. Use the editing and comment tools ONLY when the user asks for it/);
     expect(list.result.tools.find((t: { name: string }) => t.name === 'edit_document').description).toMatch(/only when the user asks for tracked changes/);
-    expect(list.result.tools.map((t: { name: string }) => t.name).sort()).toEqual(['add_comment', 'edit_document', 'get_selection', 'reply_to_comment', 'write_document']);
+    expect(list.result.tools.map((t: { name: string }) => t.name).sort()).toEqual(['add_comment', 'edit_document', 'get_selection', 'render_document', 'reply_to_comment', 'write_document']);
     if (edit.result.isError) throw new Error(edit.result.content[0].text);
     expect(JSON.parse(edit.result.content[0].text)).toMatchObject({ ok: true, inserted_chars: 3, deleted_chars: 5 });
     expect(read(dir, 'paper/main.tex')).toMatch(/\\lyxadded\{Codex \(GPT-5\.5\) \[Ada\]\}\{[^}]+\}\{red\}/);
@@ -271,6 +273,77 @@ describe('local tools: the MCP server agents start (stdio)', () => {
     expect(authorFor({ name: 'my-agent', title: 'My Agent' }, null, 'Ada')).toBe('My Agent [Ada]');
     expect(authorFor(undefined)).toBe('AI agent');
   });
+});
+
+describe('render_document: the document as the editor shows it', () => {
+  const { renderDocument, parseLineRange, lineIndex, placeInBlock } = render;
+  it('reads line ranges and places a passage in its paragraph\'s lines', () => {
+    expect(parseLineRange('120-160', 500)).toEqual({ from: 120, to: 160 });
+    expect(parseLineRange(' 42 ', 500)).toEqual({ from: 42, to: 42 });
+    expect(parseLineRange('300-', 400)).toEqual({ from: 300, to: 400 });
+    expect(() => parseLineRange('a-b', 10)).toThrow(/not a line/);
+    expect(() => parseLineRange('9-3', 10)).toThrow(/not a range/);
+    const text = 'one\ntwo $x$\nthree $y$\n$y$ four\n';
+    const lineOf = lineIndex(text);
+    expect([0, 3, 4, 12, text.length - 1].map(lineOf)).toEqual([1, 1, 2, 3, 4]);
+    const span = { start: 4, end: text.length - 1 };
+    expect(placeInBlock(text, span, '$x$', lineOf)).toBe('2');
+    // twice in the paragraph: the paragraph's lines
+    expect(placeInBlock(text, span, '$y$', lineOf)).toBe('2-4');
+    expect(placeInBlock(text, null, '$x$', lineOf)).toBeUndefined();
+  });
+
+  // the editor's page (built: npm run build -w packages/vscode) in a Chrome of this computer
+  const webviewDir = path.join(here, '../packages/vscode/dist/webview');
+  const chrome = findChrome();
+  const can = fs.existsSync(path.join(webviewDir, 'editor.html')) && !!chrome;
+  it.skipIf(!can)('reports what the editor cannot show, with its lines, and pictures it', async () => {
+    const dir = project({
+      'main.tex': `\\documentclass{article}
+\\usepackage{amsmath,graphicx,tikz}
+\\newcommand{\\E}{\\mathbb{E}}
+\\begin{document}
+\\section{Intro}\\label{sec:intro}
+
+% a comment is a box of its own on purpose
+
+We have $\\E[x] = \\foo{y}$ and Section~\\ref{sec:intro} and Section~\\ref{sec:nowhere}.
+
+\\begin{tikzpicture}
+\\draw (0,0) -- (1,1);
+\\end{tikzpicture}
+
+\\begin{figure}
+\\includegraphics{figures/nothere.pdf}
+\\caption{Missing.}
+\\end{figure}
+
+A closing paragraph with $\\int_0^1 f$.
+\\end{document}
+`,
+    });
+    const opts = { cwd: dir, layoutDir: LYX_LAYOUTS, webviewDir, cacheDir: path.join(dir, '.graphics'), path: 'main.tex' };
+    const r = await renderDocument(opts);
+    const found = r.report.found as { kind: string; lines?: string; detail: string; source?: string }[];
+    expect(found.find(p => p.kind === 'undefined command')).toMatchObject({ lines: '9', source: '\\E[x] = \\foo{y}' });
+    expect(found.find(p => p.kind === 'undefined command')!.detail).toMatch(/\\foo/);
+    expect(found.find(p => p.kind === 'reference')).toMatchObject({ lines: '9', source: 'sec:nowhere' });
+    expect(found.find(p => p.kind === 'tex code')).toMatchObject({ lines: '11-13', source: '\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}' });
+    expect(found.find(p => p.kind === 'figure')).toMatchObject({ lines: '16', source: 'figures/nothere.pdf' });
+    expect(found.some(p => p.kind === 'formula' || p.kind === 'editor error')).toBe(false);
+    expect(r.report.tex_comments).toMatch(/^1 /);
+    // pictures: the paragraphs with problems — next to each other, so in one picture
+    expect(r.images.map(i => i.caption)).toEqual(['lines 9-18']);
+    expect(r.images[0].png.subarray(1, 4).toString()).toBe('PNG');
+    // the lines asked for
+    const l = await renderDocument({ ...opts, lines: '20' });
+    expect(l.images.map(i => i.caption)).toEqual(['lines 20']);
+    expect(l.report.pictured).toBe('lines 20-20');
+    // the preamble is not shown as text
+    const pre = await renderDocument({ ...opts, lines: '2', maxImages: 0 });
+    expect(pre.images).toEqual([]);
+    expect(pre.report.pictured).toMatch(/no paragraph of the text is on these lines/);
+  }, 90000);
 });
 
 describe('handing a call to the VS Code window: only while it can finish it', () => {

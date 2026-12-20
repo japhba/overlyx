@@ -109,7 +109,12 @@ threads. Without such a request they edit as they always do. When the extension 
 Codex on this computer it asks once whether to connect them; later, **OverLyX: Connect AI Agents** /
 **Disconnect AI Agents** (from the palette, no document needed). Agents started after that have the
 tools of the `overlyx-local` server (`edit_document`, `write_document`, `add_comment`,
-`reply_to_comment`), for any `.tex` or `.md` file. No editor needs to be open, nor VS Code running; a
+`reply_to_comment`), for any `.tex` or `.md` file. They can also **see a document as the editor shows
+it** (`render_document`, read-only): the editor opened headless on your computer (it needs Chrome,
+Chromium, Edge or Brave), reporting what it could not show — a formula it could not typeset, a
+command it does not know, a passage kept as a TeX-code box, a missing figure or label — with its lines
+in the file, and pictures of those paragraphs (or of the lines asked for). Ask an agent "this does not
+render right in OverLyX" and it can look. No editor needs to be open, nor VS Code running; a
 document without OverLyX's block in its preamble gets it with the first tracked change (it defines
 the change marks for LaTeX).
 

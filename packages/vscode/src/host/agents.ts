@@ -91,8 +91,8 @@ export function setupAgents(context: vscode.ExtensionContext, layoutDir: () => s
     const cmd = command();
     if (claudeRegistered() && !claudeRegistered(cmd)) await registerClaude(cmd);
     if (codexRegistered() && !codexRegistered(cmd)) registerCodex(cmd);
-    // connected with a version before the AGENTS.md note (or before its get_selection part): added once (taken out by the user later, it stays out)
-    if (codexRegistered() && !context.globalState.get('agents.codexNote.selection')) { instructCodex(true); await context.globalState.update('agents.codexNote.selection', true); }
+    // connected with a version before the AGENTS.md note (or before its get_selection / render_document part): added once (taken out by the user later, it stays out)
+    if (codexRegistered() && !context.globalState.get('agents.codexNote.render')) { instructCodex(true); await context.globalState.update('agents.codexNote.render', true); }
   };
 
   // in the background: never in the way of opening the editor. Only for the installed extension —

@@ -6480,6 +6480,31 @@ clientInfo, User-Agent). It exposes these tools:
   needed) asks every window listed in `open/<pid>.json` and returns the newest: the path, the lines,
   their source, the selected text. The instructions and the Codex note tell the agents to call it when
   the user says "this", "here", "the selected text".
+  **Seeing the editor** (20 Dec 2026, the user: "are you able to see how things render in the
+  WYSIWYM … so that we can access rendering and make fixes"): agents cannot see a webview, so the
+  tool `render_document` (`agents/render.ts`, read-only, no tracked-changes request needed) opens the
+  document in the extension's own editor page (`dist/webview/editor.html`, served read-only from
+  127.0.0.1) in a headless Chrome / Chromium / Edge / Brave of the computer (`agents/chrome.ts`:
+  `findChrome`, `OVERLYX_CHROME` overrides; driven over `--remote-debugging-pipe`, no Playwright, no
+  port). The tool server stands in for the extension host: it parses the file (`host/texdoc.ts`),
+  sends the `init` message through a stub `acquireVsCodeApi` (a `Runtime.addBinding`), and runs a
+  `Bridge` (`host/bridge.ts`) whose delegate answers from the file (metadata `host/meta.ts`, figures
+  converted into the extension's own `<global storage>/graphics`; everything that writes refuses).
+  Once the editor has mounted, every formula is typeset (no `.lyx-math-static.pending` / `.lm-pending`)
+  and figures have loaded, it collects from the DOM: `.lm-error` (not typeset; field.ts now puts
+  MathJax's or the reader's message in its `title` / `data-error`, a hover for users too),
+  `.lm-unknown` / `.lm-undefined` (commands the editor's reader / MathJax do not know), top-level
+  `.lyx-inset-ert` (TeX code; comment-only boxes are counted, not reported), `.lyx-broken`, figures
+  whose `.gfx-missing` shows or whose image did not load, `.ol-ref-missing`, and the page's uncaught
+  errors. Each is placed in the file by its top-level paragraph (`pmViewDesc` → index →
+  `ParseTexResult.sources`) and, inside it, by its source when that occurs once there; pictures
+  (`Page.captureScreenshot`, 1.5× pixels) are of those paragraphs, consecutive ones together up to
+  1000 px, or of the paragraphs on the `lines` asked for; at most `max_images` (default 6). A few
+  seconds a call. Chrome's first request waited 23 s on u435d until `--no-proxy-server`: without it
+  Chrome looks the proxy settings up over D-Bus, and with no session bus answering that times out.
+  The instructions and the Codex note (globalState `agents.codexNote.render`) say to use it when the
+  user reports that something looks wrong in OverLyX. Tests: `tests/vscode-agents.test.ts` (skipped
+  without a built webview or a browser).
   Verified with real agents (the block as a project-level AGENTS.md for Codex): a plain request → their
   own edit, "with track changes" → `edit_document`, marks signed with the agent, the model it names
   (the tools' optional `model`) and git's `user.name` ("Claude (Opus 5.5) [Jan]"). The command is VS Code's runtime in Node mode (a

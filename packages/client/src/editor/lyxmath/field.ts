@@ -475,7 +475,7 @@ export class LyxMathField {
     }
     const r = renderMath(latex, { display: this.display, width: this.display ? this.width : undefined, macros: mathjaxMacros(this.macros), image: mathImageResolver(this.opts.imageContext) });
     if (r.node) { this.content.replaceChildren(r.node); maskImageGlyphs(this.content); }
-    else if (r.error || !this.content.firstChild) this.content.innerHTML = `<span class="${r.error ? 'lm-error' : 'lm-error lm-pending'}">${escapeHtml(this.lastLatex)}</span>`;
+    else if (r.error || !this.content.firstChild) this.content.innerHTML = errorMarkup(this.lastLatex, r.error ? r.error : null);
     // font data (or an image's shape) still on its way: rendered again once it is here
     if (r.retry) { const stamp = ++this.renderStamp; void r.retry.then(() => { if (stamp === this.renderStamp && this.dom.isConnected) this.render(); }); }
     this.geom = null;
@@ -1058,6 +1058,17 @@ export function rowRectsOf(hull: Hull, cells: CellRef[], container: HTMLElement)
 }
 
 /**
+ * A formula that is not typeset: its source in red (lm-error), or greyed while the font is still on
+ * its way (lm-pending, `error` null). Why it failed is the hover title — and what render_document
+ * (the VS Code extension's agents/render.ts) reports.
+ */
+function errorMarkup(latex: string, error: string | null): string {
+  if (error === null) return `<span class="lm-error lm-pending">${escapeHtml(latex)}</span>`;
+  const why = escapeHtml(error).replace(/"/g, '&quot;');
+  return `<span class="lm-error" title="${why}" data-error="${why}">${escapeHtml(latex)}</span>`;
+}
+
+/**
  * Static rendering of a formula (no editing) into `el` — the same source as the field, so it looks
  * identical. `onRetry`: called when it should be rendered again (font data or an image's shape
  * arrived after this rendering had to do without). `width`: as FieldOptions.width.
@@ -1071,7 +1082,7 @@ export function renderStaticInto(el: HTMLElement, latex: string, display: boolea
     r = renderMath(src, { display, width: display ? width : undefined, macros: mathjaxMacros(macros), image: mathImageResolver(imageContext) });
   } catch (e) { parseError = e instanceof Error ? e.message : String(e); }
   if (r?.node) { el.replaceChildren(r.node); maskImageGlyphs(el); }
-  else el.innerHTML = `<span class="${r && !r.error ? 'lm-error lm-pending' : 'lm-error'}">${escapeHtml(latex)}</span>`;
+  else el.innerHTML = errorMarkup(latex, r && !r.error ? null : r?.error ?? parseError ?? 'not typeset');
   if (r?.retry && onRetry) void r.retry.then(onRetry);
   // not typeset (a command MathJax does not know, a TeX error): reported once it is on the screen (typesetreports.ts); still loading: not yet
   if (!r?.retry) noteTypeset(el, r?.undefinedCommands.length || r?.error || parseError ? { undefinedCommands: r?.undefinedCommands, error: r?.error ?? parseError, parse: !r, display } : null);

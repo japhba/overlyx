@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { resolveLayoutDir } from '../host/lyxlib.ts';
 import { runTool, toolTarget, type ToolName } from './localEdit.ts';
 import { openDocuments } from './openDocuments.ts';
+import { renderDocument } from './render.ts';
 import type { EditorAnswer } from './handover.ts';
 
 export const LOCAL_SERVER_NAME = 'overlyx-local';
@@ -29,6 +30,8 @@ edit_document replaces a passage (old_text → new_text; any LaTeX), write_docum
 Tracked editing must never block you or leave a document broken. On ANY problem with it — an edit that does not match (do not retry a failing tracked edit more than once), markup making a passage hard to address, a result (now_reads) that looks garbled, a build that fails because of your tracked edit, math / tables / environments the tracked form mangles — pass tracked: false: the same edit applied directly, without marks. Do the same when the user asks for direct edits.
 
 The user's selection: OverLyX's editor in VS Code is a webview, so what the user selects there is not in your context as a text editor's selection is. Whenever the user refers to a selection or a place in a document ("this", "here", "the selected text", "this paragraph", "fix this"), call get_selection first (read-only, any time, no tracked-changes request needed): the file, the lines of its source, that source and the selected text as it reads.
+
+Seeing a document as the editor shows it: render_document (read-only, any time, no tracked-changes request needed) opens a .tex, .md or HTML article document in OverLyX's editor, headless on this computer, and reports what it could not show — formulas it could not typeset, commands it does not know, passages it keeps as TeX code, figures it cannot find, references to missing labels — with their lines in the file and pictures of those paragraphs; with lines ("120-160") it pictures those lines. Use it when the user says something looks wrong or does not render in OverLyX, and to check a passage you changed. Fix what is cheap in the document (a macro defined where the editor reads it, a construct written the way the editor knows); what needs OverLyX itself to change, report.
 
 Comments: add_comment starts a thread at a passage, reply_to_comment answers a thread (and resolve: true marks it done). In the source a thread is a block of "%% @comment" … "%% @end" lines (in markdown an HTML comment "<!-- @comment … -->") with "Author (date):" headers; change threads only through these tools.
 
@@ -109,7 +112,7 @@ export function describeSelection(s: WindowSelection | null, cwd: string, now = 
   };
 }
 
-export function buildLocalServer(opts: { cwd: string; layoutDir: string; agentsDir?: string }): McpServer {
+export function buildLocalServer(opts: { cwd: string; layoutDir: string; agentsDir?: string; webviewDir?: string; cacheDir?: string }): McpServer {
   const server = new McpServer({ name: LOCAL_SERVER_NAME, version: '1.0.0' }, { instructions: LOCAL_INSTRUCTIONS });
   /** the model the agent last said it is (kept for its later calls: one server per agent session) */
   let model: string | null = null;
@@ -181,6 +184,32 @@ export function buildLocalServer(opts: { cwd: string; layoutDir: string; agentsD
     try { return ok(describeSelection(await latestSelection(opts.agentsDir), opts.cwd)); } catch (e) { return fail(e); }
   });
 
+  server.registerTool('render_document', {
+    description: "See a LaTeX (.tex), markdown (.md) or HTML article document as OverLyX's editor shows it — the editor you cannot otherwise see (a webview), opened headless on this computer (Chrome, Chromium, Edge or Brave; a few seconds). Read-only; use it any time (no tracked-changes request needed): when the user says something looks wrong or does not render in OverLyX, and to check a passage you changed. Returns a report of what the editor could not show properly — a formula it could not typeset (with the reason), a command it does not know (drawn as its name in red), a passage it keeps as TeX code (a raw LaTeX box it does not draw), a figure it cannot find or load, a reference to a label that does not exist — each with its lines in the file and its source; then pictures (PNG) of those paragraphs. With lines, pictures of those lines instead (\"120-160\"). The file on disk is shown: unsaved typing in an open editor is not.",
+    inputSchema: {
+      path: pathArg,
+      lines: z.string().optional().describe('Source lines to picture: "120-160", "42" or "300-" (default: the paragraphs that have problems)'),
+      max_images: z.number().int().min(0).max(20).optional().describe('Most pictures to return (default 6; 0: the report alone)'),
+    },
+  }, async ({ path: file, lines, max_images }) => {
+    try {
+      if (!opts.webviewDir) throw new Error('render_document is not available here (no editor page)');
+      const r = await renderDocument({
+        cwd: opts.cwd, layoutDir: opts.layoutDir, webviewDir: opts.webviewDir, path: file, lines, maxImages: max_images,
+        cacheDir: opts.cacheDir ?? path.join(os.tmpdir(), `overlyx-render-graphics-${process.getuid?.() ?? 'user'}`),
+      });
+      return {
+        content: [
+          { type: 'text' as const, text: JSON.stringify(r.report, null, 2) },
+          ...r.images.flatMap((im, k) => [
+            { type: 'text' as const, text: `Picture ${k + 1}: ${im.caption}` },
+            { type: 'image' as const, data: im.png.toString('base64'), mimeType: 'image/png' },
+          ]),
+        ],
+      };
+    } catch (e) { return fail(e); }
+  });
+
   return server;
 }
 
@@ -190,6 +219,12 @@ export async function main(): Promise<void> {
   const extensionPath = path.resolve(typeof __dirname === 'string' ? __dirname : process.cwd(), '..');
   const layoutDir = resolveLayoutDir(process.env.OVERLYX_LAYOUT_DIR, extensionPath);
   // the launcher's directory (OVERLYX_AGENTS_DIR) also holds the lists of files open in OverLyX editors
-  const server = buildLocalServer({ cwd: process.cwd(), layoutDir, agentsDir: process.env.OVERLYX_AGENTS_DIR });
+  // render_document: the editor's page (dist/webview), and the figures converted for it where the extension keeps its own (<global storage>/graphics)
+  const agentsDir = process.env.OVERLYX_AGENTS_DIR;
+  const server = buildLocalServer({
+    cwd: process.cwd(), layoutDir, agentsDir,
+    webviewDir: path.join(extensionPath, 'dist', 'webview'),
+    cacheDir: agentsDir ? path.join(path.dirname(agentsDir), 'graphics') : undefined,
+  });
   await server.connect(new StdioServerTransport());
 }
