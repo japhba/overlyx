@@ -3,6 +3,7 @@ import preact from '@preact/preset-vite';
 import path from 'node:path';
 import fs from 'node:fs';
 import { buildVersion } from '../build-version';
+import { opticalSizes } from '../client/optical-sizes';
 
 /** MathJax and its fonts (the client's dependencies) */
 const MATHJAX_PACKAGES = Object.keys(JSON.parse(fs.readFileSync(path.resolve(__dirname, '../client/package.json'), 'utf8')).dependencies).filter(d => d.startsWith('@mathjax/'));
@@ -13,6 +14,8 @@ const MATHJAX_PACKAGES = Object.keys(JSON.parse(fs.readFileSync(path.resolve(__d
  */
 export default defineConfig({
   plugins: [preact()],
+  // the interface's optical sizes, as the web client's (client/optical-sizes.ts)
+  css: { postcss: { plugins: [opticalSizes()] } },
   define: { 'import.meta.env.VITE_BUILD_VERSION': JSON.stringify(buildVersion) },
   root: path.resolve(__dirname, 'src/webview'),
   base: './',

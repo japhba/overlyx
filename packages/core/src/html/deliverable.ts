@@ -157,7 +157,7 @@ export const DECK_SIZES: readonly PagePreset[] = [
   { id: 'letter', label: 'Letter', hint: 'Paper: pages that print on US Letter as they are (any deck prints as handouts or notes pages too: Download)', width: 11, height: 8.5, unit: 'in' },
 ];
 export const DEFAULT_DECK_SIZE: PageSize = DECK_SIZES[0];
-/** a new blank deck's text font, embedded in it (TEMPLATE_FONTS): OverLyX's own sans-serif (the owner, 21 Dec 2026) */
+/** a new blank deck's and blank poster's text font, embedded in it (TEMPLATE_FONTS): OverLyX's own sans-serif (the owner, 21 Dec 2026) */
 export const DEFAULT_DECK_FONT = 'Anodyne';
 
 const SIZE_RANGE: Record<PageUnit, [number, number]> = { px: [160, 8000], mm: [40, 2000], in: [1.5, 80] };
@@ -232,12 +232,14 @@ export const DEFAULT_POSTER_SIZE: PageSize = { width: 841, height: 1189, unit: '
 /**
  * A poster with nothing on it: one white page of `size`, printed at that size. Text written on it gets
  * a size that reads from a metre or two (a hundredth of the long side: about 34 pt on an A0), headings
- * theirs from it.
+ * theirs from it. `font`: a bundled family (TEMPLATE_FONTS), embedded — Anodyne, as a blank deck's, whose
+ * optical sizes follow the size: the display design for headings across the room.
  */
-export function blankPoster(title: string, size: PageSize = DEFAULT_POSTER_SIZE): string {
+export function blankPoster(title: string, size: PageSize = DEFAULT_POSTER_SIZE, font: string = DEFAULT_DECK_FONT): string {
   const { width, height, unit } = pageSize(size);
   const w = `${width}${unit}`, h = `${height}${unit}`;
   const text = `${Math.round(Math.max(width, height) / 100 * 1000) / 1000}${unit}`;
+  if (!TEMPLATE_FONTS[font]) throw new Error(`${font} is not a bundled font`);
   return `<!doctype html>
 <!--
 ${TEMPLATE_FONT_LICENSE}
@@ -248,9 +250,9 @@ ${TEMPLATE_FONT_LICENSE}
 <meta name="overlyx" content="poster">
 <title>${esc(title || 'Untitled poster')}</title>
 <style>
-  ${TEMPLATE_FONTS['Instrument Sans']}
+  ${TEMPLATE_FONTS[font]}
   * { box-sizing: border-box; }
-  body { margin: 0; background: #dce0e4; color: #1d1d1f; font-family: "Instrument Sans", sans-serif; }
+  body { margin: 0; background: #dce0e4; color: #1d1d1f; font-family: "${font}", sans-serif; }
   .slide { width: ${w}; height: ${h}; position: relative; overflow: hidden; background: #fff; margin: 0 auto; font-size: ${text}; line-height: 1.35; }
   h1, h2, h3, p, ul, ol { margin: 0; }
   :where(.slide li)::marker { color: #80868b; }

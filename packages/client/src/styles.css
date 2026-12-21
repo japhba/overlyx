@@ -18,6 +18,11 @@
      font-variation-settings is declared, then the value is inherited) */
   --ol-grade-auto: 0;
   font-variation-settings: "GRAD" calc(var(--ol-grade, 0) + var(--ol-grade-auto));
+  /* its optical size (opsz 6–72, in points): each rule here that sets a size in px also gets
+     `"opsz" calc(<px> * var(--ol-opsz-scale))` with the grade, added by the build (client/optical-sizes.ts)
+     — the size in points, so 11–12 px labels are drawn in Anodyne's 8–9 pt design; the document's text
+     (.lyx-editor, .ol-page below) keeps the browser's own */
+  --ol-opsz-scale: 0.75;
   --editor-zoom: 1;
 }
 :root,
@@ -187,6 +192,9 @@ html[data-theme="dark"] .pdf-panel iframe { background: #2a2a30; }
 html, body { height: 100%; margin: 0; }
 /* the white paper of the dark theme (smart invert off): dark text again, no dark-theme grade */
 html[data-theme="dark"]:not([data-dark-pages]) .editor-page:not(:has(.ol-layout)) { --ol-grade-auto: 0; font-variation-settings: "GRAD" calc(var(--ol-grade, 0) + var(--ol-grade-auto)); }
+/* a document's text: the grade alone, not the interface's optical size around it (client/optical-sizes.ts),
+   so the browser sets opsz from the text's size, as in a deck */
+.lyx-editor, .ol-page { font-variation-settings: "GRAD" calc(var(--ol-grade, 0) + var(--ol-grade-auto)); }
 /* the page never pinch- or double-tap-zooms: each view zooms its own content (zoomlock.ts) */
 html { touch-action: pan-x pan-y; }
 body { font-family: var(--ui-font); font-size: 13px; color: var(--ui-fg); background: var(--ui-bg); }

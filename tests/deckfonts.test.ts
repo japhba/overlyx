@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // (decktoolbar.tsx reaches the app's theme through BackgroundPicker → TextStyles → toolbars → MenuBar: it touches the document when loaded)
 import { expect, it } from 'vitest';
-import { blankDeck } from '../packages/core/src/html/deliverable.ts';
+import { blankDeck, blankPoster } from '../packages/core/src/html/deliverable.ts';
 import { embeddedFontFamilies, fontPortabilityWarning, fontResource, firstFontFamily, googleFontSpec, myDeckFonts, deckFontFor } from '../packages/client/src/deliverable/deckfonts';
 import { deckFontSections, deckFontByName, embeddedDeckFonts, DECK_FONTS } from '../packages/client/src/deliverable/decktoolbar';
 
@@ -14,6 +14,14 @@ it('new blank decks carry their default font, Anodyne, with its weight and width
   expect(html).not.toContain('fonts.googleapis.com');
   expect(fontPortabilityWarning('Anodyne, sans-serif', embeddedFontFamilies(html))).toBeNull();
   expect(fontResource(html, 'Anodyne, sans-serif')).toBe('');
+});
+
+it('new blank posters carry Anodyne too (the owner, 21 Dec 2026)', () => {
+  const html = blankPoster('Example');
+  expect(html).toContain('font-family: "Anodyne", sans-serif');
+  expect(html).toContain('font-family:"Anodyne";font-weight:100 900;font-style:normal;font-stretch:62.5% 100%');
+  expect(html).not.toContain('Instrument Sans";');
+  expect(fontPortabilityWarning('Anodyne, sans-serif', embeddedFontFamilies(html))).toBeNull();
 });
 
 it('a deck imported from PowerPoint stays on Instrument Sans', () => {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { buildVersion } from '../build-version';
+import { opticalSizes } from './optical-sizes';
 
 /**
  * Each MathJax font's files (its per-block data, its woff2) in assets/mathjax/<font>/: the service
@@ -88,6 +89,8 @@ function dictionaries(): Plugin {
 
 export default defineConfig({
   plugins: [preact(), serviceWorker(), dictionaries()],
+  // the interface's text in Anodyne's optical size for its size in points (optical-sizes.ts)
+  css: { postcss: { plugins: [opticalSizes()] } },
   // (core latex/layouts.ts: where LyX's layouts are — the virtual file system's, in the browser)
   define: { 'import.meta.env.VITE_BUILD_VERSION': JSON.stringify(buildVersion), 'process.env.LYX_LAYOUT_DIR': JSON.stringify('/lyx/lib/layouts') },
   // MathJax's fonts load their per-block data from the package itself: pre-bundling MathJax for the
