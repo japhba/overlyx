@@ -87,7 +87,7 @@ const HOUSE_FONTS: Record<string, GoogleFont> = {
   anodyne: {
     family: 'Anodyne', slug: 'anodyne', dir: path.join(REPO_ROOT, 'fonts', 'anodyne'),
     files: (['normal', 'italic'] as const).flatMap(style => ANODYNE_RANGES.map(([part, range]) => ({ style, weight: 400, file: `web/anodyne-${style === 'italic' ? 'italic' : 'roman'}-${part}.woff2`, range }))),
-    axes: [{ t: 'wght', min: 100, max: 900, d: 400 }, { t: 'wdth', min: 62.5, max: 100, d: 100 }, { t: 'GRAD', min: -100, max: 150, d: 0 }],
+    axes: [{ t: 'wght', min: 100, max: 900, d: 400 }, { t: 'wdth', min: 62.5, max: 100, d: 100 }, { t: 'opsz', min: 6, max: 72, d: 14 }, { t: 'GRAD', min: -100, max: 150, d: 0 }],
     tex: { regular: 'tex/Anodyne-Regular.ttf', italic: 'tex/Anodyne-Italic.ttf', bold: 'tex/Anodyne-Bold.ttf', boldItalic: 'tex/Anodyne-BoldItalic.ttf', variable: ['tex/AnodyneVariable.ttf', 'tex/AnodyneVariable-Italic.ttf'] },
   },
 };
@@ -675,7 +675,7 @@ export async function googleFontInfo(family: string): Promise<FontInfo | null> {
   const up = g.files.find(f => f.style === 'normal' && (g.axes || f.weight === 400)) ?? g.files.find(f => f.style === 'normal') ?? g.files[0];
   // (a house font's features from its static Regular, its axes and instances as the house font says)
   const fi = g.tex
-    ? { ...fontFileInfo(fs.readFileSync(path.join(g.dir, g.tex.regular))), axes: (g.axes ?? []).map(a => ({ tag: a.t, name: ({ GRAD: 'Grade', wdth: 'Width' } as Record<string, string>)[a.t] ?? 'Weight', min: a.min, def: a.d, max: a.max })),
+    ? { ...fontFileInfo(fs.readFileSync(path.join(g.dir, g.tex.regular))), axes: (g.axes ?? []).map(a => ({ tag: a.t, name: ({ GRAD: 'Grade', wdth: 'Width', opsz: 'Optical size' } as Record<string, string>)[a.t] ?? 'Weight', min: a.min, def: a.d, max: a.max })),
       instances: [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'SemiBold'], [700, 'Bold'], [800, 'ExtraBold'], [900, 'Black']].map(([w, name]) => ({ name: name as string, coords: { wght: w as number } })) }
     : up.file.endsWith('.woff2') ? { axes: [], instances: [], features: [] } as unknown as FontFileInfo // (web parts: an emoji font, nothing to set)
     : fontFileInfo(fs.readFileSync(path.join(g.dir, up.file)));
@@ -717,7 +717,7 @@ export function googleFontRoutes(): express.Router {
     const c = await googleCatalog();
     res.setHeader('Cache-Control', 'private, max-age=86400');
     const house = houseRows();
-    res.json({ axisNames: { GRAD: 'Grade', wdth: 'Width', ...c?.axisNames }, families: [...house, ...(c?.families ?? []).filter(f => !house.some(h => h.f === f.f))] });
+    res.json({ axisNames: { GRAD: 'Grade', wdth: 'Width', opsz: 'Optical size', ...c?.axisNames }, families: [...house, ...(c?.families ?? []).filter(f => !house.some(h => h.f === f.f))] });
   });
   r.get('/fonts/google.css', async (req, res) => {
     const family = String(req.query.family ?? '');

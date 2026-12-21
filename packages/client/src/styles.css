@@ -10,7 +10,8 @@
 :root {
   --editor-font: "CMU Serif", serif;
   /* open fonts only (tests/open-fonts.test.ts), never San Francisco (CLAUDE.md): Anodyne, OverLyX's own
-     sans-serif (fonts/anodyne: Lisnoti's clear I l 1 and O 0 over Noto Sans, weights 100–900, grade) */
+     sans-serif (fonts/anodyne, 0.700: TeX Gyre Heros's Latin with Lisnoti's clear I l 1 and O 0, Noto Sans
+     for the rest; weight 100–900, width, optical size, grade) */
   --ui-font: Anodyne, "OL Inter", sans-serif;
   /* its grade (app/theme.ts): the person's, and the dark theme's −25 where light text is on dark —
      set again on the paper pages that stay white in the dark theme (custom properties resolve where

@@ -5,6 +5,7 @@ Noto Sans JP: (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Na
 Noto Sans Bengali: Copyright 2025 The Noto Project Authors (https://github.com/notofonts/bengali).
 Noto Sans Thai: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai).
 Modifications copyright 2024-2026 Tim Gordon with Reserved Font Name "Lisnoti" (https://github.com/Lisnoti/Lisnoti).
+TeX Gyre Heros: Copyright 2006, 2009 for TeX Gyre extensions by B. Jackowski and J. M. Nowacki (on behalf of TeX users groups), based on URW++ Nimbus Sans L.
 Anodyne: modifications copyright 2026 The OverLyX authors (https://overlyx.app); no Reserved Font Name.
 
 This Font Software is licensed under the SIL Open Font License,

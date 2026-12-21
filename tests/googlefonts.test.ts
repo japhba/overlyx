@@ -98,7 +98,7 @@ describe('google fonts', () => {
   it('serves Anodyne, the house font, from the repository: variable woff2 to the web, static faces with MATH and the text as a variable font to TeX', async () => {
     const f = await googleFont('anodyne');
     expect(f?.family).toBe('Anodyne');
-    expect(f?.axes?.map(a => a.t)).toEqual(['wght', 'wdth', 'GRAD']);
+    expect(f?.axes?.map(a => a.t)).toEqual(['wght', 'wdth', 'opsz', 'GRAD']);
     expect(f!.files.every(x => x.file.endsWith('.woff2') && x.range && existsSync(join(f!.dir, x.file)))).toBe(true);
     expect(fontFaces(f!)).toEqual({ regular: 'Anodyne-Regular.ttf', bold: 'Anodyne-Bold.ttf', italic: 'Anodyne-Italic.ttf', boldItalic: 'Anodyne-BoldItalic.ttf' });
     expect(asked).toEqual([]);  // never asks Google

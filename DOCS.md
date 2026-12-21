@@ -158,7 +158,9 @@ blend.
   [CambridgeUS](https://github.com/josephwright/beamer/blob/main/base/themes/theme/beamerthemeCambridgeUS.sty)
   (GPL v3 or later). Every HTML file credits its source and license. Analytical teaching examples
   replace source placeholder artwork; there are no MIT logos or copied research results.
-  Bundled fonts make each HTML file portable: Instrument Sans (the default of blank decks; its full variable
+  Bundled fonts make each HTML file portable: Anodyne, OverLyX's own sans-serif (the default of blank decks
+  since 21 Dec 2026; its variable Latin faces, weight 100–900, width 62.5–100 % and optical size 6–72 at the
+  normal grade, ~0.9 MB in the HTML), Instrument Sans (blank posters and PowerPoint imports; its full variable
   faces, weight 400–700 and width 75–100 %), Carlito, Fira Sans and CMU Sans (SIL OFL), and DejaVu Sans (a subset of
   fonts-dejavu-core 2.37; Bitstream Vera and Arev licences, which allow subsetting under a name without "Bitstream",
   "Vera" or "Arev"). The deck font picker and Edit theme embed these choices; Text ▸ Typography sets weight, width
@@ -5777,7 +5779,7 @@ selection at once.
     minutes) and the text shows in the fonts after it. Nothing of it is downloaded by anyone who does not
     use it (the font list's sample is its name in a few glyphs of Google Sans Flex, css2 `text=`); a
     page that uses it downloads the slices of the characters it shows — Google Sans Flex's basic Latin
-    slice is **1 MB** (all five axes; Anodyne's is 357 KB), a CJK slice ~20–90 KB of ~140 characters.
+    slice is **1 MB** (all five axes; Anodyne's is 606 KB), a CJK slice ~20–90 KB of ~140 characters.
   - **Decks** get the font stack of the members and one css2 `<link>` to Google Fonts (`xfontDeckCss`,
     `xfontGoogleQuery`), like every catalogue font in a deck: **every viewer's browser asks Google** for
     the stylesheet and the files (Google sees the viewer's address), and offline or where Google is

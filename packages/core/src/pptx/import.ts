@@ -904,7 +904,8 @@ export async function importPptx(bytes: Uint8Array, o: PptxImportOptions = {}): 
   }
   o.progress?.(total, total);
   const title = (o.title ?? '').trim() || 'Imported slides';
-  let html = blankDeck(title, { width: im.width, height: im.height, unit: 'px' });
+  // (on Instrument Sans as before, not the blank deck's Anodyne: the slides carry their own fonts, and head() embeds every one but this)
+  let html = blankDeck(title, { width: im.width, height: im.height, unit: 'px' }, 'Instrument Sans');
   html = html.replace('<section class="slide"></section>', () => slides.filter(Boolean).join('\n') || '<section class="slide"></section>');
   const head = im.head();
   html = html.replace('</head>', () => `${head.links ? head.links + '\n' : ''}<style>\n  ${head.css}\n</style>\n</head>`);

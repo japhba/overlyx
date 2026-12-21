@@ -157,6 +157,8 @@ export const DECK_SIZES: readonly PagePreset[] = [
   { id: 'letter', label: 'Letter', hint: 'Paper: pages that print on US Letter as they are (any deck prints as handouts or notes pages too: Download)', width: 11, height: 8.5, unit: 'in' },
 ];
 export const DEFAULT_DECK_SIZE: PageSize = DECK_SIZES[0];
+/** a new blank deck's text font, embedded in it (TEMPLATE_FONTS): OverLyX's own sans-serif (the owner, 21 Dec 2026) */
+export const DEFAULT_DECK_FONT = 'Anodyne';
 
 const SIZE_RANGE: Record<PageUnit, [number, number]> = { px: [160, 8000], mm: [40, 2000], in: [1.5, 80] };
 
@@ -177,12 +179,13 @@ export function pageSize(v: unknown): PageSize {
 /**
  * A deck with nothing on it — GoodNotes' or Keynote's blank page: one white slide of `size` (its
  * new slides are blank too, newSlideHtml), no margins, no title, no decoration; written text gets a
- * size that reads at the page's scale.
+ * size that reads at the page's scale. `font`: a bundled family (TEMPLATE_FONTS), embedded.
  */
-export function blankDeck(title: string, size: PageSize = DEFAULT_DECK_SIZE): string {
+export function blankDeck(title: string, size: PageSize = DEFAULT_DECK_SIZE, font: string = DEFAULT_DECK_FONT): string {
   const { width, height, unit } = pageSize(size);
   const w = `${width}${unit}`, h = `${height}${unit}`;
   const text = `${Math.round(Math.max(width, height) / 48 * 100) / 100}${unit}`;
+  if (!TEMPLATE_FONTS[font]) throw new Error(`${font} is not a bundled font`);
   return `<!doctype html>
 <!--
 ${TEMPLATE_FONT_LICENSE}
@@ -193,9 +196,9 @@ ${TEMPLATE_FONT_LICENSE}
 <meta name="overlyx" content="deck">
 <title>${esc(title || 'Untitled slides')}</title>
 <style>
-  ${TEMPLATE_FONTS['Instrument Sans']}
+  ${TEMPLATE_FONTS[font]}
   * { box-sizing: border-box; }
-  body { margin: 0; background: #dce0e4; color: #1d1d1f; font-family: "Instrument Sans", sans-serif; }
+  body { margin: 0; background: #dce0e4; color: #1d1d1f; font-family: "${font}", sans-serif; }
   .slide { width: ${w}; height: ${h}; position: relative; overflow: hidden; background: #fff; margin: 0 auto 40px; font-size: ${text}; line-height: 1.35; }
   h1, h2, h3, p, ul, ol { margin: 0; }
   :where(.slide li)::marker { color: #80868b; }

@@ -8,6 +8,22 @@ root = Path(__file__).resolve().parent.parent
 fonts = root / 'packages/client/src/fonts'
 faces = {}
 assets = '../../../core/src/html/template-assets/'
+
+
+def at_normal_grade(file):
+    """the variable font without its GRAD axis (pinned at 0): fontTools, as scripts/anodyne/install.sh has it"""
+    import io
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib.instancer import instantiateVariableFont
+    font = TTFont(file, recalcTimestamp=False)
+    if 'GRAD' in [a.axisTag for a in font['fvar'].axes]:
+        instantiateVariableFont(font, {'GRAD': 0}, inplace=True)
+    font.flavor = 'woff2'
+    out = io.BytesIO()
+    font.save(out)
+    return out.getvalue()
+
+
 # (family, weight or weight range, style, stretch range or None, file): variable faces declare their axes' ranges
 for family, weight, style, stretch, rel in [
     # Instrument Sans: the full variable faces (width 75-100 %, weight 400-700), only converted to WOFF2
@@ -25,13 +41,14 @@ for family, weight, style, stretch, rel in [
     ('DejaVu Sans', 700, 'normal', None, assets + 'DejaVuSans-Bold.woff2'),
     ('DejaVu Sans', 400, 'italic', None, assets + 'DejaVuSans-Oblique.woff2'),
     ('DejaVu Sans', 700, 'italic', None, assets + 'DejaVuSans-BoldOblique.woff2'),
-    # Anodyne, OverLyX's own sans-serif (fonts/anodyne): its variable Latin faces, every weight and grade
-    ('Anodyne', '100 900', 'normal', None, '../../../../fonts/anodyne/web/anodyne-roman-latin.woff2'),
-    ('Anodyne', '100 900', 'italic', None, '../../../../fonts/anodyne/web/anodyne-italic-latin.woff2'),
+    # Anodyne, OverLyX's own sans-serif and new decks' font (fonts/anodyne): its variable Latin faces, every
+    # weight, width and optical size, at the normal grade (decks have no grade setting; the axis doubles the file)
+    ('Anodyne', '100 900', 'normal', '62.5% 100%', '../../../../fonts/anodyne/web/anodyne-roman-latin.woff2'),
+    ('Anodyne', '100 900', 'italic', '62.5% 100%', '../../../../fonts/anodyne/web/anodyne-italic-latin.woff2'),
 ]:
     file = fonts / rel
     mime, fmt = ('font/woff2', 'woff2') if file.suffix == '.woff2' else ('font/otf', 'opentype')
-    data = base64.b64encode(file.read_bytes()).decode()
+    data = base64.b64encode(at_normal_grade(file) if family == 'Anodyne' else file.read_bytes()).decode()
     axes = f'font-stretch:{stretch};' if stretch else ''
     faces.setdefault(family, []).append(f'@font-face{{font-family:"{family}";font-weight:{weight};font-style:{style};{axes}font-display:block;src:url(data:{mime};base64,{data}) format("{fmt}");}}')
 license_text = (

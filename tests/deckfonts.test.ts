@@ -5,14 +5,22 @@ import { blankDeck } from '../packages/core/src/html/deliverable.ts';
 import { embeddedFontFamilies, fontPortabilityWarning, fontResource, firstFontFamily, googleFontSpec, myDeckFonts, deckFontFor } from '../packages/client/src/deliverable/deckfonts';
 import { deckFontSections, deckFontByName, embeddedDeckFonts, DECK_FONTS } from '../packages/client/src/deliverable/decktoolbar';
 
-it('new blank decks carry their default font, Instrument Sans, with its weight and width axes and no font download', () => {
+it('new blank decks carry their default font, Anodyne, with its weight and width axes and no font download', () => {
   const html = blankDeck('Example');
+  expect(html).toContain('font-family: "Anodyne", sans-serif');
+  expect(html).toContain('font-family:"Anodyne";font-weight:100 900;font-style:normal;font-stretch:62.5% 100%');
+  expect(html).toContain('font-family:"Anodyne";font-weight:100 900;font-style:italic;font-stretch:62.5% 100%');
+  expect(html).not.toContain('Instrument Sans";');
+  expect(html).not.toContain('fonts.googleapis.com');
+  expect(fontPortabilityWarning('Anodyne, sans-serif', embeddedFontFamilies(html))).toBeNull();
+  expect(fontResource(html, 'Anodyne, sans-serif')).toBe('');
+});
+
+it('a deck imported from PowerPoint stays on Instrument Sans', () => {
+  const html = blankDeck('Imported', undefined, 'Instrument Sans');
   expect(html).toContain('font-family: "Instrument Sans", sans-serif');
   expect(html).toContain('font-family:"Instrument Sans";font-weight:400 700;font-style:normal;font-stretch:75% 100%');
-  expect(html).toContain('font-family:"Instrument Sans";font-weight:400 700;font-style:italic;font-stretch:75% 100%');
-  expect(html).not.toContain('fonts.googleapis.com');
-  expect(fontPortabilityWarning('"Instrument Sans", sans-serif', embeddedFontFamilies(html))).toBeNull();
-  expect(fontResource(html, '"Instrument Sans", sans-serif')).toBe('');
+  expect(html).not.toContain('font-family:"Anodyne"');
 });
 
 it('bundles DejaVu Sans in all four faces, with its Bitstream Vera and Arev licences', () => {
