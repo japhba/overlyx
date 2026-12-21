@@ -3525,6 +3525,17 @@ blend.
   change included (it arrives as steps at the places it changed); where one replaced a heading's
   range, the heading is found again by node identity (unchanged paragraphs keep their node objects)
   or by layout and text.
+* **Bullets are drawn, not set** (21 Dec 2026): an itemize item's • is a disc (styles.css, a radial
+  gradient on an inline `::before` with no advance) as large as the font's own bullet — measured by
+  drawing the glyph once per font and size (`plugins/bullets.ts`; measureText's bounding box is the
+  control box in Chromium and the advance in WebKitGTK) and given as `--ol-bullet` to the editor and
+  to insets with bullets of their own — centred on the first line's x-height (`vertical-align:
+  middle`, so a tall formula in that line takes it along) with its centre on a pixel corner. The
+  glyph, a few pixels across, was hinted and LCD-filtered up to 11 % wider than tall and sat
+  0.5–1.6 px (Anodyne, CMU's −0.2–0.8 px) above the middle of the lower-case letters on Linux
+  (VS Code, Chromium); the disc measures 1.000 at 1× and 2× in Chromium and WebKit, within half a
+  device pixel of the middle. Dashes, asterisks, the level-four dot, numbers and labels stay text;
+  table cells, decks and layout boxes keep the glyph.
 * **List items fold their sub-items** the same way (same plugin, Workflowy style): an item with
   sub-items — the deeper paragraphs right after it (nested items, and text, formulas and figures
   nested in the item) — gets an arrow just left of its bullet (left of the label box for numbers and

@@ -634,6 +634,29 @@ html.lyx-list-dragging, html.lyx-list-dragging * { cursor: grabbing !important; 
    \labelsep is 0.5em; the box ends 0.6em before the text starts */
 .lyx-layout-itemize, .lyx-layout-enumerate, .lyx-layout-description, .lyx-layout-labeling { padding-left: 2.4em; position: relative; }
 .lyx-layout-itemize[data-label]::before, .lyx-layout-enumerate[data-label]::before { position: absolute; left: 0; width: 1.8em; text-align: right; content: attr(data-label); }
+/* An itemize bullet (•) is drawn, not set: the font's glyph, a few pixels across, came out hinted and LCD-filtered up to 11 % wider
+   than tall, and 0.5–1.6 px above the middle of the lower-case letters (Linux: VS Code, Chromium). Now a disc as large as the
+   font's own bullet (--ol-bullet, em, measured by editor/plugins/bullets.ts), its right edge where the glyph's ink ended,
+   centred on the first line's x-height: an inline box at the line's start (no advance of its own) aligned `middle`, so it follows
+   that line's baseline (a tall formula in it too). font-size 0 makes the box that middle itself — not the font's ascent and
+   descent, whose half-leading Chromium floors — so its lengths are the paragraph's em (--ol-em). The disc's centre sits on a
+   pixel corner (round(); the box's whole-pixel padding), so its edge is antialiased alike all round (aspect 1.000 at 1× and 2×,
+   Chromium and WebKit). Not in table cells, decks or layout boxes, whose lists have their own room for the label. */
+@property --ol-em { syntax: '<length>'; inherits: true; initial-value: 0px; }
+:root { --ol-aa: 0.5px; }
+@media (min-resolution: 2dppx) { :root { --ol-aa: 0.25px; } }
+@supports (width: round(nearest, 1.5px, 1px)) {
+  .lyx-editor:not(.ol-layout) .lyx-layout-itemize[data-label="•"]:not(.lyx-cell *, .bm-slide *, .ol-page *, .ol-box-content *) { --ol-em: 1em; }
+  .lyx-editor:not(.ol-layout) .lyx-layout-itemize[data-label="•"]:not(.lyx-cell *, .bm-slide *, .ol-page *, .ol-box-content *)::before {
+    --ol-d: calc(var(--ol-bullet, 0.388) * var(--ol-em));
+    position: static; display: inline; content: ''; width: auto; font-size: 0; line-height: 0; vertical-align: middle;
+    margin: 0 calc(0.6 * var(--ol-em)) 0 calc(-2.4 * var(--ol-em));
+    padding: round(up, calc(var(--ol-d) / 2 + 1px), 1px) 0 round(up, calc(var(--ol-d) / 2 + 1px), 1px) calc(1.8 * var(--ol-em));
+    background: radial-gradient(circle at round(nearest, calc(1.745 * var(--ol-em) - var(--ol-d) / 2), 1px) 50%,
+      currentColor calc(var(--ol-d) / 2 - var(--ol-aa)), transparent calc(var(--ol-d) / 2 + var(--ol-aa))) no-repeat;
+    print-color-adjust: exact; -webkit-print-color-adjust: exact; forced-color-adjust: none;   /* (a background: printed and in high contrast too) */
+  }
+}
 .lyx-layout-itemize[data-depth="1"], .lyx-layout-enumerate[data-depth="1"] { margin-left: 2em; }
 .lyx-layout-itemize[data-depth="2"], .lyx-layout-enumerate[data-depth="2"] { margin-left: 4em; }
 .lyx-layout-itemize[data-depth="3"], .lyx-layout-enumerate[data-depth="3"] { margin-left: 6em; }

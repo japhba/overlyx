@@ -21,6 +21,7 @@ import { ySyncPluginKey } from './collab';
 import { unquote, paramMap, projectOfDoc, docDirOf } from '@overlyx/core';
 import { lyxKeymap, chordPlugin, escapeTabPlugin } from './keymap';
 import { numberingPlugin } from './plugins/numbering';
+import { bulletsPlugin } from './plugins/bullets';
 import { startWritingPlugin } from './plugins/startwriting';
 import { foldPlugin } from './plugins/fold';
 import { listDragPlugin } from './plugins/listdrag';
@@ -173,6 +174,7 @@ export function assemblePlugins(o: AssemblyOptions): Plugin[] {
     fontFacesPlugin(),    // fonts by name the document uses: loaded into the page
     tabularxPlugin(),   // X columns (variable width) share what the other columns leave of the table width
     numberingPlugin(),
+    bulletsPlugin(),   // itemize bullets are drawn as discs the size of the font's own bullet (styles.css): measured per font
     startWritingPlugin({ markdown: o.markdown || o.article }),   // "Start writing…" in a new document's empty body
     marginPlugin(o.marginMode),
     pagesPlugin(),   // View ▸ Pages: the last build's page breaks and sheets (the shell supplies them: setPageBreaks)
