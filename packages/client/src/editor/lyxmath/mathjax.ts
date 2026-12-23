@@ -15,6 +15,7 @@ import { CHTML } from '@mathjax/src/js/output/chtml.js';
 import { browserAdaptor } from '@mathjax/src/js/adaptors/browserAdaptor.js';
 import { HTMLDocument } from '@mathjax/src/js/handlers/html/HTMLDocument.js';
 import { ChtmlWrapper } from '@mathjax/src/js/output/chtml/Wrapper.js';
+import { ChtmlMpadded } from '@mathjax/src/js/output/chtml/Wrappers/mpadded.js';
 import { CommonWrapper } from '@mathjax/src/js/output/common/Wrapper.js';
 import type { MmlNode } from '@mathjax/src/js/core/MmlTree/MmlNode.js';
 import { makeTexInput, withFormula } from './mathjax-tex';
@@ -36,6 +37,24 @@ Object.assign((CommonWrapper as unknown as { skipAttributes: Record<string, bool
       const sl = this.node.attributes.get('scriptlevel');
       for (const d of this.dom) d.setAttribute('data-sl', String(sl ?? 0));
     }
+  };
+}
+
+// \olback{…} (mathjax-tex.ts): a negative space as wide as its content, which is not drawn — MathJax's
+// mpadded allows no negative width.
+{
+  interface Padded { node: MmlNode; childNodes: { getOuterBBox(): { w: number } }[]; dom: HTMLElement[]; em(n: number): string; standardChtmlNodes(parents: HTMLElement[]): HTMLElement[]; computeBBox(bbox: { w: number; h: number; d: number }, recompute?: boolean): void; toCHTML(parents: HTMLElement[]): void }
+  const proto = (ChtmlMpadded as unknown as { prototype: Padded }).prototype;
+  const isBack = (p: Padded) => !!p.node.attributes.getExplicit('data-lm-back');
+  const { computeBBox, toCHTML } = proto;
+  proto.computeBBox = function (bbox, recompute) {
+    if (!isBack(this)) { computeBBox.call(this, bbox, recompute); return; }
+    bbox.w = -this.childNodes[0].getOuterBBox().w;
+    bbox.h = bbox.d = 0;
+  };
+  proto.toCHTML = function (parents) {
+    if (!isBack(this)) { toCHTML.call(this, parents); return; }
+    for (const el of this.standardChtmlNodes(parents)) el.style.marginRight = this.em(-this.childNodes[0].getOuterBBox().w);
   };
 }
 

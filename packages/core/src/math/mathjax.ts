@@ -136,15 +136,100 @@ export function atomsToTex(cell: Cell, ctx: TexContext, mode: 'math' | 'text' = 
   let out = '';
   let prevCmd = false;   // a control word was emitted: separate from following letters
   const wrap = !!ctx.atoms && !ctx.inTemplate;
-  for (const a of cell) {
+  for (let i = 0; i < cell.length; i++) {
+    const a = cell[i];
     // inside \text{}: math constructs (scripts, symbols, \ensuremath …) are rendered as inline math
-    let s = mode === 'text' && !TEXT_OK.has(a.t) ? '$' + atomToTex(a, ctx, 'math') + '$' : atomToTex(a, ctx, mode);
+    let s = mode === 'text' && !TEXT_OK.has(a.t) ? '$' + atomToTex(a, ctx, 'math') + '$' : (mode === 'math' ? primeToTex(cell, i, ctx) : null) ?? atomToTex(a, ctx, mode);
+    if (mode === 'math') s = underPrime(cell, i, s, ctx);
     if (wrap) { const k = mode === 'math' ? symbolKey(a, ctx.font) : null; s = `\\htmlClass{${ATOM_CLASS}${k ? ' lm-k-' + k : ''}}{${s}}`; }
     else if (prevCmd && /^[A-Za-z]/.test(s)) out += ' ';
     out += s;
     prevCmd = /\\[A-Za-z]+$/.test(s);
   }
   return out;
+}
+
+const isPrime = (a: Atom | undefined): boolean => a?.t === 'char' && a.c === "'";
+/** a script whose nucleus is a prime alone: the `'_{i}` of `x'_{i}` */
+const isPrimeScript = (a: Atom): a is Atom & { t: 'script' } => a.t === 'script' && a.nuc.length === 1 && isPrime(a.nuc[0]);
+
+/** What a prime after atom `a` hangs on: the nucleus and the subscript TeX sets it with (not editable), or null where a prime stands by itself. */
+function primeBase(a: Atom | undefined, ctx: TexContext): { base: string; down?: string } | null {
+  if (!a) return null;
+  // measured only, never seen: no cells, no atom boxes
+  const c: TexContext = { macros: ctx.macros, cells: [], inTemplate: true, font: ctx.font };
+  switch (a.t) {
+    case 'char': if (!/^[\p{L}\p{N})\]|]$/u.test(a.c)) return null; break;
+    case 'sym': if (a.limits || !['mathord', 'mathalpha', 'mathclose'].includes(SYMBOLS[a.n]?.c ?? '')) return null; break;
+    case 'class': if (!['bm', 'boldsymbol', 'heavysymbol'].includes(a.n)) return null; break;
+    case 'deco': if (a.limits || /brace$/.test(a.n)) return null; break;
+    case 'font': case 'oldfont': case 'brace': case 'delim': break;
+    case 'macro': {
+      // a macro ending in a subscript of its own (\q := q_{a}): \q' is q'_{a}
+      const tex = atomToTex(a, c, 'math');
+      const own = /^\\htmlClass\{lm-macro\}\{([\s\S]*)\}$/.exec(tex);
+      const split = own && splitTrailingScripts(own[1]);
+      if (!split) return { base: tex };
+      return split.up !== undefined || !split.base ? null : { base: split.base, down: split.down };
+    }
+    case 'script': {
+      if (a.up || !a.down || a.limits || a.nuc.length !== 1 || a.nuc[0].t === 'script') return null;
+      const nuc = primeBase(a.nuc[0], ctx);
+      return nuc && { base: nuc.base, down: (nuc.down ?? '') + measured(a.down, ctx) };
+    }
+    default: return null;
+  }
+  return { base: atomToTex(a, c, 'math') };
+}
+
+/** the scripts on the last prime of a run, from position `i` on (x''_{i}: on the second one) */
+function primeTail(cell: Cell, i: number): Atom & { t: 'script' } | null {
+  while (isPrime(cell[i])) i++;
+  const a = cell[i];
+  return a && isPrimeScript(a) && !a.limits ? a : null;
+}
+const measured = (c: Cell, ctx: TexContext) => (c.length ? atomsToTex(c, { macros: ctx.macros, cells: [], inTemplate: true, font: ctx.font }) : EMPTY_CELL);
+
+/** The subscript of an atom a prime follows sits as low as TeX puts it below a superscript: an invisible one, of no width (`s`: the atom's TeX). */
+function underPrime(cell: Cell, i: number, s: string, ctx: TexContext): string {
+  const a = cell[i], next = cell[i + 1];
+  if ((a.t !== 'script' && a.t !== 'macro') || !next || !(isPrime(next) || isPrimeScript(next))) return s;
+  return withoutUnknownCounting(() => {
+    if (primeBase(a, ctx)?.down === undefined) return s;
+    const up = primeTail(cell, i + 1)?.up;
+    const sup = `^{\\vphantom{\\prime ${up ? measured(up, ctx) : ''}}}`;
+    return a.t === 'macro' ? s.slice(0, -1) + sup + '}' : s + sup;
+  });
+}
+
+/**
+ * A prime at position `i` of a cell, or a script on one, placed as TeX places it. TeX reads x'_{i}
+ * and x_{i}' both as x^{\prime}_{i}, the prime above the subscript; in LyX's model the prime is an
+ * atom of its own after x (or after x_{i}), and set as such it stood beside the subscript. The atom
+ * keeps its own box: it steps back over what precedes it (`\olback`) and sets the scripts on an
+ * invisible copy of that. Null when the atom is no prime, or hangs on nothing.
+ */
+function primeToTex(cell: Cell, i: number, ctx: TexContext): string | null {
+  const a = cell[i];
+  if (!isPrime(a) && !isPrimeScript(a)) return null;
+  let n = 0;   // the primes between the nucleus and this one
+  while (isPrime(cell[i - n - 1])) n++;
+  const on = withoutUnknownCounting(() => primeBase(cell[i - n - 1], ctx));
+  if (!on) return null;
+  // (every prime of x''_{i} stands above the subscript, not only the one that carries it)
+  const tail = primeTail(cell, i)?.down;
+  const below = on.down ?? (tail && withoutUnknownCounting(() => measured(tail, ctx)));
+  const primes = '\\prime '.repeat(n);
+  const back = `\\olback{{${on.base}}${n ? `^{${primes}}` : ''}${on.down !== undefined || (n && below !== undefined) ? `_{${below}}` : ''}}`;
+  const before = n ? `\\phantom{${primes}}` : '';
+  let up = '\\prime ', down = below !== undefined ? `\\phantom{${below}}` : '';
+  if (isPrimeScript(a)) {
+    if (a.limits || (a.down && on.down !== undefined)) return null;   // (a double subscript, TeX's error)
+    up = cellToTex(a.nuc, ctx, a, 0).replace("'", '\\prime ');
+    if (a.up) up += cellToTex(a.up, ctx, a, 1);
+    if (a.down) down = cellToTex(a.down, ctx, a, a.up ? 2 : 1);
+  }
+  return `${back}{\\phantom{${on.base}}}^{${before}${up}}${down ? `_{${down}}` : ''}`;
 }
 
 const braced = (c: Cell, ctx: TexContext, owner: Atom, idx: number, mode: 'math' | 'text' = 'math') => '{' + cellToTex(c, ctx, owner, idx, mode) + '}';

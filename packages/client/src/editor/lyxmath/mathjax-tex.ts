@@ -10,6 +10,7 @@
  *  - `\raisebox{lift}[height][depth]{…}`.
  *  - `\intercal` in amssymb's shape (the math fonts draw it as a copy of `\top`).
  *  - stmaryrd's `\llbracket` `\rrbracket` and `\llangle` `\rrangle`, as (stretchy) delimiters.
+ *  - `\olback{…}`: a step back by the argument's width.
  *  - `\textsc{…}`; `\middle` inside the editor's cell boxes.
  *  - an undefined command shows its name (`lm-undefined`) instead of failing the whole formula.
  *  - the argument-less macros of the formula's document, looked up in the table passed with each
@@ -209,6 +210,15 @@ const OverlyxMethods = {
     const glyph = parser.create('node', 'mrow', [space(0.056), bar, space(0.182), rule(0.08, 0.411, 0.213), space(0.237)]) as MmlNode;
     parser.Push(parser.create('node', 'TeXAtom', [glyph], { texClass: TEXCLASS.BIN }) as MmlNode);
   },
+  /**
+   * \olback{…}: a step back by the width of the argument, which is not drawn (a prime over the
+   * subscript before it: core/math/mathjax.ts primeToTex). An mpadded the output gives that width
+   * (mathjax.ts); of class CLOSE, so that no space comes between it and what it steps back over.
+   */
+  Back(parser: TexParser, name: string) {
+    const back = parser.create('node', 'mpadded', [parser.ParseArg(name)], { 'data-lm-back': 'true' }) as MmlNode;
+    parser.Push(parser.create('node', 'TeXAtom', [back], { texClass: TEXCLASS.CLOSE }) as MmlNode);
+  },
   /** \textsc{…}: small capitals of the surrounding text font */
   TextSc(parser: TexParser, name: string) {
     const nodes = ParseUtil.internalMath(parser, parser.GetArgument(name), 0);
@@ -256,6 +266,7 @@ new CommandMap('overlyx-macros', {
   intercal: OverlyxMethods.Intercal,
   textsc: OverlyxMethods.TextSc,
   middle: OverlyxMethods.Middle,
+  olback: OverlyxMethods.Back,
 } as never);
 new DelimiterMap('overlyx-delimiters', ParseMethods.delimiter as never, {
   '\\llbracket': '⟦', '\\rrbracket': '⟧', '\\llangle': '⟪', '\\rrangle': '⟫',
