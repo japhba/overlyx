@@ -3534,8 +3534,11 @@ blend.
   glyph, a few pixels across, was hinted and LCD-filtered up to 11 % wider than tall and sat
   0.5–1.6 px (Anodyne, CMU's −0.2–0.8 px) above the middle of the lower-case letters on Linux
   (VS Code, Chromium); the disc measures 1.000 at 1× and 2× in Chromium and WebKit, within half a
-  device pixel of the middle. Dashes, asterisks, the level-four dot, numbers and labels stay text;
-  table cells, decks and layout boxes keep the glyph.
+  device pixel of the middle. The fourth level's · is a disc too (`--ol-dot`); the – and ∗ between stay
+  glyphs, moved to the same height by a measured offset (`--ol-dash-dy`, `--ol-ast-dy`); numbers sit on
+  the text's baseline. A glyph marker is placed at the top of the item's first line, so an item with an
+  inline formula or inset, which can make that line taller, has it as an inline box on the line's
+  baseline instead (it stood up to 12 px too high). Table cells, decks and layout boxes keep the glyphs.
 * **List items fold their sub-items** the same way (same plugin, Workflowy style): an item with
   sub-items — the deeper paragraphs right after it (nested items, and text, formulas and figures
   nested in the item) — gets an arrow just left of its bullet (left of the label box for numbers and
