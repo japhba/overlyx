@@ -44,7 +44,7 @@ export function onWideWidth(fn: () => void): () => void {
 /** the document pane's room for wide content at 100 % zoom: its width, the notes pane left out, less 16px either side */
 export function paneRoom(el: HTMLElement): number {
   const scroll = el.closest('.editor-scroll') as HTMLElement | null;
-  const pane = scroll ? scroll.clientWidth - (parseFloat(scroll.style.getPropertyValue('--notes-col')) || 0) : window.innerWidth;
+  const pane = scroll ? scroll.clientWidth - (scroll.dataset.notesAside ? 0 : parseFloat(scroll.style.getPropertyValue('--notes-col')) || 0) : window.innerWidth;
   return pane / documentViewScale(el) - 32;
 }
 

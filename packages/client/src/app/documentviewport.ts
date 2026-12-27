@@ -150,7 +150,11 @@ export function useDocumentViewportZoom(ref: RefObject<HTMLElement>, docId: stri
         const now = two(e.touches);
         if (touch.d > 0 && now.d > 0) controller.by(Math.log(now.d / touch.d), touch.x, touch.y, now.x, now.y);
         touch = now;
-      } else if (e.touches.length < 2) touch = null;
+      } else if (e.touches.length < 2) {
+        touch = null;
+        // two fingers that only brushed the page left it a little too wide for its pane, and it slid sideways from then on
+        if (controller.scale > 1 && controller.scale < 1.08) controller.reset();
+      }
     };
     let last = 1;
     const gesture = (e: Event & { scale?: number; clientX?: number; clientY?: number }) => {

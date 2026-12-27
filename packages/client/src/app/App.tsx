@@ -2,7 +2,8 @@ import { recordUsage, recordInteraction, noticeTemplate } from '../usage';
 import { editorViewMenu } from './editorViewMenu';
 import { inkToolbar } from './inkToolbar';
 import { SvgEditorHost } from './SvgEditor';
-import { ToolbarDock } from './tbdock';
+import { ToolbarDock, useTbDock } from './tbdock';
+import { useDocPull } from './docpull';
 import { ContextBars, contextBars } from './ctxdock';
 import { StatsDialog } from './StatsDialog';
 import { GoogleDocsDialog } from './GoogleDocs';
@@ -226,6 +227,8 @@ const RIGHT_TAB_TITLES: Record<RightTab, string> = { comments: 'Comment threads:
 const PDF_TITLE = 'The PDF beside the text (Ctrl+R builds it)';
 /** below this width one pane at a time (the pane switch works like tabs) */
 const NARROW_PANES = '(max-width: 760px)';
+/** a phone, either way up: its bars lie over the text (docpull.ts) */
+const PHONE = '(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)';
 /** the narrowest the document pane gets beside the PDF before the side panels fold away (px) */
 const READABLE_DOC = 600;
 function useMedia(query: string): boolean {
@@ -651,7 +654,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   // margin mode splits the document pane: text | sash | notes & comments (app/notespane.tsx)
   // (toggleMargin is called on a click, by when it is defined below)
   const notesFold = useNotesFold(marginMode, () => toggleMargin());
-  const notesPane = useNotesPane(scrollRef, marginMode && isLyxDoc, notesFold.fold);
+  const notesPane = useNotesPane(scrollRef, marginMode && isLyxDoc, notesFold.fold, navigator.maxTouchPoints > 0);
   const scrollTop = useRef<number | null>(null);
   const scrollDoc = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -2208,6 +2211,17 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
 
   // a guest signs in: with Google directly (back to this document afterwards), else on the sign-in page
   const signIn = () => { if (google) location.assign(googleSignInUrl()); else onSignIn(); };
+
+  // one finger on the document: held still sideways, margins and side panels pulled in, a phone's bars over the text
+  // (they stay in the layout where another strip stands under them, or the pane shown is not the document)
+  const phone = useMedia(PHONE), dockedAt = useTbDock();
+  useDocPull(scrollRef, isLyxDoc ? docId : null, {
+    phone: phone && isLyxDoc && !refusedHere && !tb.showLayout && dockedAt === 'top' && visiblePanes(panes)[0] === 'doc' && !findOpen && !signedOut && !meta?.health.length && !libraryPage,
+    drawers: narrowScreen, leftOpen: filesShown || libraryShown, rightOpen: isLyxDoc && !!rightTab,
+    openLeft: () => setShowFiles(true), openRight: () => setRightTab('comments'),
+    closeLeft: () => { setShowFiles(false); setShowLibrary(false); }, closeRight: () => setRightTab(null),
+    leftName: 'Files', rightName: 'Comments', readOnly: viewOnly || viewing,
+  });
 
   // the toolbar rows (Modern's one row; Classic's Standard, View/Update + Extra, VCS; a layout page's Layout row)
   const toolbarRows = (<>

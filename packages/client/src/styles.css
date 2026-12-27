@@ -4313,3 +4313,46 @@ html body .lyx-editor.ol-article > :is(.lyx-layout-itemize, .lyx-layout-enumerat
 .dk-font-list .ff-scroll { max-height: 46vh; }
 .dl-theme-font .ff-choose { flex: 1; min-width: 0; }
 .dl-theme-font .ff-choose-btn { width: 100%; min-width: 0; }
+
+/* ------------------------------------------------------------ one finger on the document (app/docpull.ts) */
+/* the text fits its pane: a finger scrolls it up and down only; sideways is a pull, followed by the script
+   (!important: the pane's own touch-action rule above asks for both ways, by a longer selector) */
+.editor-scroll[data-side-hold] { touch-action: pan-y !important; overscroll-behavior-x: none; }
+.editor-scroll.ink-pan[data-side-hold] { scroll-snap-type: none; }
+/* the panel a pull opens, its edge in view: it comes off (accent) where letting go opens it */
+.side-peek { position: absolute; top: 0; bottom: 0; width: 0; z-index: 21; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--surface2); color: var(--ui-muted); font: 600 12px var(--ui-font); pointer-events: none; }
+.side-peek.left { left: 0; border-right: 1px solid var(--ui-border); box-shadow: 4px 0 18px rgba(0,0,0,.16); }
+.side-peek.right { right: 0; border-left: 1px solid var(--ui-border); box-shadow: -4px 0 18px rgba(0,0,0,.16); }
+.side-peek span { writing-mode: vertical-rl; white-space: nowrap; }
+.side-peek.left span { transform: rotate(180deg); }
+.side-peek.off { color: var(--accent); transition: width .12s ease-out; }
+/* margin mode on a phone: the text has the pane, the notes lie beside it, pulled in from the right */
+.editor-scroll.margin-mode[data-notes-aside]:not(.ink-pan) > .editor-page, .editor-scroll.margin-mode[data-notes-aside]:not(.ink-pan) > .ruler { width: calc(100% + var(--notes-col)); }
+.editor-scroll.margin-mode[data-notes-aside]:not(.ink-pan) > .editor-page { padding-left: 16px; padding-right: calc(16px + var(--notes-col)); }
+.editor-scroll.margin-mode[data-notes-aside]:not(.ink-pan) > .ruler > .ruler-inner { margin-left: 16px; margin-right: calc(16px + var(--notes-col)); }
+.editor-scroll[data-notes-aside] .notes-sash { pointer-events: none; }
+.editor-scroll[data-notes-aside] .notes-fold { pointer-events: auto; }
+
+/* a phone: the document has the whole screen, the bars lie over it while asked for (a tap; scrolling on sends them away) */
+html.ol-phone-bars .app > .menubar { position: absolute; top: var(--phone-vv-top, 0px); left: 0; right: 0; z-index: 46; }
+html.ol-phone-bars .app > .tb-dock-top { display: block; position: absolute; top: calc(var(--phone-vv-top, 0px) + var(--phone-menu-h, 0px)); left: 0; right: 0; z-index: 45; background: var(--ui-bg); box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+html.ol-phone-bars .app > .statusbar { position: absolute; bottom: 0; left: 0; right: 0; z-index: 45; }
+html.ol-phone-bars .app > .bottom-toolbars { bottom: calc(25px + var(--phone-vv-bottom, 0px)); }
+html.ol-phone-bars .main > .rail.right { position: absolute; top: auto; bottom: 36px; right: 0; z-index: 19; border: 1px solid var(--ui-border); border-right: 0; border-radius: 8px 0 0 8px; box-shadow: -2px 2px 10px rgba(0,0,0,.12); }
+/* (one key of the rail: the panel it opens has the others as its tabs) */
+html.ol-phone-bars .main > .rail.right > button:not([data-rail="comments"]) { display: none; }
+html.ol-phone-bars :is(.app > .menubar, .app > .tb-dock-top, .app > .statusbar, .app > .bottom-toolbars, .main > .rail.right) { transition: transform .18s ease-out; }
+html.ol-phone-bars:not(.ol-phone-bars-shown) :is(.app > .menubar, .app > .tb-dock-top, .app > .statusbar, .app > .bottom-toolbars, .main > .rail.right) { visibility: hidden; transition: transform .18s ease-in, visibility 0s linear .18s; }
+html.ol-phone-bars:not(.ol-phone-bars-shown) .app > .menubar { transform: translateY(-100%); }
+html.ol-phone-bars:not(.ol-phone-bars-shown) .app > .tb-dock-top { transform: translateY(calc(-100% - var(--phone-menu-h, 0px) - 12px)); }
+html.ol-phone-bars:not(.ol-phone-bars-shown) .app > .statusbar { transform: translateY(100%); }
+html.ol-phone-bars:not(.ol-phone-bars-shown) .app > .bottom-toolbars { transform: translateY(calc(100% + 25px)); }
+html.ol-phone-bars:not(.ol-phone-bars-shown) .main > .rail.right { transform: translateX(110%); }
+html.ol-phone-keyboard .app > .statusbar { display: none; }
+html.ol-phone-keyboard .app > .bottom-toolbars { bottom: var(--phone-vv-bottom, 0px); }
+/* the ruler's handles have nothing to move there; at the document's top there is room for the bars */
+html.ol-phone-bars .editor-scroll > .ruler { display: none; }
+html.ol-phone-bars .editor-scroll { scroll-padding-top: 12px !important; }
+html.ol-phone-bars .editor-scroll > .editor-page { padding-top: calc(var(--phone-top-h, 0px) + 16px) !important; }
+html.ol-phone-bars .editor-scroll:not(.margin-mode) > .editor-page { padding-left: 16px !important; padding-right: 16px !important; }
+@media (prefers-reduced-motion: reduce) { html.ol-phone-bars .app > *, html.ol-phone-bars .main > .rail.right { transition: none !important; } }

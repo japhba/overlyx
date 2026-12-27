@@ -63,7 +63,7 @@ function place(view: EditorView, layer: HTMLElement, bubbles: Bubble[], els: Map
   const page = view.dom.closest<HTMLElement>('.margin-mode > .editor-page');
   const right = pane.left + host.clientLeft + host.clientWidth;
   // the notes pane when it is there (it starts where the page's text part ends), else what is right of the column
-  const notes = page ? parseFloat(getComputedStyle(page).getPropertyValue('--notes-col')) || 0 : 0;
+  const notes = page && !host.dataset.notesAside ? parseFloat(getComputedStyle(page).getPropertyValue('--notes-col')) || 0 : 0;
   const start = notes ? Math.max(right - notes, text.right) : text.right;
   const room = right - start - GAP - EDGE;
   const taken: number[] = [];

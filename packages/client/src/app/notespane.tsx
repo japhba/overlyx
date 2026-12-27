@@ -30,6 +30,9 @@ import type { RefObject } from 'preact';
 
 export const NOTES_SHARE_DEFAULT = 0.3, NOTES_SHARE_MIN = 0.15, NOTES_SHARE_MAX = 0.6;
 const NOTES_MIN_PX = 200, TEXT_MIN_PX = 360, KEY_STEP = 0.02;
+/** a pane with no room for both: the text has it all, the notes lie beside it, pulled in (styles.css `[data-notes-aside]`, docpull.ts) */
+export const notesAside = (pane: number) => pane > 0 && pane < NOTES_MIN_PX + TEXT_MIN_PX;
+export const asideWidth = (pane: number) => Math.round(Math.min(340, pane * 0.82));
 const STORAGE = 'ol.notesShare';
 
 export const clampShare = (s: number) => Math.min(NOTES_SHARE_MAX, Math.max(NOTES_SHARE_MIN, s));
@@ -66,23 +69,25 @@ export interface SashProps {
   onKeyDown(ev: KeyboardEvent): void;
 }
 
-/** `onCollapse`: the sash was dragged (nearly) shut — the pane folds away */
-export function useNotesPane(scrollRef: RefObject<HTMLElement>, on: boolean, onCollapse?: () => void): { share: number; sash: SashProps } {
+/** `onCollapse`: the sash was dragged (nearly) shut — the pane folds away; `asideHere`: a touch screen, where a narrow pane's notes are pulled in from its side */
+export function useNotesPane(scrollRef: RefObject<HTMLElement>, on: boolean, onCollapse?: () => void, asideHere = false): { share: number; sash: SashProps } {
   const [share, setShare] = useState(storedShare);
   // before paint (layout effect, ResizeObserver), so the page never shows a frame with the old split
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (!on) { el.style.removeProperty('--notes-col'); return; }
+    if (!on) { el.style.removeProperty('--notes-col'); delete el.dataset.notesAside; return; }
     const apply = () => {
-      const px = notesColumnWidth(el.clientWidth, share) + 'px';
+      const aside = asideHere && notesAside(el.clientWidth);
+      const px = (aside ? asideWidth(el.clientWidth) : notesColumnWidth(el.clientWidth, share)) + 'px';
+      if (aside) el.dataset.notesAside = '1'; else delete el.dataset.notesAside;
       if (el.style.getPropertyValue('--notes-col') !== px) el.style.setProperty('--notes-col', px);
     };
     apply();
     const ro = new ResizeObserver(apply);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [on, share]);
+  }, [on, share, asideHere]);
 
   const set = (s: number) => { const v = clampShare(s); setShare(v); saveShare(v); };
   const sash: SashProps = {

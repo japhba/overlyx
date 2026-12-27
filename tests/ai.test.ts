@@ -135,9 +135,9 @@ describe('rewrite', () => {
     nextReply = 'The gain $g$ governs chaos onset.';
     await ai.rewrite(doc, { instruction: 'shorter', content: [par('The gain controls the transition.')], history: [{ instruction: 'crisper', tex: 'The gain $g$ governs the onset of chaos.' }] });
     const user = lastRequest.messages[1].content as string;
-    expect(user).toContain('## Your proposal 1 for this passage (instruction: crisper)');
+    expect(user).toContain('## The user, 1\ncrisper\n\n## Your proposal 1 for this passage');
     expect(user).toContain('The gain $g$ governs the onset of chaos.');
-    expect(user).toContain('apply the new instruction to your LAST proposal');
+    expect(user).toContain('A new instruction applies to your LAST proposal above');
   });
 
   it('rejects an empty instruction and reports upstream failures as AiError', async () => {

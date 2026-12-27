@@ -81,7 +81,8 @@ export function layout(view: EditorView): void {
     return;
   }
   // the notes pane: the right part of the page, --notes-col wide (inside ink mode's gutter: the page is
-  // wider than the scroll pane by one on each side); without one (a layout page, a host that does not
+  // wider than the scroll pane by one on each side; on a phone the notes lie beside the pane:
+  // `data-notes-aside`, wider by them too); without one (a layout page, a host that does not
   // split) the cards go just right of the text column
   const page = root.closest('.editor-page') as HTMLElement | null;
   const scroll = root.closest('.editor-scroll') as HTMLElement | null;
@@ -89,7 +90,7 @@ export function layout(view: EditorView): void {
   const paneWidth = page ? parseFloat(getComputedStyle(page).getPropertyValue('--notes-col')) : NaN;
   let columnLeft: number, cardWidth: number;
   if (page && paneWidth > 0 && !view.dom.classList.contains('ol-layout')) {
-    const gutter = scroll ? Math.max(0, (page.offsetWidth - scroll.clientWidth) / 2) : 0;
+    const gutter = scroll ? Math.max(0, (page.offsetWidth - scroll.clientWidth - (scroll.dataset.notesAside ? paneWidth : 0)) / 2) : 0;
     const paneRight = page.getBoundingClientRect().right - gutter * scale;
     columnLeft = paneRight - (paneWidth - PANE_PAD) * scale;
     cardWidth = Math.max(120, Math.min(CARD_MAX, paneWidth - 2 * PANE_PAD));

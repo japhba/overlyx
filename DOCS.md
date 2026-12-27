@@ -4241,6 +4241,25 @@ also a board's). **Rendered text size**: the document's zoom menu changes the fo
 formulas in the editor. Text reflows within the existing column; page width, padding, ruler and
 figure sizing do not scale with the menu. This is a browser view preference; document font sizes,
 graphics parameters and exported files stay unchanged.
+**One finger on the document** (`app/docpull.ts`, web client on touch screens; 27 Dec 2026): while the
+text column fits its pane the pane scrolls up and down only (`data-side-hold` → `touch-action: pan-y`);
+a finger going more than twice as far sideways as up or down is a pull. It reveals the margin the page
+has on that side (Draw's gutters: half, then whole; margin mode's notes), or, on a screen ≤ 900 px
+without one, the panel there (files | comments), whose edge peeks out. The page gives a third of the way,
+comes off after 56 px and settles on a stop when let go; let go earlier, it springs back. The opposite
+pull (32 px) puts either away and never goes past the text. A column magnified wider than the pane pans
+freely; a pinch that ends below 108 % goes back to 100 %. A finger that rests 450 ms first, the Pencil,
+a finger that draws, and things that scroll sideways themselves are left alone. In a pane under 560 px
+on a touch screen margin mode gives the text the whole width and lays the notes beside it
+(`data-notes-aside`, `notespane.tsx`).
+
+**A phone's bars** (`html.ol-phone-bars`, same module): the menu bar, toolbar, status bar, contextual bars
+and the right rail (its Comments key; the panel has the rest as tabs) lie over the text. A tap on the text brings them (and moves the tapped line clear of
+them), a finger scrolling on sends them away, at the document's top they stay. The ruler is not shown.
+They stay in the layout while the find bar, a health notice or the signed-out strip is open, on slides
+and posters, and when the TeX or PDF pane is shown. With the keyboard up they keep to the visible part
+of the window (`--phone-vv-top/-bottom`) and the status bar goes. Look: `scratch/phone-look.mts`.
+
 **Viewport magnification** (`app/documentviewport.ts`, both shells): a trackpad pinch or Ctrl/⌘ +
 wheel enlarges the rendered page and ruler from 100 % to 400 %, about the pointer. The page's
 logical width is held while a CSS transform magnifies it, so computed font sizes and line breaks
