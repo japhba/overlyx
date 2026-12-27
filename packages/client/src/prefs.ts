@@ -8,9 +8,10 @@
  * VS Code's workspace settings over its user settings. `getPrefs` is what applies; `getUserPrefs` the
  * person's own, which `setPref` changes.
  *
- * The AI features are off by default: they send the document to a model through the server,
- * which is something a user should switch on knowingly (the server also has to be configured
- * with a key — Tools ▸ AI says so when it is not).
+ * The AI features are on by default (27 Dec 2026, the owner; off before): they send text to a model
+ * through the server, which the privacy notice says (server privacy.ts — keep the two in step). A
+ * switch somebody has stored as off stays off. Without a key on the server they do nothing (Tools ▸
+ * AI says so), guests have none, and nothing of an encrypted project is sent (e2e/localapi.ts).
  */
 import type { ScreenStyles } from '@overlyx/core';
 
@@ -21,7 +22,7 @@ export interface Prefs {
   spellEngine: 'overlyx' | 'browser';
   /** minor typos are corrected as you finish a word (dictionary-based, never in math; Backspace reverts) */
   autoCorrect: boolean;
-  /** the ✦ button on the toolbar (switches autocomplete on and off); hidden until it is enabled here */
+  /** the ✦ button on the toolbar (switches autocomplete on and off) */
   aiButton: boolean;
   /** ⌘J / Ctrl+J: rewrite the selection with an instruction */
   aiRewrite: boolean;
@@ -107,7 +108,7 @@ export interface Prefs {
   boardPointers: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { spellcheck: true, spellEngine: 'overlyx', autoCorrect: false, aiButton: false, aiRewrite: false, aiCompleteText: false, aiCompleteMath: false, aiCompleteDelay: 200, darkPages: true, darkLayouts: false, invertFigures: true, aiModel: '', aiCompletionModel: '', darkTone: 'white', textGrade: 0, usageStats: true, betaDiagnostics: false, autoBuild: 'shown', autoBuildDelay: 1, editorFont: 'document', editorMathFont: 'match', screenStyles: {}, shortcutTips: true, selectionBar: true, mathKeyboard: 'auto', aiInk: false, speechEngine: 'auto', showResolvedComments: false, boardGrid: 'dots', boardGridSize: 32, boardSnap: false, boardPointers: true };
+export const DEFAULT_PREFS: Prefs = { spellcheck: true, spellEngine: 'overlyx', autoCorrect: false, aiButton: true, aiRewrite: true, aiCompleteText: true, aiCompleteMath: true, aiCompleteDelay: 200, darkPages: true, darkLayouts: false, invertFigures: true, aiModel: '', aiCompletionModel: '', darkTone: 'white', textGrade: 0, usageStats: true, betaDiagnostics: false, autoBuild: 'shown', autoBuildDelay: 1, editorFont: 'document', editorMathFont: 'match', screenStyles: {}, shortcutTips: true, selectionBar: true, mathKeyboard: 'auto', aiInk: true, speechEngine: 'auto', showResolvedComments: false, boardGrid: 'dots', boardGridSize: 32, boardSnap: false, boardPointers: true };
 /** delays that were the default in earlier builds: a stored one of these follows the current default */
 const OLD_DEFAULT_DELAYS = new Set([600, 450]);
 const STORAGE = 'ol.prefs';

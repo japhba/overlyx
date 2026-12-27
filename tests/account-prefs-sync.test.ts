@@ -68,6 +68,17 @@ describe('preferences that follow the account', () => {
     expect(prefs.getUserPrefs().editorFont).toBe('gf:Lora');
     stop();
   });
+  it('a default that changed with a new version does not go up over a choice made elsewhere', async () => {
+    const synced = { 'ol.prefsSync': JSON.stringify({ user: 1, values: { 'pref.aiCompleteText': 'false', 'pref.aiCompleteMath': 'false' }, at: {} }) };
+    server.prefs['pref.aiCompleteText'] = { value: false, at: 5 };   // switched off on another device
+    const { prefs, stop } = await device(synced);
+    expect(prefs.getUserPrefs().aiCompleteText).toBe(false);
+    expect(server.prefs['pref.aiCompleteText']).toEqual({ value: false, at: 5 });
+    expect(prefs.getUserPrefs().aiCompleteMath).toBe(true);          // nobody chose: the new default
+    expect(server.prefs['pref.aiCompleteMath']).toBeUndefined();
+    delete server.prefs['pref.aiCompleteText'];
+    stop();
+  });
   it('the first device picks up a change made elsewhere', async () => {
     const { prefs, sync, stop } = await device({ 'ol.prefs': JSON.stringify({ editorFont: 'gf:Lora', editorFontChosen: true }), 'ol.prefsSync': JSON.stringify({ user: 1, values: { 'pref.editorFont': '"gf:Lora"' }, at: { 'pref.editorFont': 1 } }) });
     expect(prefs.getUserPrefs().spellcheck).toBe(false);

@@ -241,15 +241,6 @@ try {
 } catch { /* storage unavailable */ }
 subscribeDeckInk(syncDrawing);
 
-/**
- * Should the drawing toolbar switch itself on? Tablets: a coarse pointer with touch — not a phone (as
- * styles.css tells one: narrow in either orientation), whose page has no margins to draw in and whose
- * width the toolbar took.
- */
-export function isTabletClient(): boolean {
-  try { return matchMedia('(any-pointer: coarse)').matches && navigator.maxTouchPoints > 0 && !matchMedia('(max-width: 700px), (max-height: 500px)').matches; } catch { return false; }
-}
-
 /** The laser pointer (app/laser.ts): one's own trace's colour (the others' take their presence colour) and how long lifted traces take to fade. */
 export { LASER_COLOR, LASER_FADE_MS };
 

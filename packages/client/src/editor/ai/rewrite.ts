@@ -421,8 +421,8 @@ class RewritePanel {
 
 function escapeAttr(s: string): string { return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
 
-/** True when ⌘J opens the box: it is switched on, or the shell's agent can be asked. */
-export function rewriteEnabled(): boolean { return getPrefs().aiRewrite || !!editorContext.askBubble; }
+/** True when ⌘J opens the box: it is switched on and there is an AI to ask (VS Code's local editor has none: the key stays VS Code's), or the shell's agent can be asked. */
+export function rewriteEnabled(): boolean { return (getPrefs().aiRewrite && editorContext.ai?.available !== false) || !!editorContext.askBubble; }
 
 /** The menus' name for the box. */
 export function aiPromptLabel(hasSel: boolean, formula = false): string {

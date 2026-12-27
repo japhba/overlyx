@@ -217,6 +217,9 @@ export function startAccountPrefs(id: number, opts: { exclude?: readonly string[
   const stored = readJson<SyncState>(STATE_KEY);
   state = stored && stored.user === id && stored.values ? stored : null;
   if (stored && stored.user !== id) writeJson(STATE_KEY, { ...stored, user: id, values: {}, at: {} });   // another account's browser: adopt, never upload
+  // a default that changed with a new version is not a choice made here: agreed as it is, not sent —
+  // else it would go up as the newest choice, over one made on another device (27 Dec 2026: the AI switches)
+  if (state) for (const [key, json] of Object.entries(snapshot())) if (key in state.values && state.at[key] === undefined && isDefault(key, json)) state.values[key] = json;
   void sync();
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
   const soon = () => { if (pushTimer) clearTimeout(pushTimer); pushTimer = setTimeout(() => void sync(), 700); };

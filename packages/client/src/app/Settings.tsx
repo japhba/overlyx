@@ -491,7 +491,7 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
       case 'ai': return scope === 'project' && project ? <ProjectKeys project={project} name={projectName} /> : <>
         <p class="set-desc">{ai === null ? 'Checking the server…' : ai.available ? `Available on this server — model ${ai.model}${ai.completionModel !== ai.model ? `, autocomplete ${ai.completionModel}` : ''}.` : user.isAdmin ? 'Not configured on this server: set OPENROUTER_API_KEY (deploy/secrets.env). The switches below have no effect until then.' : 'Not set up on this server yet — its administrator can turn it on. The switches below have no effect until then.'}</p>
         <h3 class="set-group">Features</h3>
-        {check('aiButton', 'Show the ✦ AI button on the toolbar', 'One button that switches autocomplete (text and formulas) on and off. Hidden until you enable it here.')}
+        {check('aiButton', 'Show the ✦ AI button on the toolbar', 'One button that switches autocomplete (text and formulas) on and off.')}
         {check('aiRewrite', `Ask or rewrite with AI (${REWRITE_KEY})`, 'Select text or a formula, press the key and ask about it or describe a change. Answers come in the box; a change is shown in place and applied only when you accept it.')}
         {check('aiCompleteText', 'Autocomplete text', 'After a pause while typing, a continuation appears in grey after the caret — formulas already rendered — while ✦ AI… shows in the status bar. Tab inserts it, anything else dismisses it. Works at the end of a word or paragraph, in ordinary text.')}
         {check('aiCompleteMath', 'Autocomplete formulas', 'The same inside formulas: a suggested continuation at the caret, Tab inserts it.')}

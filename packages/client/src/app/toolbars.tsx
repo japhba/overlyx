@@ -569,7 +569,7 @@ export function buildToolbars(ctx: ToolbarContext): Toolbars {
   const bars = { standard, viewUpdate, extra, math, mathPanels, table, review, layout: layoutRow, modern, quick: [] as ToolButton[][], showLayout, showMath, showTable, showReview };
   const markdown = isMarkdownDoc(docId) || meta?.format === 'markdown';
   const out = markdown ? markdownToolbars(bars, ctx) : bars;
-  return { ...out, quick: prefs.selectionBar && !showLayout ? [...quickGroups(out, markdown), ...(prefs.aiRewrite || rewriteEnabled() ? [[aiQuick(runView)]] : [])] : [] };
+  return { ...out, quick: prefs.selectionBar && !showLayout ? [...quickGroups(out, markdown), ...(rewriteEnabled() ? [[aiQuick(runView)]] : [])] : [] };
 }
 
 /** the quick menu's last button, while AI assistance is on: the ⌘J box over the selection (rewrite it, or ask the agent) */

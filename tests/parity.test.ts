@@ -125,8 +125,8 @@ describe('one toolbar definition for both front ends', () => {
 
   it('the quick menu over selected words has the text menu\'s own buttons — markdown\'s in a markdown document, none when switched off', () => {
     const on = { prefs: { spellcheck: true, selectionBar: true } as any };
-    expect(ids(buildToolbars(ctx(undefined, on)).quick)).toEqual(['q-fontfamily', 'q-bold', 'q-italic', 'q-underline', 'q-textcolor', 'q-href', 'q-comment']);
-    expect(ids(buildToolbars(ctx(undefined, { ...on, docId: 'p/a.md' })).quick)).toEqual(['q-fontfamily', 'q-bold', 'q-emph', 'q-strike', 'q-code', 'q-href', 'q-comment']);
+    expect(ids(buildToolbars(ctx(undefined, on)).quick)).toEqual(['q-fontfamily', 'q-bold', 'q-italic', 'q-underline', 'q-textcolor', 'q-href', 'q-comment', 'q-ai']);
+    expect(ids(buildToolbars(ctx(undefined, { ...on, docId: 'p/a.md' })).quick)).toEqual(['q-fontfamily', 'q-bold', 'q-emph', 'q-strike', 'q-code', 'q-href', 'q-comment', 'q-ai']);
     expect(buildToolbars(ctx(undefined, { prefs: { spellcheck: true, selectionBar: false } as any })).quick).toEqual([]);
   });
 

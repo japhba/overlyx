@@ -106,7 +106,7 @@ import { chordKey } from '../editor/keymap';
 import * as C from '../editor/commands';
 import { setMarginMode } from '../editor/plugins/margin';
 import { setPagesView, setPageBreaks, pageAtCursor, setPagesHost } from '../editor/plugins/pages';
-import { setInk, getInk, subscribeInk, isTabletClient } from '../editor/plugins/ink';
+import { setInk, getInk, subscribeInk } from '../editor/plugins/ink';
 import { BoardEditor } from './BoardEditor';
 import { useSignedOut, SignedOutBar } from './SignedOut';
 import { NoAccess } from './NoAccess';
@@ -670,8 +670,10 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   });
   const [showRuler, setShowRuler] = useState(localStorage.getItem('ol.ruler') !== '0');
   useEffect(() => { localStorage.setItem('ol.ruler', showRuler ? '1' : '0'); }, [showRuler]);
-  // Margin ink (drawing in the space beside the text): on tablets the toolbar activates itself.
-  const [inkMode, setInkModeState] = useState(() => { const v = localStorage.getItem('ol.ink'); return v !== null ? v === '1' : isTabletClient(); });
+  // Margin ink (drawing in the space beside the text). A touch screen always starts out of it: there it
+  // takes the fingers from the text, and the Pencil draws on a margin without it. (Stored values are not
+  // read there: tablets used to come up drawing, and that was stored as if it had been chosen.)
+  const [inkMode, setInkModeState] = useState(() => navigator.maxTouchPoints === 0 && localStorage.getItem('ol.ink') === '1');
   const setInkMode = (fn: (m: boolean) => boolean) => setInkModeState(m => { const next = fn(m); localStorage.setItem('ol.ink', next ? '1' : '0'); return next; });
   const [, inkTick] = useState(0);
   // (a pen that drew on a margin turns Draw on: editor/plugins/ink.ts onPenInMargin)
@@ -745,8 +747,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   // per-browser preferences (spell checking, AI assistance) and whether the server can answer AI requests
   const [prefs, setPrefsState] = useState<Prefs>(getPrefs);
   useEffect(() => subscribePrefs(setPrefsState), []);
-  /** The Agent panel appears once AI assistance is activated in the settings (any AI toggle, or the ✦ button). */
-  const aiActivated = prefs.aiButton || prefs.aiRewrite || prefs.aiCompleteText || prefs.aiCompleteMath;
+  /** The Agent panel is there unless every AI switch in the settings is off (guests: the server's AI is for accounts). */
+  const aiActivated = !user.guest && (prefs.aiButton || prefs.aiRewrite || prefs.aiCompleteText || prefs.aiCompleteMath);
   /** the account has agents connected from elsewhere over MCP (Claude Code, Codex …): the Agent panel talks to them too */
   const [hasExternalAgents, setHasExternalAgents] = useState(false);
   useEffect(() => {
@@ -2031,8 +2033,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       tools: [
         { id: 'ink', title: inkMode && getInk().folded ? 'Margin drawing is on — click for the pens, colours and widths again' : inkMode ? 'Margin drawing is on — click to put the pen away' : 'Draw in the margins — pen, highlighter, eraser, lasso (pans sideways for more space); a pen draws on a margin right away', icon: 'ink',
           action: () => { if (inkMode && getInk().folded) setInk({ folded: false }); else setInkMode(m => !m); }, active: inkMode },
-        // the ✦ button exists only once it is enabled in the preferences; it switches autocomplete (text + formulas) on and off
-        ...(prefs.aiButton ? [{ id: 'ai', title: aiComplete ? 'AI autocomplete is on — click to switch it off' : 'AI autocomplete is off — click to switch it on (ghost text after a pause while typing; Tab inserts it)', icon: 'ai', action: () => { setPref('aiCompleteText', !aiComplete); setPref('aiCompleteMath', !aiComplete); notify(!aiComplete ? 'AI autocomplete on' : 'AI autocomplete off'); }, active: aiComplete } as ToolButton] : []),
+        // the ✦ button (a preference; not where the server has no AI for this person) switches autocomplete (text + formulas) on and off
+        ...(prefs.aiButton && ai?.available ? [{ id: 'ai', title: aiComplete ? 'AI autocomplete is on — click to switch it off' : 'AI autocomplete is off — click to switch it on (ghost text after a pause while typing; Tab inserts it)', icon: 'ai', action: () => { setPref('aiCompleteText', !aiComplete); setPref('aiCompleteMath', !aiComplete); notify(!aiComplete ? 'AI autocomplete on' : 'AI autocomplete off'); }, active: aiComplete } as ToolButton] : []),
       ],
       pdf: meta?.master ? [{ id: 'pdfmaster', title: `View master document (${meta.master.split('/').pop()})`, icon: 'viewmaster', action: () => openInTab(meta.master!) }] : [],
     },

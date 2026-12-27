@@ -3656,7 +3656,8 @@ blend.
   comments are set in the interface's sans-serif.
 * **Margin ink** (the pen button in the toolbar; `editor/plugins/ink.ts`, `core/ink.ts`): Goodnotes-style
   drawing in the space left and right of the text — the page grows wide gutters to pan into and snaps
-  back to centre; on tablets the pen comes out by itself (`localStorage.ol.ink` overrides). Strokes
+  back to centre; a touch screen always opens documents out of it (27 Dec 2026; tablets used to come
+  up drawing), a computer as it was left (`localStorage.ol.ink`). Strokes
   and pasted images are anchored to the paragraph beside them (an invisible `\olsketch{figures/ink-….svg}`
   in the .tex, the drawing in a sidecar SVG the server writes; nothing shows in the PDF) and move with
   the text; the text column still fits the pane, so a narrow one (the PDF beside the text on a
@@ -4002,8 +4003,8 @@ blend.
   lent key may be used — the share, the lender's own edit access and the asker's are read each time.
   Such threads read their project only. Removing the key ends its shares; turning one on or off is in
   the project's activity. ChatGPT sign-ins cannot be lent.
-* **AI assistance** (`editor/ai/`, server `ai.ts`; off by default, Tools ▸ AI assistance or
-  Preferences — the switches are menu items, so the command palette finds them): needs
+* **AI assistance** (`editor/ai/`, server `ai.ts`; on by default since 27 Dec 2026, a stored off stays off; the
+  privacy notice says what is sent; Tools ▸ AI assistance or Preferences — the switches are menu items, so the command palette finds them): needs
   `OPENROUTER_API_KEY` on the server (the same key as "Escalate to AI"); Gemini 3.1 Flash Lite rewrites,
   Gemini 2.5 Flash Lite completes (`OVERLYX_AI_MODEL`, `OVERLYX_AI_COMPLETION_MODEL`). The ⌘J
   panel's model picker (kept as the rewrite preference; also in Settings ▸ AI) is the Agent panel's
@@ -4052,8 +4053,8 @@ blend.
     word, Esc dismisses. `✦ AI…` in the status bar shows a request in flight. Inside formulas the
     ghost is rendered by MathJax at the end of the cell (`\htmlClass{lm-ghost}`), typing its first
     characters keeps it, Tab inserts it as LaTeX. Replies are cached and rate-limited per user.
-  * *The ✦ toolbar button* — off the toolbar until *Preferences ▸ Show the ✦ AI button* (or Tools ▸
-    AI assistance) enables it; it is a plain on/off switch for autocomplete (text and formulas
+  * *The ✦ toolbar button* — *Preferences ▸ Show the ✦ AI button* (or Tools ▸ AI assistance) takes it
+    off the toolbar; it is a plain on/off switch for autocomplete (text and formulas
     together), nothing else — rewriting stays on ⌘J / the Tools menu.
   * *Models* — Preferences ▸ Models chooses the model for ⌘J (rewrite) and for autocomplete separately (a
     list with measured notes, or the account's own providers); the choice is kept with the account and

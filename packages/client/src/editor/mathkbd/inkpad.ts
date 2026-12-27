@@ -8,8 +8,8 @@
  * change, ✕ clears.
  *
  * Once a pen has touched the pad, fingers no longer write (the hand rests on the screen while
- * writing with a pencil). It is an AI feature: off until switched on (here or Settings ▸ AI), as
- * the privacy notice says.
+ * writing with a pencil). It is an AI feature: switched off in Settings ▸ AI, the pad
+ * says what is sent and offers to switch it on.
  */
 import { api } from '../../api';
 import { getPrefs, setPref } from '../../prefs';
@@ -72,7 +72,7 @@ export class InkPad {
     this.surface.append(this.canvas);
     this.consent = document.createElement('div');
     this.consent.className = 'mk-pad-consent';
-    this.consent.innerHTML = '<p>Handwriting is read by an AI model: a picture of what you write here, with the formula around the cursor, goes through the OverLyX server to OpenRouter (Google’s model by default). Nothing is sent until you switch this on — also in Settings ▸ AI.</p>';
+    this.consent.innerHTML = '<p>Handwriting is read by an AI model: a picture of what you write here, with the formula around the cursor, goes through the OverLyX server to OpenRouter (Google’s model by default). It is switched off, so nothing is sent; switch it on here or in Settings ▸ AI.</p>';
     const on = this.button('consent', 'Read my handwriting', 'Switch handwriting recognition on');
     on.classList.add('mk-pad-on');
     this.consent.append(on);
