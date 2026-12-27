@@ -53,6 +53,7 @@ import { mathOccurrencesPlugin } from './plugins/mathoccurrences';
 import { macroUsagePlugin } from './plugins/macrousage';
 import { spellPlugin, misspelledAt, spellSuggest } from './spell/plugin';
 import { aiRewritePlugin } from './ai/rewrite';
+import { askPlugin } from './ai/ask';
 import { aiCompletePlugin } from './ai/complete';
 import { macroDefsPlugin } from './macrodefs';
 import { usagePlugin, awaitOutcome } from './plugins/usage';
@@ -146,6 +147,7 @@ export function assemblePlugins(o: AssemblyOptions): Plugin[] {
     undoGroupsPlugin(),     // undo steps per word / kind of edit, not per half-second of activity
     // AI preview / ghost text come first: their Tab / Escape must win over the LyX bindings and table navigation
     aiRewritePlugin(),
+    askPlugin(),   // passages with a question to the agent beside them (app/AskBubble.tsx)
     aiCompletePlugin(),
     spellPlugin(),
     markdownRulesPlugin(),   // `- ` / `1. ` / `# ` at a paragraph start, before autocorrect looks at the space

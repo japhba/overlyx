@@ -63,6 +63,7 @@ import {
   keyHints, keyOf, setKey, removeKey, forgetKeys, keyProviderModels, isAgentProvider, isKeyProvider, KeyError, PROVIDER_NAMES,
   type AgentProvider, type ProviderModel,
 } from './agentkeys.ts';
+import { codexSignedIn, sharedKeys, sharedKey, keyShares, setKeyShare } from './agentshare.ts';
 import { mintInternalToken, forgetInternalTokens, agentNetSocket } from './agentnet.ts';
 import { sandboxParts, sandboxAvailable, scopesAvailable } from './sandbox.ts';
 import { agentUid, giveTo, privateTo, passDir, agentRuntime, migrateAgentData } from './agentusers.ts';
@@ -172,6 +173,8 @@ export function threadSandbox(t: { project: string; key: string; cwd: string; na
       projects: untrusted,
       'shell_environment_policy.set': { HOME: home, TMPDIR: home },
       'mcp_servers.overlyx.http_headers': { 'X-OverLyX-Thread': t.key },
+      // the model requests name the thread too: its project may lend a key (agentshare.ts)
+      ...(t.provider === 'openai' || t.provider === 'openrouter' ? { [`model_providers.${CODEX_PROVIDERS[t.provider]}.http_headers`]: { 'X-OverLyX-Thread': t.key } } : {}),
       // codex's web_search is a tool of OpenAI's Responses API: OpenRouter's does not take it
       ...(t.provider === 'openrouter' ? { 'tools.web_search': false, 'features.web_search_request': false } : {}),
     },
@@ -910,10 +913,7 @@ export function agentAvailable(): boolean { return config.agent.enabled; }
 /** The Anthropic provider (the Claude engine) is offered: it needs the sandbox, there is no unsandboxed fallback. */
 const claudeAvailable = () => { try { return config.agent.enabled && config.agent.claude && sandboxAvailable(); } catch { return false; } };
 
-/** The user signed in to the Agent panel with their ChatGPT account (the sign-in file exists; asking codex would start it). */
-export function codexSignedIn(userId: number): boolean {
-  return config.agent.enabled && fs.existsSync(path.join(agentHomeDir(userId), 'auth.json'));
-}
+export { codexSignedIn } from './agentshare.ts';
 
 /** A one-shot question to the user's own codex (AgentHost.ask), on its ChatGPT sign-in — `model`: one of its models (the ⌘J picker). */
 export function askCodex(userId: number, text: string, schema: object, model?: string): Promise<string> { return host(userId).ask(text, schema, model); }
@@ -1040,6 +1040,9 @@ export function agentRoutes(): express.Router {
     return true;
   };
 
+  /** the key lent to the project that this person's thread on `provider` runs on (null: their own connection, or none) */
+  const lentTo = (req: Request, project: string, provider: AgentProvider) => (isKeyProvider(provider) ? sharedKey(req.user!, project, provider) : null);
+
   /* ---- account (per user, project-independent) ---- */
 
   /** Which providers the account has: the ChatGPT sign-in (asking codex only when it may be signed in) and its keys (agentkeys.ts). */
@@ -1061,10 +1064,31 @@ export function agentRoutes(): express.Router {
         openrouter: { connected: !!keys.openrouter, hint: keys.openrouter?.hint ?? null },
         anthropic: { connected: !!keys.anthropic && claudeAvailable(), hint: keys.anthropic?.hint ?? null, available: claudeAvailable() },
       };
+      // without a connection of one's own: the keys lent to the project the panel is open in
+      const project = canonicalProject(String(req.query.project ?? ''));
+      if (project && !Object.values(providers).some(p => p.connected) && !isE2eProject(project)) {
+        for (const s of sharedKeys(req.user!, project)) if (s.provider !== 'anthropic' || claudeAvailable()) Object.assign(providers[s.provider], { connected: true, sharedBy: s.name });
+      }
       const authenticated = Object.values(providers).some(p => p.connected);
       res.json({ enabled: true, authenticated, method: chatgpt.method, account: chatgpt.account, providers });
     } catch (e) { fail(res, e); }
   })(); });
+
+  /** Keys lent to the project (agentshare.ts; Settings ▸ Project ▸ AI assistance): one's own, shared or not, and whose others there are. */
+  r.get('/projects/:project/agent/key-shares', (req, res) => {
+    if (!needRole(req, res, 'edit')) return;
+    res.json(keyShares(req.user!, String(req.params.project)));
+  });
+  r.put('/projects/:project/agent/key-shares/:provider', (req, res) => {
+    if (!needRole(req, res, 'edit')) return;
+    const provider = req.params.provider, project = String(req.params.project), shared = req.body?.shared === true;
+    // (a narrowed sign-in — an agent's — does not lend a person's key)
+    if (req.user!.guest || req.user!.scope) { res.status(403).json({ error: 'sign in first' }); return; }
+    if (!isKeyProvider(provider) || (shared && !keyHints(req.user!.id)[provider])) { res.status(404).json({ error: 'You have no such key' }); return; }
+    setKeyShare(req.user!.id, project, provider, shared);
+    logAccess(project, req.user!.id, 'share', `${shared ? 'shared their' : 'stopped sharing their'} ${PROVIDER_NAMES[provider]} key with the project`);
+    res.json(keyShares(req.user!, project));
+  });
 
   /** An API key for the panel (OpenAI, OpenRouter, Anthropic): checked with the provider, then kept sealed for the account. */
   r.put('/agent/keys/:provider', (req, res) => { void (async () => {
@@ -1101,13 +1125,16 @@ export function agentRoutes(): express.Router {
     catch (e) { fail(res, e); }
   })(); });
 
-  /** The picker's models: of every provider the account has, each tagged with its provider. */
+  /** The picker's models: of every provider the account has (or `?project=` lends it), each tagged with its provider. */
   r.get('/agent/models', (req, res) => { void (async () => {
     const userId = req.user!.id;
     const keys = keyHints(userId);
     const models: ProviderModel[] = [];
     const chatgpt = codexSignedIn(userId);
-    if (chatgpt || keys.openai) {
+    const project = canonicalProject(String(req.query.project ?? ''));
+    const lent = new Map((project && !isE2eProject(project) ? sharedKeys(req.user!, project) : []).map(s => [s.provider, s.userId]));
+    const openai = !!keys.openai || lent.has('openai');
+    if (chatgpt || openai) {
       // codex's catalogue: the ChatGPT sign-in's models, and on an OpenAI key the same models through the API
       try {
         const h = host(userId); await h.ensure();
@@ -1121,11 +1148,11 @@ export function agentRoutes(): express.Router {
           isDefault: !!m.isDefault,
         }));
         if (chatgpt) for (const m of listed) models.push({ ...m, provider: 'chatgpt' });
-        if (keys.openai) for (const m of listed) models.push({ ...m, provider: 'openai' });
+        if (openai) for (const m of listed) models.push({ ...m, provider: 'openai' });
       } catch (e) { console.error(`[agent ${userId}] codex's model list:`, (e as Error).message); }
     }
-    if (keys.openrouter) models.push(...await keyProviderModels(userId, 'openrouter'));
-    if (keys.anthropic && claudeAvailable()) models.push(...await keyProviderModels(userId, 'anthropic'));
+    if (keys.openrouter || lent.has('openrouter')) models.push(...await keyProviderModels(lent.get('openrouter') ?? userId, 'openrouter'));
+    if ((keys.anthropic || lent.has('anthropic')) && claudeAvailable()) models.push(...await keyProviderModels(lent.get('anthropic') ?? userId, 'anthropic'));
     res.json({ models });
   })(); });
 
@@ -1146,12 +1173,13 @@ export function agentRoutes(): express.Router {
   r.post('/projects/:project/agent/threads', (req, res) => { void (async () => {
     if (!needRole(req, res, 'edit')) return;
     const project = String(req.params.project);
-    const scope = scopeOf(req.body?.scope);
     const userId = req.user!.id;
     // where it runs: the provider the panel's model picker chose (older clients: the ChatGPT sign-in)
     const provider: AgentProvider = isAgentProvider(req.body?.provider) ? req.body.provider : 'chatgpt';
     // (on the ChatGPT sign-in codex itself tells a turn that nobody is signed in)
-    const connected = provider === 'chatgpt' || (!!keyOf(userId, provider) && (provider !== 'anthropic' || claudeAvailable()));
+    const lent = lentTo(req, project, provider);
+    const connected = provider === 'chatgpt' || ((!!lent || !!keyOf(userId, provider)) && (provider !== 'anthropic' || claudeAvailable()));
+    const scope: ThreadScope = lent ? 'project' : scopeOf(req.body?.scope);
     if (!connected) { res.status(400).json({ error: `Add your ${PROVIDER_NAMES[provider]} key first (the model menu)` }); return; }
     const model = typeof req.body?.model === 'string' && req.body.model ? String(req.body.model).slice(0, 120) : (provider === 'chatgpt' && config.agent.model) || '';
     if (!model && provider !== 'chatgpt') { res.status(400).json({ error: 'choose a model' }); return; }
@@ -1208,7 +1236,8 @@ export function agentRoutes(): express.Router {
     try {
       const h = hostOf(row); await h.ensure();
       // the panel's Reads choice, sent with every message: it holds for this turn on
-      const scope = req.body?.scope === undefined ? scopeOf(row.scope) : scopeOf(req.body.scope);
+      // (on a key lent to the project: this project only)
+      const scope: ThreadScope = lentTo(req, row.project, providerOfRow(row)) ? 'project' : req.body?.scope === undefined ? scopeOf(row.scope) : scopeOf(req.body.scope);
       if (scope !== scopeOf(row.scope)) setThreadScope(row.thread_id, scope);
       // cwd: the thread's working copy, mirrored from the live project now (older threads: the
       // project's directory itself — a thread started before the project moved follows it)
@@ -1251,7 +1280,7 @@ export function agentRoutes(): express.Router {
     const row = threadRow(String(req.params.tid));
     if (!row || row.project !== String(req.params.project)) { res.status(404).json({ error: 'no such thread in this project' }); return; }
     if (row.user_id !== req.user!.id) { res.status(403).json({ error: "Only the thread's creator can change what its agent reads" }); return; }
-    const scope = scopeOf(req.body?.scope);
+    const scope: ThreadScope = lentTo(req, row.project, providerOfRow(row)) ? 'project' : scopeOf(req.body?.scope);
     setThreadScope(row.thread_id, scope);
     res.json({ ok: true, scope });
   });

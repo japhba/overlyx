@@ -6,7 +6,9 @@
  *   key (its model providers in the managed config, agent.ts) and Claude Code threads on an
  *   Anthropic key (scripts/claude-app-server.mjs) send their model requests here with an internal
  *   credential; the proxy puts the account's own key (agentkeys.ts) on the request and streams the
- *   answer back. The key never reaches an agent, its commands or its sandbox.
+ *   answer back. The key never reaches an agent, its commands or its sandbox. An account without a
+ *   connection of its own may run on a key lent to the project (agentshare.ts): the request then names
+ *   its thread (X-OverLyX-Thread, as the MCP requests do), and the proxy checks the loan each time.
  * - **Internal credentials** (`olxint_…`): what Claude Code's sandbox authenticates with, to the
  *   proxy and to /mcp. They work only on internal requests — so one that leaks out of a sandbox
  *   (its commands see their process's environment) opens nothing from outside. Codex's panel
@@ -29,6 +31,7 @@ import { config } from './config.ts';
 import { db } from './db.ts';
 import { PANEL_AGENT } from './agentwork.ts';
 import { verifyMcpToken } from './mcpTokens.ts';
+import { sharedKeyForThread } from './agentshare.ts';
 import { isKeyProvider, keyOf, upstreamOf, PROVIDER_NAMES, type KeyProvider } from './agentkeys.ts';
 
 db.exec(`
@@ -114,8 +117,9 @@ export function llmProxy(): express.Router {
     if (userId === null) { res.status(401).json(errorBody(provider, 'unknown agent credential')); return; }
     const sub = req.url.replace(/\?.*$/, '');
     if (!ALLOWED[provider].test(`${req.method} ${sub}`)) { res.status(403).json(errorBody(provider, `${req.method} ${sub} is not something the Agent panel's agent may call with your key`)); return; }
-    const key = keyOf(userId, provider);
-    if (!key) { res.status(401).json(errorBody(provider, `There is no ${PROVIDER_NAMES[provider]} key on this OverLyX account any more — add it again in the Agent panel's model menu.`)); return; }
+    const lent = keyOf(userId, provider) ? null : sharedKeyForThread(userId, req.header('x-overlyx-thread'), provider);
+    const key = keyOf(lent?.userId ?? userId, provider);
+    if (!key) { res.status(401).json(errorBody(provider, `There is no ${PROVIDER_NAMES[provider]} key for this conversation any more (removed, or no longer shared with the project) — add your own in the Agent panel's model menu.`)); return; }
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string' && !DROP_REQ.test(k)) headers[k] = v;
     if (provider === 'anthropic') headers['x-api-key'] = key; else headers.authorization = `Bearer ${key}`;
@@ -133,7 +137,7 @@ export function llmProxy(): express.Router {
     }
     res.status(up.status);
     up.headers.forEach((v, k) => { if (KEEP_RES.test(k)) res.setHeader(k, v); });
-    console.log(`[agent-llm] user ${userId} ${provider} ${req.method} ${sub} → ${up.status} (${Date.now() - t0} ms to headers)`);
+    console.log(`[agent-llm] user ${userId} ${provider}${lent ? ` (key of user ${lent.userId}, shared)` : ''} ${req.method} ${sub} → ${up.status} (${Date.now() - t0} ms to headers)`);
     if (!up.body) { res.end(); return; }
     const stream = Readable.fromWeb(up.body as import('node:stream/web').ReadableStream);
     stream.on('error', () => res.destroy());

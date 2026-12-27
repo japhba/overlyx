@@ -321,7 +321,6 @@ export class ShapeView implements NodeView {
 export class ImageView implements NodeView {
   dom: HTMLElement;
   img: HTMLImageElement;
-  private version = 0;
   private unsubscribe: (() => void) | null = null;
   /** the metadata names the \graphicspath folders the file may be in */
   private unsubscribeMeta = onMetaChange(() => this.render());
@@ -344,7 +343,6 @@ export class ImageView implements NodeView {
       if (ev.kind !== 'graphics') return;
       const src = String(this.node.attrs.src ?? '');
       if (!ev.path || !src || !figureCandidates(src, viewDocDir(this.view)).some(file => ev.path === file || ev.path.startsWith(file + '.'))) return;
-      this.version = ev.v ?? Date.now();
       this.render();
     });
   }
@@ -362,7 +360,7 @@ export class ImageView implements NodeView {
     this.dom.title = file;
     this.dom.dataset.file = file;
     if (project && file) {
-      const url = figureUrl(project, file, viewDocDir(this.view), 2000) + (this.version ? `&v=${this.version}` : '');
+      const url = figureUrl(project, file, viewDocDir(this.view), 2000);
       if (this.img.dataset.src !== url) { this.img.dataset.src = url; this.img.src = url; }
     }
     this.dom.style.opacity = a.opacity !== null && a.opacity !== undefined ? String(a.opacity) : '';

@@ -2,6 +2,7 @@
 import type { EditorView } from 'prosemirror-view';
 import type { AiStatus, DocMeta, User } from '../api';
 import { graphicsUrl } from '../api';
+import { graphicsVersion } from '../projectevents';
 
 export interface EditorContext {
   user: User | null;
@@ -53,6 +54,8 @@ export interface EditorContext {
   openDocs?: () => string[];
   /** "Ask agent about this" (right-click menu): pin the selection for the Agent panel's next message — set by a shell that has the panel */
   askAgent?: () => void;
+  /** ⌘J ▸ Ask agent: the question opens as a speech bubble beside its passage (app/AskBubble.tsx) — set by a shell that has the built-in agent, while AI assistance is on */
+  askBubble?: (r: import('./ai/ask').AskRequest) => void;
   /**
    * The web address of a file (a document's id, a `text:` / `pdf:` tab id), which the "Copy link to …"
    * entries extend by the place (editor/permalink.ts): the web app's own, the VS Code extension's
@@ -119,10 +122,11 @@ export function figureCandidates(file: string, docDir: string = editorContext.do
   return out;
 }
 
-/** The image URL of a figure: the graphics endpoint takes the first candidate that exists (figureCandidates). */
+/** The image URL of a figure: the graphics endpoint takes the first candidate that exists (figureCandidates); it carries the file's version once it has changed (projectevents.ts). */
 export function figureUrl(project: string, file: string, docDir: string = editorContext.docDir, w = 1200): string {
-  const [first, ...alt] = figureCandidates(file, docDir);
-  return graphicsUrl(project, first, w, alt);
+  const cands = figureCandidates(file, docDir), [first, ...alt] = cands;
+  const url = graphicsUrl(project, first, w, alt), v = graphicsVersion(project, cands);
+  return v && !/^(blob|data):/.test(url) ? `${url}&v=${v}` : url;
 }
 
 /** The figure's file as the project's file list knows it (the first candidate found, its extension added), project-relative; else the first candidate. */

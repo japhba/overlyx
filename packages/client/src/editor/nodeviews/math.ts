@@ -20,7 +20,7 @@ import { editorContext, viewDocDir, viewProject } from '../context';
 import { getPrefs } from '../../prefs';
 import { documentViewScale } from '../viewscale';
 import { wideRoom, onWideWidth } from '../widecontent';
-import { openRewriteMath, REWRITE_KEY } from '../ai/rewrite';
+import { aiPromptLabel, openRewriteMath, rewriteEnabled, REWRITE_KEY } from '../ai/rewrite';
 import { openMathLinkBox, openLink, mathLinkUrl, LINK_KEY } from '../links';
 import { applyChangeAttrs } from '../plugins/changes';
 import { FormulaReview } from '../mathconflict';
@@ -186,7 +186,7 @@ function commonMathMenu(f: LyxMathField): MenuItem[] {
       { label: 'Copy link', icon: 'copy', action: () => { void navigator.clipboard?.writeText(url); } },
       { label: 'Remove link', icon: 'unlink', action: () => { f.execute('unlink'); } },
     ] as MenuItem[] : [{ label: 'Insert link', icon: 'link', shortcut: LINK_KEY, action: () => openMathLinkBox(f) } as MenuItem]),
-    ...(getPrefs().aiRewrite ? [{ label: c.selection ? 'Rewrite selected part with AI…' : 'Rewrite formula with AI…', icon: 'ai', shortcut: REWRITE_KEY, action: () => openRewriteMath(f) } as MenuItem] : []),
+    ...(rewriteEnabled() ? [{ label: aiPromptLabel(!!c.selection, true), icon: 'ai', shortcut: REWRITE_KEY, action: () => openRewriteMath(f) } as MenuItem] : []),
     { sep: true },
     { label: 'Insert', icon: 'insert', sub: [
       { label: 'Fraction', shortcut: 'Alt+M F', action: ins('\\frac{#0}{}') },

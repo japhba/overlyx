@@ -1,0 +1,232 @@
+/**
+ * API keys lent to a project (server agentshare.ts, Settings ▸ Project ▸ AI assistance): who may lend
+ * and who may use one, that it stands in only for a missing connection, that the proxy decides at each
+ * request from the thread it names, and that the thread reads its own project only. The Claude engine
+ * runs a real turn on a lent key (Claude Code against a stand-in Anthropic API).
+ */
+import { describe, it, expect, afterAll } from 'vitest';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import http from 'node:http';
+import express from 'express';
+
+const ROOT = join(process.env.OVERLYX_SCRATCH ?? tmpdir(), 'overlyx-agent-key-shares-test');
+rmSync(ROOT, { recursive: true, force: true });
+mkdirSync(join(ROOT, 'projects', 'owner', 'p'), { recursive: true });
+writeFileSync(join(ROOT, 'projects', 'owner', 'p', 'paper.tex'), '\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n');
+process.env.OVERLYX_DATA_DIR = join(ROOT, 'data');
+process.env.OVERLYX_PROJECTS_DIR = join(ROOT, 'projects');
+process.env.OVERLYX_CODEX_BIN = resolve(process.cwd(), 'scripts/codex-stub.mjs');
+// (the stand-in engines run as the server's own user — tests/agent-sandbox.test.ts runs the real ones as agent uids under root)
+process.env.OVERLYX_AGENT_USERS = 'off';
+
+/* the providers' stand-in: keys are checked, models listed, model requests echo the credential they arrived with */
+const seen: { path: string; auth: string; key: string }[] = [];
+const upstream = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', d => { body += d; });
+  req.on('end', () => {
+    const auth = String(req.headers.authorization ?? ''), key = String(req.headers['x-api-key'] ?? '');
+    seen.push({ path: `${req.method} ${req.url}`, auth, key });
+    const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
+    const good = /good/.test(auth + key);
+    if (req.url?.startsWith('/openai/v1/models')) return good ? json(200, { data: [] }) : json(401, { error: { message: 'bad key' } });
+    if (req.url?.startsWith('/openrouter/v1/key')) return good ? json(200, { data: { label: 'x' } }) : json(401, { error: { message: 'bad key' } });
+    if (req.url?.startsWith('/openrouter/v1/models')) return json(200, { data: [
+      { id: 'anthropic/claude-sonnet-9', name: 'Anthropic: Claude Sonnet 9', created: 30, supported_parameters: ['tools', 'reasoning'] },
+      { id: 'anthropic/claude-sonnet-9:batch', name: 'batch', created: 30, supported_parameters: ['tools', 'reasoning'] },
+      { id: 'google/gemini-9-pro', name: 'Google: Gemini 9 Pro', created: 20, supported_parameters: ['tools', 'reasoning'] },
+      { id: 'google/gemini-9-image', name: 'Google: Gemini 9 Image', created: 25, supported_parameters: ['tools', 'reasoning'] },
+      { id: 'openai/gpt-9-chat', name: 'OpenAI: GPT-9 Chat', created: 10, supported_parameters: ['temperature'] },
+    ] });
+    if (req.url?.startsWith('/anthropic/v1/models')) {
+      if (!good) return json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+      return json(200, { data: [{ type: 'model', id: 'claude-test-9', display_name: 'Claude Test 9', created_at: '2026-10-01T00:00:00Z' }], has_more: false, first_id: 'claude-test-9', last_id: 'claude-test-9' });
+    }
+    if (req.url?.startsWith('/anthropic/v1/messages')) {
+      if (req.url.includes('count_tokens')) return json(200, { input_tokens: 1 });
+      const j = JSON.parse(body || '{}');
+      if (!j.stream) return json(200, { id: 'm', type: 'message', role: 'assistant', model: j.model, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const ev = (e: string, d: object) => res.write(`event: ${e}\ndata: ${JSON.stringify(d)}\n\n`);
+      ev('message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: j.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
+      ev('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+      ev('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello from ' } });
+      ev('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Claude.' } });
+      ev('content_block_stop', { type: 'content_block_stop', index: 0 });
+      ev('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 3 } });
+      ev('message_stop', { type: 'message_stop' });
+      res.end();
+      return;
+    }
+    if (req.url?.includes('/v1/responses')) return json(200, { echo: { auth, body: JSON.parse(body || '{}') }, output: [{ type: 'message', content: [{ type: 'output_text', text: `oa:${JSON.parse(body || '{}').model}` }] }] });
+    if (req.url?.includes('/v1/chat/completions')) return json(200, { choices: [{ message: { content: `or:${JSON.parse(body || '{}').model}:${auth}` } }] });
+    json(404, {});
+  });
+});
+await new Promise<void>(r => upstream.listen(0, '127.0.0.1', r));
+const up = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`;
+process.env.OVERLYX_LLM_UPSTREAM_OPENAI = `${up}/openai`;
+process.env.OVERLYX_LLM_UPSTREAM_OPENROUTER = `${up}/openrouter`;
+process.env.OVERLYX_LLM_UPSTREAM_ANTHROPIC = `${up}/anthropic`;
+
+const { agentRoutes, shutdownAgents } = await import('../packages/server/src/agent.ts');
+const { llmProxy, listenInternal, mintInternalToken } = await import('../packages/server/src/agentnet.ts');
+const { createUser } = await import('../packages/server/src/auth.ts');
+const { registerProject } = await import('../packages/server/src/access.ts');
+const { db } = await import('../packages/server/src/db.ts');
+const { addMember } = await import('../packages/server/src/access.ts');
+const { setKey, removeKey } = await import('../packages/server/src/agentkeys.ts');
+
+const owner = createUser('owner', 'Owner', 'pw');
+const other = createUser('olga', 'Olga', 'pw');
+registerProject('owner/p', owner.id);
+
+const users = { owner, olga: other } as Record<string, { id: number; username: string }>;
+const app = express();
+app.use('/internal/llm', llmProxy());
+app.use(express.json());
+app.use((req, _res, next) => { (req as any).user = { ...users[String(req.headers['x-user'] ?? 'owner')], name: 'x', color: '#000', isAdmin: false }; next(); });
+app.use('/api', agentRoutes());
+const server = http.createServer(app);
+await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+const base = `${origin}/api`;
+// the sandboxed Claude engine's way in: the MCP tools stand-in (the proxy is the real one)
+const mcpSeen: string[] = [];
+const mcp = express.Router();
+mcp.use(express.json(), (req, res) => {
+  mcpSeen.push(String(req.headers['x-overlyx-thread'] ?? ''));
+  const j = req.body ?? {};
+  if (j.method === 'initialize') { res.json({ jsonrpc: '2.0', id: j.id, result: { protocolVersion: j.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'stub', version: '1' } } }); return; }
+  if (j.method === 'tools/list') { res.json({ jsonrpc: '2.0', id: j.id, result: { tools: [] } }); return; }
+  res.status(202).end();
+});
+const internal = listenInternal(mcp);
+
+afterAll(() => { shutdownAgents(); server.close(); internal.close(); upstream.close(); rmSync(ROOT, { recursive: true, force: true }); });
+
+const asUser = (u: string) => ({ 'x-user': u, 'content-type': 'application/json' });
+const call = async (method: string, path: string, body?: unknown, u = 'owner') => { const r = await fetch(base + path, { method, headers: asUser(u), ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); return { status: r.status, body: await r.json() }; };
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+
+const P = '/projects/owner%2Fp/agent';
+const { toSessionUser } = await import('../packages/server/src/auth.ts');
+registerProject('owner/other', owner.id);
+addMember('owner/p', 'olga', 'edit', toSessionUser(owner as never));
+addMember('owner/other', 'olga', 'edit', toSessionUser(owner as never));
+await setKey(owner.id, 'openrouter', 'sk-or-good-owner');
+
+const keyOfThread = (tid: string) => (db.prepare('SELECT mcp_key FROM agent_threads WHERE thread_id = ?').get(tid) as { mcp_key: string }).mcp_key;
+const ask = async (userId: number, thread?: string) => {
+  const r = await fetch(`${origin}/internal/llm/openrouter/v1/responses`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${mintInternalToken(userId)}`, ...(thread ? { 'x-overlyx-thread': thread } : {}) }, body: '{"model":"m"}' });
+  return r.ok ? ((await r.json()) as { echo: { auth: string } }).echo.auth : r.status;
+};
+
+describe('a key lent to a project', () => {
+  let tid = '', thread = '';
+
+  it('is nobody else\'s until its owner lends it; only one\'s own keys can be lent', async () => {
+    expect((await call('GET', '/agent/status?project=owner%2Fp', undefined, 'olga')).body.authenticated).toBe(false);
+    expect((await call('POST', `${P}/threads`, { provider: 'openrouter', model: 'x' }, 'olga')).status).toBe(400);
+    expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true }, 'olga')).status).toBe(404);
+    expect((await call('PUT', `${P}/key-shares/openai`, { shared: true })).status).toBe(404);
+    expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true })).body.mine).toEqual([{ provider: 'openrouter', hint: '…wner', shared: true }]);
+  });
+
+  it('gives the project\'s other editors a connection there, and shows whose — not the key', async () => {
+    const st = (await call('GET', '/agent/status?project=owner%2Fp', undefined, 'olga')).body;
+    expect(st.authenticated).toBe(true);
+    expect(st.providers.openrouter).toEqual({ connected: true, hint: null, sharedBy: 'Owner' });
+    expect((await call('GET', '/agent/models?project=owner%2Fp', undefined, 'olga')).body.models.length).toBeGreaterThan(0);
+    expect((await call('GET', `${P}/key-shares`, undefined, 'olga')).body).toEqual({ mine: [], others: [{ provider: 'openrouter', name: 'Owner' }] });
+    // in that project only
+    expect((await call('GET', '/agent/status', undefined, 'olga')).body.authenticated).toBe(false);
+    expect((await call('GET', '/agent/status?project=owner%2Fother', undefined, 'olga')).body.authenticated).toBe(false);
+    expect((await call('POST', '/projects/owner%2Fother/agent/threads', { provider: 'openrouter', model: 'x' }, 'olga')).status).toBe(400);
+  });
+
+  it('starts threads that read the project only, whatever is asked for', async () => {
+    const r = await call('POST', `${P}/threads`, { provider: 'openrouter', model: 'google/gemini-9-pro', scope: 'all' }, 'olga');
+    expect(r.body).toMatchObject({ provider: 'openrouter', scope: 'project' });
+    tid = r.body.id; thread = keyOfThread(tid);
+    expect((await call('POST', `${P}/threads/${tid}/scope`, { scope: 'all' }, 'olga')).body.scope).toBe('project');
+    // codex names the thread on its model requests
+    const log = readFileSync(join(ROOT, 'data', 'agent-home', String(other.id), 'thread-params.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    expect(log.find(l => l.method === 'thread/start' && l.threadId === tid).config['model_providers.overlyx-openrouter.http_headers']).toEqual({ 'X-OverLyX-Thread': thread });
+  });
+
+  it('is put on requests of such a thread, and of nothing else', async () => {
+    expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-owner');
+    expect(await ask(other.id)).toBe(401);
+    expect(await ask(other.id, 'made-up')).toBe(401);
+    const stranger = createUser('sam', 'Sam', 'pw');
+    expect(await ask(stranger.id, thread)).toBe(401);   // someone else's thread
+  });
+
+  it('gives way to a connection of one\'s own', async () => {
+    await setKey(other.id, 'openrouter', 'sk-or-good-olga');
+    expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-olga');
+    expect((await call('GET', '/agent/status?project=owner%2Fp', undefined, 'olga')).body.providers.openrouter.sharedBy).toBeUndefined();
+    removeKey(other.id, 'openrouter');
+    await setKey(other.id, 'openai', 'sk-good-olga');   // on another provider too
+    expect(await ask(other.id, thread)).toBe(401);
+    expect((await call('GET', '/agent/status?project=owner%2Fp', undefined, 'olga')).body.providers.openrouter.connected).toBe(false);
+    removeKey(other.id, 'openai');
+    expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-owner');
+  });
+
+  it('ends for a viewer, when it is taken back, and with the key', async () => {
+    db.prepare("UPDATE project_members SET role = 'view' WHERE project = 'owner/p' AND user_id = ?").run(other.id);
+    expect(await ask(other.id, thread)).toBe(401);
+    db.prepare("UPDATE project_members SET role = 'edit' WHERE project = 'owner/p' AND user_id = ?").run(other.id);
+    expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-owner');
+    await call('PUT', `${P}/key-shares/openrouter`, { shared: false });
+    expect(await ask(other.id, thread)).toBe(401);
+    await call('PUT', `${P}/key-shares/openrouter`, { shared: true });
+    removeKey(owner.id, 'openrouter');
+    await setKey(owner.id, 'openrouter', 'sk-or-good-new');   // a new key is not lent because the old one was
+    expect(await ask(other.id, thread)).toBe(401);
+  });
+
+  it('is not for guests, and stops with its owner\'s access', async () => {
+    await call('PUT', `${P}/key-shares/openrouter`, { shared: true });
+    db.prepare('UPDATE users SET is_guest = 1 WHERE id = ?').run(other.id);
+    expect(await ask(other.id, thread)).toBe(401);
+    db.prepare('UPDATE users SET is_guest = 0 WHERE id = ?').run(other.id);
+    const lender = createUser('lena', 'Lena', 'pw');
+    users.lena = lender;
+    addMember('owner/p', 'lena', 'edit', toSessionUser(owner as never));
+    await setKey(lender.id, 'openrouter', 'sk-or-good-lena');
+    await call('PUT', `${P}/key-shares/openrouter`, { shared: false });
+    await call('PUT', `${P}/key-shares/openrouter`, { shared: true }, 'lena');
+    expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-lena');
+    db.prepare("DELETE FROM project_members WHERE project = 'owner/p' AND user_id = ?").run(lender.id);
+    expect(await ask(other.id, thread)).toBe(401);
+  });
+});
+
+const claudeInstalled = (() => {
+  try { execFileSync('bwrap', ['--version'], { stdio: 'ignore' }); } catch { return false; }
+  return existsSync(resolve(process.cwd(), 'node_modules/@anthropic-ai/claude-agent-sdk/package.json'));
+})();
+
+describe.skipIf(!claudeInstalled)('a Claude engine thread on a lent Anthropic key', () => {
+  it('runs a turn: Claude Code names the thread, the proxy adds the lender\'s key', async () => {
+    await setKey(owner.id, 'anthropic', 'sk-ant-good-owner');
+    await call('PUT', `${P}/key-shares/anthropic`, { shared: true });
+    const t = await call('POST', `${P}/threads`, { provider: 'anthropic', model: 'claude-test-9' }, 'olga');
+    expect(t.status).toBe(200);
+    const before = seen.length;
+    expect((await call('POST', `${P}/threads/${t.body.id}/turn`, { text: 'say hello' }, 'olga')).status).toBe(200);
+    let turn: { status: string; items: { type: string; text?: string }[] } | undefined;
+    for (let i = 0; i < 120 && turn?.status !== 'completed'; i++) { await sleep(500); turn = (await call('GET', `${P}/threads/${t.body.id}`, undefined, 'olga')).body.thread.turns[0]; }
+    expect(turn?.items.find(i => i.type === 'agentMessage')?.text).toBe('Hello from Claude.');
+    const requests = seen.slice(before).filter(s => s.path.startsWith('POST /anthropic/v1/messages'));
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.every(s => s.key === 'sk-ant-good-owner')).toBe(true);
+  }, 90_000);
+});

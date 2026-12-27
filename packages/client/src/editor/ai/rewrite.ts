@@ -6,6 +6,10 @@
  * on Accept (Enter); Esc rejects. Nothing reaches the document before that, so co-authors never
  * see a half-finished rewrite.
  *
+ * In a shell with the built-in agent the same box also *asks* it (Rewrite | Ask agent at its top,
+ * ⌘J again switches; the last choice is remembered): the question then opens as a speech bubble in
+ * the margin beside the passage (editorContext.askBubble, app/AskBubble.tsx) and the box goes.
+ *
  * Inside a formula the same panel rewrites the formula (or its selected part); the proposal is
  * rendered in the panel and replaces the formula on Accept.
  */
@@ -17,13 +21,19 @@ import { h, render } from 'preact';
 import { api, type PMJSON } from '../../api';
 import { InlineModelPicker, inlineModelLabel, ownInlineAi } from '../../app/AgentModelPicker';
 import { getPrefs, setPref } from '../../prefs';
-import { editorContext, viewDocId } from '../context';
+import { editorContext, viewDocId, viewProject } from '../context';
 import { usableModel } from './servermodel';
 import { currentParagraph } from '../commands';
 import { nodeText } from '../cliptext';
 import { renderFragment, isInlineFragment } from './render';
 import type { LyxMathField } from '../lyxmath/field';
 import { renderStaticHtml } from '../lyxmath/field';
+
+/** what the box does: propose a replacement, or ask the agent about the passage */
+export type AiMode = 'rewrite' | 'ask';
+const MODE_KEY = 'ol.ai.mode', AGENT_MODEL_KEY = 'ol.agent.model';
+const readLocal = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const writeLocal = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 interface RewriteState { preview: { from: number; to: number; deco: DecorationSet } | null }
 export const aiRewriteKey = new PluginKey<RewriteState>('ai-rewrite');
@@ -78,16 +88,24 @@ class RewritePanel {
   /** where the model picker (preact) is rendered */
   private picker!: HTMLElement;
 
-  constructor(private target: Target, anchor: DOMRect) {
+  private mode: AiMode;
+
+  /** `modes`: what is on offer here (one: no switch), the first the one it starts in */
+  constructor(private target: Target, anchor: DOMRect, private modes: AiMode[] = ['rewrite']) {
+    this.mode = modes[0];
     const view = target.kind === 'source' ? null : target.view;
     this.host = target.kind === 'source' ? target.host : (view?.dom.closest('.editor-scroll') as HTMLElement | null) ?? document.body;
     this.dom = document.createElement('div');
     this.dom.className = 'ai-panel';
     this.dom.dataset.aiPanel = target.kind;
     this.dom.innerHTML = `
+      ${modes.length > 1 ? `<div class="ai-modes" role="tablist">
+        <button type="button" role="tab" data-ai-mode="rewrite" title="Propose a replacement, shown in place (${REWRITE_KEY} switches)">Rewrite</button>
+        <button type="button" role="tab" data-ai-mode="ask" title="Ask the agent about it: the answer opens beside the text and joins the Agent panel’s conversations (${REWRITE_KEY} switches)">Ask agent</button>
+      </div>` : ''}
       <div class="ai-row">
-        <span class="ai-model" title="Model for this rewrite (kept as your rewrite model)"></span>
-        <textarea class="ai-input" rows="1" placeholder="${target.kind === 'math' ? 'What to do with the formula… (Enter to ask)' : target.from === target.to ? 'What to write here… (Enter to ask)' : 'What to do with the selection… (Enter to ask)'}"></textarea>
+        <span class="ai-model"></span>
+        <textarea class="ai-input" rows="1"></textarea>
         <button type="button" class="ai-close" title="Close (Esc)">✕</button>
       </div>
       <div class="ai-status"></div>
@@ -103,11 +121,15 @@ class RewritePanel {
     // models first (each with its AA intelligence index and measured response time), then the
     // account's providers (app/AgentModelPicker.tsx)
     this.picker = this.dom.querySelector('.ai-model') as HTMLElement;
-    const pick = () => render(h(InlineModelPicker, { server: editorContext.ai ?? null, value: usableModel(getPrefs().aiModel, editorContext.ai).model ?? '', placement: 'down', onChange: (k: string) => { setPref('aiModel', k); pick(); } }), this.picker);
-    pick();
+    const project = target.kind === 'source' ? '' : (view && viewProject(view)) || editorContext.project || '';
+    const pick = () => render(this.mode === 'ask'
+      ? h(InlineModelPicker, { key: 'ask', agent: project, server: null, value: readLocal(AGENT_MODEL_KEY) ?? '', placement: 'down', onChange: (k: string) => { writeLocal(AGENT_MODEL_KEY, k); pick(); } })
+      : h(InlineModelPicker, { key: 'rewrite', server: editorContext.ai ?? null, value: usableModel(getPrefs().aiModel, editorContext.ai).model ?? '', placement: 'down', onChange: (k: string) => { setPref('aiModel', k); pick(); } }), this.picker);
+    this.pick = pick;
     this.status = this.dom.querySelector('.ai-status')!;
     this.preview = this.dom.querySelector('.ai-preview')!;
     this.actions = this.dom.querySelector('.ai-actions')!;
+    for (const b of this.dom.querySelectorAll<HTMLElement>('[data-ai-mode]')) b.addEventListener('click', () => this.setMode(b.dataset.aiMode as AiMode));
     this.dom.querySelector('.ai-close')!.addEventListener('click', () => this.close());
     this.dom.querySelector('[data-ai-accept]')!.addEventListener('click', () => this.accept());
     this.dom.querySelector('[data-ai-reject]')!.addEventListener('click', () => this.close());
@@ -122,6 +144,7 @@ class RewritePanel {
     // keys stay in the panel (the editor's own bindings must not fire); Enter asks / accepts, Esc rejects
     this.dom.addEventListener('keydown', ev => {
       ev.stopPropagation();
+      if (this.modes.length > 1 && (isMac ? ev.metaKey : ev.ctrlKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'j') { ev.preventDefault(); this.setMode(this.mode === 'ask' ? 'rewrite' : 'ask'); return; }
       if (ev.key === 'Escape') { ev.preventDefault(); this.close(); return; }
       if (ev.key === 'Enter' && !ev.shiftKey) {
         if ((ev.target as HTMLElement).tagName === 'SELECT' || (ev.target as HTMLElement).closest('.agent-mp')) return;   // Enter in the model picker picks, it does not ask
@@ -143,7 +166,7 @@ class RewritePanel {
     this.input.addEventListener('input', () => { this.input.style.height = 'auto'; this.input.style.height = Math.min(120, this.input.scrollHeight) + 'px'; });
     this.host.appendChild(this.dom);
     this.place(anchor);
-    this.setStatus(target.kind === 'math' ? 'Describe the change to the formula.' : target.from === target.to ? 'Describe what to write at the cursor.' : 'Describe the change — e.g. “more concise”, “fix grammar”, “as a bulleted list”, “make the argument rigorous”.');
+    this.showMode();
     // the keyboard goes to the prompt at once (a key typed right after ⌘J must not land in the editor)
     this.input.focus();
     requestAnimationFrame(() => { if (document.activeElement !== this.input && this.dom.isConnected) this.input.focus(); });
@@ -151,6 +174,50 @@ class RewritePanel {
     if (target.kind === 'text') target.view.dispatch(target.view.state.tr.setMeta(aiRewriteKey, { from: target.from, to: target.to, deco: DecorationSet.empty }));
   }
   private lastInstruction = '';
+  /** draws the picker of the mode's models */
+  private pick: () => void = () => undefined;
+
+  private setMode(m: AiMode) {
+    if (m === this.mode || !this.modes.includes(m)) { this.input.focus(); return; }
+    this.mode = m;
+    writeLocal(MODE_KEY, m);
+    // what was being proposed goes; what is typed stays
+    this.ctrl?.abort();
+    this.history = [];
+    this.clearPreview();
+    this.showMode();
+    this.input.focus();
+  }
+
+  private showMode() {
+    const t = this.target, ask = this.mode === 'ask';
+    this.dom.dataset.mode = this.mode;
+    for (const b of this.dom.querySelectorAll<HTMLElement>('[data-ai-mode]')) { const on = b.dataset.aiMode === this.mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
+    const what = t.kind === 'math' ? 'the formula' : t.from === t.to ? '' : 'the selection';
+    this.input.placeholder = ask ? `Ask about ${what || 'this place'}…` : what ? `What to do with ${what}… (Enter to ask)` : 'What to write here… (Enter to ask)';
+    this.picker.title = ask ? 'The agent’s model (the Agent panel’s choice)' : 'Model for this rewrite (kept as your rewrite model)';
+    this.pick();
+    this.setStatus(ask ? 'The answer opens beside the text; the conversation is in the Agent panel too.'
+      : t.kind === 'math' ? 'Describe the change to the formula.' : t.from === t.to ? 'Describe what to write at the cursor.' : 'Describe the change — e.g. “more concise”, “fix grammar”, “as a bulleted list”, “make the argument rigorous”.');
+  }
+
+  /** Ask agent: the question goes to a speech bubble beside the passage (where it is by now) */
+  private askAgent(question: string) {
+    const t = this.target, open = editorContext.askBubble;
+    if (t.kind === 'source' || !t.view || !open) return;
+    const view = t.view;
+    let from: number, to: number, context: { mathLatex: string } | undefined;
+    if (t.kind === 'math') {
+      try { from = view.posAtDOM(t.field.dom, 0); } catch { from = view.state.selection.from; }
+      to = from;
+      context = { mathLatex: t.selection ?? t.latex };
+    } else {
+      const now = aiRewriteKey.getState(view.state)?.preview;
+      from = now?.from ?? t.from; to = now?.to ?? t.to;
+    }
+    this.close();
+    open({ view, from, to, question, context });
+  }
 
   private place(anchor: DOMRect) {
     const hr = this.host.getBoundingClientRect();
@@ -177,6 +244,7 @@ class RewritePanel {
   async ask() {
     const instruction = this.input.value.trim();
     if (!instruction) { this.input.focus(); return; }
+    if (this.mode === 'ask') { this.askAgent(instruction); return; }
     // a new instruction over a shown proposal is a follow-up: it refines that proposal
     if (this.result) this.history.push({ instruction: this.lastInstruction, tex: this.result.tex });
     this.lastInstruction = instruction;
@@ -303,8 +371,23 @@ class RewritePanel {
 
 function escapeAttr(s: string): string { return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
 
-/** True when ⌘J should open the AI prompt (the preference is on). */
-export function rewriteEnabled(): boolean { return getPrefs().aiRewrite; }
+/** True when ⌘J should open the AI prompt: rewriting is on, or the shell's agent can be asked. */
+export function rewriteEnabled(): boolean { return getPrefs().aiRewrite || !!editorContext.askBubble; }
+
+/** The menus' name for the box, by what it offers. */
+export function aiPromptLabel(hasSel: boolean, formula = false): string {
+  const rewrite = getPrefs().aiRewrite, ask = !!editorContext.askBubble;
+  if (ask && !rewrite) return hasSel || formula ? 'Ask agent about this…' : 'Ask agent…';
+  const what = formula ? (hasSel ? 'Rewrite selected part' : 'Rewrite formula') : hasSel ? 'Rewrite selection' : 'Write here';
+  return `${what}${ask ? ' or ask' : ' with AI'}…`;
+}
+
+/** What the box offers here, the last choice first; `canRewrite`: something can do a rewrite. */
+function modesNow(canRewrite: boolean): AiMode[] {
+  const rewrite = getPrefs().aiRewrite && canRewrite, ask = !!editorContext.askBubble;
+  if (!rewrite || !ask) return ask ? ['ask'] : ['rewrite'];
+  return readLocal(MODE_KEY) === 'ask' ? ['ask', 'rewrite'] : ['rewrite', 'ask'];
+}
 
 function notConfigured(): void {
   editorContext.notify?.(editorContext.ai?.guest ? 'Sign in to use AI assistance — it is not open to guests' : 'AI assistance is not configured on this server (no OPENROUTER_API_KEY) — see Tools ▸ AI', 'error');
@@ -313,11 +396,11 @@ function notConfigured(): void {
 /** Open the rewrite prompt for the editor's selection (a selected formula node counts as math). */
 export function openRewrite(view: EditorView): boolean {
   // without the server's own key, the account's providers (the model menu's) can still rewrite
-  if (!editorContext.ai?.available) { void ownInlineAi().then(own => (own ? openRewriteOwn(view) : notConfigured())); return true; }
-  return openRewriteOwn(view);
+  if (getPrefs().aiRewrite && !editorContext.ai?.available) { void ownInlineAi().then(own => (own || editorContext.askBubble ? openRewriteOwn(view, own) : notConfigured())); return true; }
+  return openRewriteOwn(view, true);
 }
 
-function openRewriteOwn(view: EditorView): boolean {
+function openRewriteOwn(view: EditorView, canRewrite: boolean): boolean {
   closeRewrite();
   // a cursor moved by the browser a moment ago (End, a click) may not be in the state yet
   try { (view as any).domObserver?.flush(); } catch { /* ignore */ }
@@ -335,7 +418,7 @@ function openRewriteOwn(view: EditorView): boolean {
   const c = view.coordsAtPos(sel.to);
   const start = view.coordsAtPos(sel.from);
   const anchor = new DOMRect(Math.min(start.left, c.left), c.top, Math.abs(c.left - start.left), c.bottom - c.top);
-  panel = new RewritePanel({ kind: 'text', view, from: sel.from, to: sel.to, content, layout, before, after }, anchor);
+  panel = new RewritePanel({ kind: 'text', view, from: sel.from, to: sel.to, content, layout, before, after }, anchor, modesNow(canRewrite));
   return true;
 }
 
@@ -349,7 +432,8 @@ export function openSourceRewrite(t: { docId: string; host: HTMLElement; textare
 
 /** Open the rewrite prompt for a formula being edited (⌘J inside the field, or its context menu). */
 export function openRewriteMath(field: LyxMathField, view: EditorView | null = editorContext.activeView ?? null): void {
-  if (!editorContext.ai?.available) { notConfigured(); return; }
+  const ask = !!view && !!editorContext.askBubble, canRewrite = !!editorContext.ai?.available;
+  if (!canRewrite && !ask) { notConfigured(); return; }
   closeRewrite();
   // the writer surrounds display formulas with newlines; the form is judged on the trimmed source
   const full = field.latex.trim();
@@ -362,5 +446,5 @@ export function openRewriteMath(field: LyxMathField, view: EditorView | null = e
   if (env) wrap = tex => (/^\\begin\{/.test(tex) ? tex : `\\begin{${env[1]}}\n${tex}\n\\end{${env[1]}}`);
   else if (full.startsWith('\\[')) wrap = tex => (/^\\begin\{|^\\\[/.test(tex) ? tex : `\\[\n${tex}\n\\]`);
   else { latex = full.replace(/^\$|\$$/g, ''); wrap = tex => '$' + tex.replace(/^\$+|\$+$/g, '') + '$'; }
-  panel = new RewritePanel({ kind: 'math', field, view, latex, display: field.display, selection, wrap }, field.dom.getBoundingClientRect());
+  panel = new RewritePanel({ kind: 'math', field, view, latex, display: field.display, selection, wrap }, field.dom.getBoundingClientRect(), ask ? modesNow(canRewrite) : ['rewrite']);
 }

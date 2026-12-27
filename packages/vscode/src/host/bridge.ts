@@ -270,29 +270,31 @@ export class Bridge {
       if (!root) { send(res, 404, { error: 'unknown project' }); return; }
       const rel = m[3].split('/').map(decodeURIComponent).join('/');
       const requested = path.resolve(root, rel);
-      let abs = m[2] === 'graphics' ? resolveGraphicsPath(requested) : requested;
       // a figure not beside the document: where its \graphicspath leads (?alt=, project-relative, in order)
-      if (m[2] === 'graphics' && !fs.existsSync(abs)) {
-        const hit = url.searchParams.getAll('alt').slice(0, 8).map(a => resolveGraphicsPath(path.resolve(root, a))).find(f => fs.existsSync(f));
-        if (hit) abs = hit;
-      }
+      const find = () => [requested, ...url.searchParams.getAll('alt').slice(0, 8).map(a => path.resolve(root, a))].map(resolveGraphicsPath).find(f => fs.existsSync(f)) ?? resolveGraphicsPath(requested);
+      const abs = m[2] === 'graphics' ? find() : requested;
       // Local papers may reference shared figures above their own directory. Permit supported
       // graphics through the image endpoint; raw file reads and uploads remain project-bounded.
       if (abs !== root && !abs.startsWith(root + path.sep) && (m[2] !== 'graphics' || !isGraphicsFile(abs))) {
         send(res, 403, { error: 'path escapes project' }); return;
       }
+      if (m[2] === 'graphics') noteShown(root, rel, find);
       if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) { send(res, 404, { error: 'not found' }); return; }
+      // the browser asks each time and is told "as you have it": a figure kept for minutes under its
+      // address showed the picture from before a script had written it again
+      const st = fs.statSync(abs), etag = `"${st.mtimeMs}-${st.size}-${url.searchParams.get('w') ?? ''}"`;
+      res.setHeader('Cache-Control', 'private, no-cache');
+      res.setHeader('ETag', etag);
+      if (req.headers['if-none-match'] === etag) { res.statusCode = 304; res.end(); return; }
       if (m[2] === 'graphics' && !isDirectImage(abs)) {
         try {
           const png = await toPng(abs, d.cacheDir(), Math.min(3000, Number(url.searchParams.get('w') ?? 1200) || 1200));
           res.setHeader('Content-Type', 'image/png');
-          res.setHeader('Cache-Control', 'private, max-age=300');
           fs.createReadStream(png).pipe(res);
-        } catch (e) { send(res, 500, { error: 'conversion failed: ' + String(e) }); }
+        } catch (e) { res.removeHeader('ETag'); send(res, 500, { error: 'conversion failed: ' + String(e) }); }
         return;
       }
       res.setHeader('Content-Type', contentType(abs));
-      res.setHeader('Cache-Control', 'private, max-age=60');
       fs.createReadStream(abs).pipe(res);
       return;
     }
@@ -304,9 +306,44 @@ export class Bridge {
 /**
  * Graphics files under a project root, watched while an editor listens (one recursive fs.watch
  * per root, shared; changes are reported once the file has been quiet for a moment — a plot
- * script writes in several chunks). Platforms without recursive watching simply report nothing.
+ * script writes in several chunks).
+ *
+ * That watch does not see everything: nothing above the root (`../figures/plot.pdf` of a paper in its
+ * own folder), nothing behind a symlinked folder, on a network drive or where recursive watching is
+ * missing, and Linux can lose a file that is deleted and written anew. So the files the editors have
+ * asked for — found or not yet there — are also looked at every POLL_MS (a stat each), and what
+ * changed is reported under the path they asked for. What changed is told to each new listener too:
+ * its events may have been sent while it was away.
  */
-type GraphicsWatch = { watcher: fs.FSWatcher | null; subs: Set<(rel: string, v: number) => void>; timers: Map<string, NodeJS.Timeout> };
+type GraphicsWatch = { watcher: fs.FSWatcher | null; subs: Set<(rel: string, v: number) => void>; timers: Map<string, NodeJS.Timeout>; poll?: NodeJS.Timeout };
+export const POLL_MS = 1500;
+/** a figure an editor shows: its state when last reported or first asked for, and the one seen at the last look (reported once it holds still) */
+interface Shown { find: () => string; state: string; seen: string; v: number }
+const shownFigures = new Map<string, Map<string, Shown>>();
+async function stateOf(file: string): Promise<{ state: string; mtime: number }> {
+  try { const st = await fs.promises.stat(file); return st.isFile() ? { state: `${file}|${st.mtimeMs}|${st.size}|${st.ino}`, mtime: Math.round(st.mtimeMs) } : { state: '', mtime: 0 }; } catch { return { state: '', mtime: 0 }; }
+}
+function noteShown(root: string, rel: string, find: () => string): void {
+  let m = shownFigures.get(root);
+  if (!m) shownFigures.set(root, m = new Map());
+  const had = m.get(rel);
+  if (had) { had.find = find; return; }
+  let state = '';
+  try { const f = find(), st = fs.statSync(f); if (st.isFile()) state = `${f}|${st.mtimeMs}|${st.size}|${st.ino}`; } catch { /* not there yet */ }
+  m.set(rel, { find, state, seen: state, v: 0 });
+}
+async function lookAtShown(root: string, subs: Set<(rel: string, v: number) => void>): Promise<void> {
+  for (const [rel, f] of [...(shownFigures.get(root) ?? [])]) {
+    const { state, mtime } = await stateOf(f.find());
+    const still = state === f.seen;
+    f.seen = state;
+    if (!still || state === f.state) continue;
+    f.state = state;
+    if (!state) continue;   // removed: the picture stays until there is another
+    f.v = mtime > f.v ? mtime : f.v + 1;
+    for (const s of [...subs]) s(rel, f.v);
+  }
+}
 const graphicsWatchers = new Map<string, GraphicsWatch>();
 export function watchGraphics(root: string, cb: (rel: string, v: number) => void): () => void {
   let w = graphicsWatchers.get(root);
@@ -327,15 +364,19 @@ export function watchGraphics(root: string, cb: (rel: string, v: number) => void
       });
       entry.watcher.on('error', () => { /* the directory went away; the editor simply stops reloading */ });
     } catch { entry.watcher = null; }
+    const look = () => { entry.poll = setTimeout(() => void lookAtShown(root, entry.subs).finally(() => { if (entry.subs.size) look(); }), POLL_MS); entry.poll.unref(); };
     w = entry;
     graphicsWatchers.set(root, w);
+    look();
   }
   const mine = w;
   mine.subs.add(cb);
+  for (const [rel, f] of shownFigures.get(root) ?? []) if (f.v) cb(rel, f.v);
   return () => {
     mine.subs.delete(cb);
     if (mine.subs.size) return;
     for (const t of mine.timers.values()) clearTimeout(t);
+    clearTimeout(mine.poll);
     mine.watcher?.close();
     if (graphicsWatchers.get(root) === mine) graphicsWatchers.delete(root);
   };

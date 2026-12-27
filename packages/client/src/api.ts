@@ -148,7 +148,9 @@ export interface AdminProjectInfo { name: string; title: string | null; kind: st
  *  or OpenAI / OpenRouter key, Claude Code on their Anthropic key (agentkeys.ts) */
 export type AgentProvider = 'chatgpt' | 'openai' | 'openrouter' | 'anthropic';
 /** one provider of the account: signed in / a key kept (its last characters); `available`: offered on this server */
-export interface AgentProviderStatus { connected: boolean; account?: { email: string | null; plan: string | null } | null; hint?: string | null; available?: boolean }
+export interface AgentProviderStatus { connected: boolean; account?: { email: string | null; plan: string | null } | null; hint?: string | null; available?: boolean; /** no connection of one's own: this key is lent to the project by this person (server agentshare.ts) */ sharedBy?: string }
+/** the account's keys and whether each is lent to the project; whose others are (Settings ▸ Project ▸ AI assistance) */
+export interface AgentKeyShares { mine: { provider: Exclude<AgentProvider, 'chatgpt'>; hint: string; shared: boolean }[]; others: { provider: Exclude<AgentProvider, 'chatgpt'>; name: string }[] }
 export interface AgentStatus {
   enabled: boolean;
   /** any provider connected */
@@ -507,7 +509,10 @@ export const api = {
   aiLinked: () => req<{ via: string | null }>('GET', '/api/ai/linked'),
   aiMerge: (id: string, body: AiMergeRequest, signal?: AbortSignal) => req<AiMergeResult>('POST', `/api/docs/${encId(id)}/ai/merge`, body, undefined, signal),
   /** the embedded coding agent (Agent panel; agent.ts on the server) */
-  agentStatus: () => req<AgentStatus>('GET', '/api/agent/status'),
+  /** `project`: with the keys lent to it, for an account without a connection of its own */
+  agentStatus: (project = '') => req<AgentStatus>('GET', '/api/agent/status' + (project ? `?project=${encodeURIComponent(project)}` : '')),
+  agentKeyShares: (project: string) => req<AgentKeyShares>('GET', `/api/projects/${encodeURIComponent(project)}/agent/key-shares`),
+  agentShareKey: (project: string, provider: Exclude<AgentProvider, 'chatgpt'>, shared: boolean) => req<AgentKeyShares>('PUT', `/api/projects/${encodeURIComponent(project)}/agent/key-shares/${provider}`, { shared }),
   /** administrators: the off-site backup's and its restore check's last runs (scripts/backup-offsite.sh, backup-check.sh) */
   adminBackups: () => req<{ configured: boolean; backup: BackupRun | null; check: BackupRun | null }>('GET', '/api/admin/backups'),
   agentLogin: () => req<AgentLogin>('POST', '/api/agent/login'),
@@ -523,7 +528,7 @@ export const api = {
   /** what the thread's agent may read through the MCP tools: all the user's projects, or only this one */
   agentSetScope: (project: string, tid: string, scope: AgentScope) => req<{ ok: boolean; scope: AgentScope }>('POST', `/api/projects/${encodeURIComponent(project)}/agent/threads/${encodeURIComponent(tid)}/scope`, { scope }),
   agentUndo: (project: string, tid: string, n: number) => req<{ ok: boolean; checkpoint: AgentCheckpoint; reverted: string[]; kept: { path: string; why: string }[] }>('POST', `/api/projects/${encodeURIComponent(project)}/agent/threads/${encodeURIComponent(tid)}/checkpoints/${n}/undo`),
-  agentModels: () => req<{ models: AgentModel[] }>('GET', '/api/agent/models'),
+  agentModels: (project = '') => req<{ models: AgentModel[] }>('GET', '/api/agent/models' + (project ? `?project=${encodeURIComponent(project)}` : '')),
   agentTurn: (project: string, tid: string, body: { text: string; context?: AgentTurnContext; model?: string; effort?: string; clientMessageId?: string; /** false: the turn's document edits go in without tracked-change marks */ tracked?: boolean; scope?: AgentScope }) => req<{ ok: boolean }>('POST', `/api/projects/${encodeURIComponent(project)}/agent/threads/${encodeURIComponent(tid)}/turn`, body),
   agentSteer: (project: string, tid: string, turnId: string, text: string, clientMessageId?: string, context?: AgentTurnContext) => req<{ ok: boolean }>('POST', `/api/projects/${encodeURIComponent(project)}/agent/threads/${encodeURIComponent(tid)}/steer`, { turnId, text, clientMessageId, context }),
   agentApprove: (project: string, tid: string, requestId: string, decision: string) => req<{ ok: boolean }>('POST', `/api/projects/${encodeURIComponent(project)}/agent/threads/${encodeURIComponent(tid)}/approval`, { requestId, decision }),

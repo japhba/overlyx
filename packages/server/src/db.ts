@@ -370,6 +370,16 @@ try { db.exec('ALTER TABLE agent_threads ADD COLUMN model TEXT'); } catch { /* c
 // wide: 1 once the thread's agent has been limited to its project after reading all its creator's
 // projects (scope NULL) — its transcript stays its creator's alone (agent.ts privateThread)
 try { db.exec('ALTER TABLE agent_threads ADD COLUMN wide INTEGER'); } catch { /* column exists */ }
+// an account's API key (agentkeys.ts) lent to a project's other editors, for their agent there (agentshare.ts)
+db.exec(`
+CREATE TABLE IF NOT EXISTS agent_key_shares (
+  project TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (project, user_id, provider)
+);
+`);
 
 // The starter projects each account got (access.ts ensureStarterProjects): one row per account and
 // template, kept when the project is deleted, so a starter is created exactly once.

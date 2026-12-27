@@ -3982,6 +3982,26 @@ blend.
   up, Forget. **Ask agent about this** in the editor's right-click menu (`editorContext.askAgent`,
   set only by a shell with the panel) pins the selection as the context of the panel's next
   message — to Codex or to an agent from elsewhere — and focuses the composer.
+  **Asked from the text** (27 Dec 2026): ⌘J, the ✦ of the bar over selected words and the right-click
+  menu open one box, *Rewrite | Ask agent* (`editor/ai/rewrite.ts`; ⌘J again switches, the choice is
+  kept). A question opens as a speech bubble beside its passage (`app/AskBubble.tsx`, web app only:
+  `editorContext.askBubble`), with follow-ups, approvals and Stop in it. It is an ordinary thread of the
+  panel — the panel and the bubbles share `app/agentsession.tsx` (connection, model, one thread's
+  transcript and turns) and `app/agentitems.tsx` (its entries) — listed there from the start; ⇥
+  continues it there. `editor/ai/ask.ts` keeps the passage's place through edits, and each follow-up
+  sends it as it reads by then. Esc folds a bubble to a mark at its line; a centred column moves left
+  while one is open, and where that is not enough it opens below the passage. The bubbles last as long
+  as the document is open. Not for end-to-end encrypted projects, guests or viewers. *Ask agent about
+  this* (the panel's pin, above) is there only while an agent from elsewhere is connected.
+  **Shared API keys** (server `agentshare.ts`, table `agent_key_shares`; Settings ▸ Project ▸ AI
+  assistance): an account lends its Anthropic, OpenAI or OpenRouter key to a project. An editor of that
+  project — signed in, not a guest — with no connection at all of their own (no key, no ChatGPT sign-in)
+  then has the agent there, "shared with this project by …"; the inline rewrite and completion do not
+  use it. The key stays on the server: both engines name the thread on each model request
+  (`X-OverLyX-Thread`), and the proxy (`agentnet.ts`) decides from it, request by request, whether the
+  lent key may be used — the share, the lender's own edit access and the asker's are read each time.
+  Such threads read their project only. Removing the key ends its shares; turning one on or off is in
+  the project's activity. ChatGPT sign-ins cannot be lent.
 * **AI assistance** (`editor/ai/`, server `ai.ts`; off by default, Tools ▸ AI assistance or
   Preferences — the switches are menu items, so the command palette finds them): needs
   `OPENROUTER_API_KEY` on the server (the same key as "Escalate to AI"); Gemini 3.1 Flash Lite rewrites,

@@ -7,7 +7,7 @@ import type { Decoration, EditorView, NodeView } from 'prosemirror-view';
 import { paramMap, unquote, linkHasMath, linkShownText, linkTextParts, todayText } from '@overlyx/core';
 import { isMarkdownDoc } from '../markdown';
 import { getPrefs, subscribePrefs } from '../../prefs';
-import { subscribeProjectEvents, sameGraphicsFile } from '../../projectevents';
+import { noteGraphicsVersion, subscribeProjectEvents, sameGraphicsFile } from '../../projectevents';
 import { editorContext, figureCandidates, figureFile, figureUrl, onMetaChange, resolveDocPath, viewDocDir, viewDocId, viewProject } from '../context';
 import { linkTooltip, LINK_CLICK } from '../links';
 import { applyChangeAttrs } from '../plugins/changes';
@@ -30,8 +30,6 @@ export class GraphicsView implements NodeView {
   dom: HTMLElement;
   img: HTMLImageElement;
   caption: HTMLElement;
-  /** mtime of the file as last reported by the server (the image URL carries it, so a rewritten file reloads) */
-  private version = 0;
   private unsubscribeEvents: (() => void) | null = null;
   private unsubscribePrefs: (() => void) | null = null;
   private unsubscribeMeta: (() => void) | null = null;
@@ -126,7 +124,7 @@ export class GraphicsView implements NodeView {
     this.makeBtn.disabled = true;
     const made = await makePlaceholder(project, placeholderTarget(file, viewDocDir(this.view)));
     this.makeBtn.disabled = false;
-    if (made) { this.version = Date.now(); this.render(); }
+    if (made) { noteGraphicsVersion(project, placeholderTarget(file, viewDocDir(this.view)), Date.now()); this.render(); }
   }
   /** the figure's file when it is an SVG drawing (project-relative), else null */
   private svgRel(): string | null {
@@ -143,7 +141,7 @@ export class GraphicsView implements NodeView {
   private svgSaved = (event: Event) => {
     const target = (event as CustomEvent<{ project: string; path: string }>).detail;
     if (target.project === viewProject(this.view) && figureCandidates(params(this.node).get('filename') ?? '', viewDocDir(this.view)).includes(target.path)) {
-      this.version = Date.now(); this.render();
+      noteGraphicsVersion(target.project, target.path, Date.now()); this.render();
     }
   };
 
@@ -155,9 +153,7 @@ export class GraphicsView implements NodeView {
       if (ev.kind !== 'graphics') return;
       const file = params(this.node).get('filename') ?? '';
       if (!file || !figureCandidates(file, viewDocDir(this.view)).some(c => sameGraphicsFile(ev.path, c))) return;
-      if (ev.v === this.version) return;
-      this.version = ev.v;
-      this.render();
+      this.render();   // (its address carries the new version: figureUrl)
     });
   }
 
@@ -184,7 +180,7 @@ export class GraphicsView implements NodeView {
       : 'Edit this SVG drawing — the layout editor\'s shapes, lines, pen, text and formulas in a pop-up (or double-click the figure)';
     this.renderVersions(unquote(file), draft);
     if (project && file) {
-      const url = figureUrl(project, file, viewDocDir(this.view), 1600) + (this.version ? `&v=${this.version}` : '');
+      const url = figureUrl(project, file, viewDocDir(this.view), 1600);
       if (this.img.dataset.src !== url) { this.img.dataset.src = url; this.img.src = url; this.showMissing(null); }
       this.caption.textContent = '';
     } else {

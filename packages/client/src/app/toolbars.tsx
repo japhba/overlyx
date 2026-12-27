@@ -33,6 +33,7 @@ import { formulaTableGrid } from '../editor/formulatable';
 import { acceptAllChanges, rejectAllChanges, gotoChange, resolveSelectionChanges, changesFilterKey, setChangesFilter } from '../editor/plugins/changes';
 import { pasteFromClipboard } from '../editor/clipmenu';
 import { openLinkBoxFor, LINK_KEY } from '../editor/links';
+import { aiPromptLabel, openRewrite, rewriteEnabled, REWRITE_KEY } from '../editor/ai/rewrite';
 import { openEmojiKeyboard } from '../editor/emoji/open';
 import { layoutToolbar } from './layouttoolbar';
 import { FontSizeBox } from './fontsize';
@@ -568,8 +569,11 @@ export function buildToolbars(ctx: ToolbarContext): Toolbars {
   const bars = { standard, viewUpdate, extra, math, mathPanels, table, review, layout: layoutRow, modern, quick: [] as ToolButton[][], showLayout, showMath, showTable, showReview };
   const markdown = isMarkdownDoc(docId) || meta?.format === 'markdown';
   const out = markdown ? markdownToolbars(bars, ctx) : bars;
-  return { ...out, quick: prefs.selectionBar && !showLayout ? quickGroups(out, markdown) : [] };
+  return { ...out, quick: prefs.selectionBar && !showLayout ? [...quickGroups(out, markdown), ...(prefs.aiRewrite || rewriteEnabled() ? [[aiQuick(runView)]] : [])] : [] };
 }
+
+/** the quick menu's last button, while AI assistance is on: the ⌘J box over the selection (rewrite it, or ask the agent) */
+const aiQuick = (runView: ToolbarContext['runView']): ToolButton => ({ id: 'q-ai', title: `${aiPromptLabel(true)} (${REWRITE_KEY})`, icon: '✦', action: () => runView(v => openRewrite(v)) });
 
 /** the quick menu's buttons, by id from the rows (re-id'd q-…: each toolbar button stays one of a kind on the page) */
 const QUICK_TEX = [['fontfamily', 'fontsize'], ['bold', 'italic', 'underline', 'textcolor'], ['href', 'comment']];

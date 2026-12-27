@@ -36,7 +36,7 @@ import { ZoteroConnect } from './ZoteroConnect';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { EditorView } from 'prosemirror-view';
-import { api, type AiStatus, type AiModelInfo, type User, type UserSettings, type AdminUser, type DeletionPreview, type AdminReport, type BackupRun, type GdocsStatus, type LessWrongStatus } from '../api';
+import { api, type AiStatus, type AiModelInfo, type User, type UserSettings, type AdminUser, type DeletionPreview, type AdminReport, type BackupRun, type GdocsStatus, type LessWrongStatus, type AgentKeyShares, type AgentStatus } from '../api';
 import { clearLocalData } from './localData';
 import { getUserPrefs, setPref, subscribePrefs, DEFAULT_PREFS, type Prefs, type ProjectPrefKey } from '../prefs';
 import { saveProjectSettings, useProjectSettings } from '../projectsettings';
@@ -53,7 +53,8 @@ import { EditorStyles } from './EditorStyles';
 import { TextStylesPanel } from './TextStyles';
 import { REWRITE_KEY } from '../editor/ai/rewrite';
 import { Dialog, uiAlert, uiConfirm } from './Dialogs';
-import { InlineModelPicker, ownProviders } from './AgentModelPicker';
+import { InlineModelPicker, KeyDialog, PROVIDER_LABEL, missingProviders, ownProviders, type KeyProvider } from './AgentModelPicker';
+import { isE2eProject } from '../e2e/known';
 import { usableModel } from '../editor/ai/servermodel';
 import { speechChoices, chooseHearer, hearerLabel } from '../deliverable/speechchoice';
 import { AUTO_BUILD_CHOICES, AUTO_BUILD_DELAYS } from './pdfstatus';
@@ -80,7 +81,7 @@ const SCOPE_SECTIONS: Record<SettingsScope, SettingsSection[]> = {
   // (This device: its own page, DeviceSettings.tsx, and the pens — they belong to this screen and pen;
   // without a This device tab (not signed in, VS Code without the account) Drawing & pen is under User)
   device: ['editor', 'drawing'],
-  project: ['editor', 'pdf', 'fonts', 'styles'],
+  project: ['editor', 'pdf', 'fonts', 'styles', 'ai'],
   document: ['styles', 'editor'],
 };
 const sectionLabel = (id: SettingsSection, scope: SettingsScope) => (scope === 'device' && id === 'editor' ? 'This device' : scope === 'document' && id === 'editor' ? 'Paragraphs' : SECTIONS.find(([s]) => s === id)![1]);
@@ -241,7 +242,9 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
   // (Administration only for administrators; the shell's sections in the User tab — and Drawing & pen in
   // This device when it has a tab, under User otherwise)
   const sectionsOf = (s: SettingsScope) => SCOPE_SECTIONS[s].filter(id => (s === 'project' || s === 'document' || shown.includes(id)) && (id !== 'admin' || user.isAdmin)
-    && (id !== 'drawing' || (s === 'device') === deviceTab));
+    && (id !== 'drawing' || (s === 'device') === deviceTab)
+    // (a project's AI section is the keys people lend it: an account's, and nothing for a project the server cannot read)
+    && (id !== 'ai' || s !== 'project' || (shown.includes('account') && !user.guest && !projectReadOnly && !!project && !isE2eProject(project))));
   const sections = sectionsOf(scope);
   const [section, setSection] = useState<SettingsSection>(initial && sections.includes(initial) ? initial : sections[0] ?? 'editor');
   const setScope = (s: SettingsScope) => { setScopeState(s); if (!sectionsOf(s).includes(section)) setSection(sectionsOf(s)[0]); };
@@ -485,7 +488,7 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
           </Setting>
         </div>}
       </>;
-      case 'ai': return <>
+      case 'ai': return scope === 'project' && project ? <ProjectKeys project={project} name={projectName} /> : <>
         <p class="set-desc">{ai === null ? 'Checking the server…' : ai.available ? `Available on this server — model ${ai.model}${ai.completionModel !== ai.model ? `, autocomplete ${ai.completionModel}` : ''}.` : user.isAdmin ? 'Not configured on this server: set OPENROUTER_API_KEY (deploy/secrets.env). The switches below have no effect until then.' : 'Not set up on this server yet — its administrator can turn it on. The switches below have no effect until then.'}</p>
         <h3 class="set-group">Features</h3>
         {check('aiButton', 'Show the ✦ AI button on the toolbar', 'One button that switches autocomplete (text and formulas) on and off. Hidden until you enable it here.')}
@@ -701,6 +704,43 @@ function DocumentParagraphs({ doc }: { doc: SettingsDocument }) {
 }
 
 /** Settings ▸ Fonts ▸ My fonts: the account's Google fonts (fonts/myfonts.ts), first in every font list — removed here, added from the list */
+/**
+ * Settings ▸ Project ▸ AI assistance: lend one's own API keys to the project's other editors, for the
+ * built-in agent in this project (server agentshare.ts) — theirs when they have no connection of their
+ * own; and whose keys are lent already.
+ */
+function ProjectKeys({ project, name }: { project: string; name: string }) {
+  const [shares, setShares] = useState<AgentKeyShares | null>(null);
+  const [status, setStatus] = useState<AgentStatus | null>(null);
+  const [adding, setAdding] = useState<KeyProvider | null>(null);
+  const [err, setErr] = useState('');
+  const load = () => {
+    api.agentKeyShares(project).then(setShares).catch(e => setErr((e as Error).message));
+    api.agentStatus().then(setStatus).catch(() => { /* no Add buttons */ });
+  };
+  useEffect(load, [project]);
+  const set = (p: KeyProvider, on: boolean) => { setErr(''); api.agentShareKey(project, p, on).then(setShares).catch(e => setErr((e as Error).message)); };
+  const addable = missingProviders(status).filter((p): p is KeyProvider => p !== 'chatgpt');
+  return <>
+    <p class="set-desc">The agent (the Agent panel, and Ask agent beside the text) runs on an AI each person connects. Share an API key of yours here and everyone who can edit <b>{name}</b> can use the agent without one: in this project only, and only while they have no connection of their own.</p>
+    {err && <div class="err">{err}</div>}
+    <h3 class="set-group">Your keys</h3>
+    {shares?.mine.map(k => (
+      <Setting key={k.provider} id={`shareKey-${k.provider}`} label={PROVIDER_LABEL[k.provider]} hint={k.shared ? `Key ${k.hint} — shared with this project; what others ask is billed to you.` : `Key ${k.hint} — only you use it.`}>
+        <Switch checked={k.shared} data={{ 'data-share-key': k.provider }} onChange={v => set(k.provider, v)} />
+      </Setting>
+    ))}
+    {shares && !shares.mine.length && <p class="set-desc" data-share-none>You have no API key on your account yet.</p>}
+    {shares && addable.length > 0 && <div class="set-buttons">{addable.map(p => <button key={p} type="button" class="btn small" data-share-add={p} onClick={() => setAdding(p)}>Add {p === 'openrouter' ? 'an OpenRouter' : p === 'openai' ? 'an OpenAI' : 'an Anthropic'} key…</button>)}</div>}
+    <p class="set-desc">Nobody else sees the key: OverLyX adds it to the agent’s requests on the server. An agent on a shared key reads this project only. Your ChatGPT sign-in cannot be shared. To cap what can be spent, set a limit on the key with its provider.</p>
+    {!!shares?.others.length && <>
+      <h3 class="set-group">Shared by others</h3>
+      <ul class="set-desc" data-shared-keys>{shares.others.map(o => <li key={o.name + o.provider}>{o.name}: {PROVIDER_LABEL[o.provider]}</li>)}</ul>
+    </>}
+    {adding && <KeyDialog provider={adding} onClose={() => setAdding(null)} onDone={() => { setAdding(null); load(); }} />}
+  </>;
+}
+
 function MyFontsList() {
   const mine = useMyFonts();
   useEffect(() => { void loadMyFonts(); }, []);
@@ -745,6 +785,7 @@ const sectionWords = (id: SettingsSection, scope: SettingsScope, deviceTab: bool
   scope === 'device' && id === 'editor' ? 'math keyboard, text grade, how dark the letters are, panes, zoom, toolbars, only on this device, sync with the account'
     : scope === 'document' && id === 'editor' ? 'paragraph separation, indentation, vertical space, document settings, class, paper, margins'
       : scope === 'project' && id === 'editor' ? 'spell checking, autocorrect, typos, new documents, paragraph indentation'
+        : scope === 'project' && id === 'ai' ? 'agent, API key, share key, Anthropic, OpenAI, OpenRouter, Claude, Codex'
         : scope === 'project' && id === 'fonts' ? 'the editor’s text font and math font, typeface, formulas'
           // (the math keyboard is This device's where that tab exists)
           : deviceTab && id === 'editor' ? (SECTION_WORDS.editor + ', ' + MORE_WORDS.editor).replace('math keyboard, ', '')

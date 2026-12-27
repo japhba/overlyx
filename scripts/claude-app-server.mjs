@@ -276,6 +276,8 @@ async function drive(run, meta, { cwd, model, effort, sb }) {
     env: {
       LANG: 'C.UTF-8', CLAUDE_CONFIG_DIR: sb.configDir,
       ANTHROPIC_API_KEY: TOKEN, ANTHROPIC_BASE_URL: `http://127.0.0.1:${PORT}/internal/llm/anthropic`,
+      // the thread its model requests come from: its project may lend a key (agentshare.ts)
+      ANTHROPIC_CUSTOM_HEADERS: `X-OverLyX-Thread: ${meta.mcpKey}`,
       DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1',
       CLAUDE_AGENT_SDK_CLIENT_APP: 'overlyx/1', OL_SOCK: NET, OL_PORT: String(PORT),
     },

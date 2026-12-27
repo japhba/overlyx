@@ -16,12 +16,32 @@ type Listener = (ev: ProjectEvent) => void;
 
 const streams = new Map<string, { stream: LiveStream | null; subs: Set<Listener>; closeTimer?: ReturnType<typeof setTimeout> }>();
 
+/**
+ * The last version of each figure file this window heard of, by project and path. A figure's address
+ * carries it (editor/context.ts figureUrl), so what is drawn anew — a paragraph rendered again, a
+ * second view of the figure, a dialog — shows the file as it is now, not the picture the browser
+ * keeps under the address without it.
+ */
+const versions = new Map<string, Map<string, number>>();
+export function noteGraphicsVersion(project: string, path: string, v: number): void {
+  let m = versions.get(project);
+  if (!m) versions.set(project, m = new Map());
+  m.set(path, v);
+}
+/** The version of the figure that may be any of `candidates` (figureCandidates), 0 when it has not changed since this window opened. */
+export function graphicsVersion(project: string, candidates: string[]): number {
+  let v = 0;
+  for (const [path, at] of versions.get(project) ?? []) if (at > v && candidates.some(c => sameGraphicsFile(path, c))) v = at;
+  return v;
+}
+
 /** projects whose events are made in this browser, not by the server (end-to-end encrypted ones: e2e/install.ts) */
 let local: (project: string) => boolean = () => false;
 export function setLocalProjectEvents(fn: (project: string) => boolean): void { local = fn; }
 
 /** An event of a project whose files live in this browser (its file list changed, a figure was decrypted). */
 export function emitProjectEvent(project: string, ev: ProjectEvent): void {
+  if (ev.kind === 'graphics') noteGraphicsVersion(project, ev.path, ev.v);
   for (const l of [...(streams.get(project)?.subs ?? [])]) { try { l(ev); } catch (e) { console.error('project event listener failed', e); } }
 }
 
@@ -43,6 +63,7 @@ export function subscribeProjectEvents(project: string, cb: Listener): () => voi
         let ev: ProjectEvent;
         try { ev = JSON.parse(String(m.data)); } catch { return; }
         if (!ev || typeof ev !== 'object' || !('kind' in ev)) return;
+        if (ev.kind === 'graphics' && ev.path) noteGraphicsVersion(project, ev.path, ev.v);
         tell(ev);
       },
       // events were missed (a deploy, a laptop asleep): the file list and the settings are read again

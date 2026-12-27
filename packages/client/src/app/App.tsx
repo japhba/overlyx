@@ -14,7 +14,7 @@ import type { EditorView } from 'prosemirror-view';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
 import { api, googleSignInUrl, knownProjects, type AiStatus, type BibAddResult, type DocMeta, type Project, type User, fileUrl, fileTabId } from '../api';
 import { getPrefs, setPref, subscribePrefs, type Prefs } from '../prefs';
-import { openRewrite, REWRITE_KEY } from '../editor/ai/rewrite';
+import { aiPromptLabel, openRewrite, rewriteEnabled, REWRITE_KEY } from '../editor/ai/rewrite';
 import { Login } from './Login';
 import { DocPanel, openProjectSearch } from './DocPanel';
 import { QuickOpen } from './QuickOpen';
@@ -56,7 +56,8 @@ import { Outline, buildOutline, type OutlineItem } from './Outline';
 import { Comments } from './Comments';
 import { HistoryPanel } from './history/HistoryPanel';
 import { setHistoryOpener } from './disknotice';
-import { AgentPanel, askAgentAbout } from './AgentPanel';
+import { AgentPanel, askAgentAbout, showAgentThread } from './AgentPanel';
+import { AskBubbles } from './AskBubble';
 import { panelAgents } from './ExternalAgents';
 import { inlineModelLabel } from './AgentModelPicker';
 import { usableModel } from '../editor/ai/servermodel';
@@ -757,12 +758,13 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   }, [user?.id]);
   const agentTab = aiActivated || hasExternalAgents;
   useEffect(() => { if (!agentTab && rightTab === 'agent') setRightTab(null); }, [agentTab, rightTab]);
-  // "Ask agent about this" in the editor's right-click menu: the selection pinned for the Agent panel's next message
+  // "Ask agent about this" in the editor's right-click menu: the selection pinned for the Agent panel's next message —
+  // for agents connected from elsewhere; the built-in one is asked in a bubble beside the text (⌘J, AskBubbles below)
   useEffect(() => {
-    if (!agentTab) return;
+    if (!hasExternalAgents) return;
     editorContext.askAgent = () => { setRightTab('agent'); askAgentAbout(); };
     return () => { editorContext.askAgent = undefined; };
-  }, [agentTab]);
+  }, [hasExternalAgents]);
   const [ai, setAi] = useState<AiStatus | null>(null);
   // completions in flight (a small indicator in the status bar; several may overlap briefly)
   const [aiBusy, setAiBusy] = useState(0);
@@ -1953,7 +1955,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         { label: 'Autocomplete text (ghost text, Tab inserts)', checked: prefs.aiCompleteText, action: () => setPref('aiCompleteText', !prefs.aiCompleteText) },
         { label: 'Autocomplete formulas', checked: prefs.aiCompleteMath, action: () => setPref('aiCompleteMath', !prefs.aiCompleteMath) },
         { sep: true },
-        { label: 'Rewrite selection with AI…', shortcut: REWRITE_KEY, disabled: !prefs.aiRewrite, action: () => runView(v => openRewrite(v)) },
+        { label: aiPromptLabel(true), shortcut: REWRITE_KEY, disabled: !rewriteEnabled(), action: () => runView(v => openRewrite(v)) },
       ] },
       { sep: true },
       settingsItem,
@@ -2394,6 +2396,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         [inkMode && !getInk().folded, 'ink', <Toolbar id="ink" label="Draw" groups={inkGroups} />],
       ])} />}
       {/* the quick menu over selected words (toolbars.tsx `quick`) */}
+      {aiActivated && !user?.guest && !viewOnly && docId && !isE2eDocId(docId) && <AskBubbles notify={notify} onShowThread={(p, tid) => { setRightTab('agent'); showAgentThread(p, tid); }} />}
       {isLyxDoc && <SelectionBar view={view} groups={tb.quick} />}
       <StatusBar layout={layout} markdown={isMarkdownDoc(docId) || isArticle} status={status} chord={chord} message={message} save={save} tracking={tracking} trackingAs={user.name} change={changeInfo}
         docLabel={view && masterView && view !== masterView ? viewDocId(view).split('/').pop() ?? null : null}

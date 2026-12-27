@@ -43,17 +43,27 @@ export function parseModelKey(s: string | null, bare: PickerProvider = 'chatgpt'
   return i > 0 && (PROVIDER_ORDER as string[]).concat('overlyx').includes(p) ? { provider: p, id: s.slice(i + 1) } : { provider: bare, id: s };
 }
 
+/** The model a new choice starts from: the first connected provider's default (the sign-in's first). */
+export function defaultModel<M extends PickerModel>(models: M[]): M | undefined {
+  for (const p of PROVIDER_ORDER) {
+    const list = models.filter(m => providerOf(m) === p);
+    if (list.length) return list.find(m => m.isDefault) ?? list[0];
+  }
+  return undefined;
+}
+
 export const connectedProviders = (status: AgentStatus | null): AgentProvider[] =>
   PROVIDER_ORDER.filter(p => status?.providers ? !!status.providers[p]?.connected : p === 'chatgpt' && !!status?.authenticated);
-/** the providers this server offers that the account has not connected */
+/** the providers this server offers that the account has not connected (one lent to the project included: a key of one's own can take its place) */
 export const missingProviders = (status: AgentStatus | null): AgentProvider[] =>
-  PROVIDER_ORDER.filter(p => !connectedProviders(status).includes(p) && (p === 'chatgpt' || (!!status?.providers && status.providers[p]?.available !== false)));
+  PROVIDER_ORDER.filter(p => (!connectedProviders(status).includes(p) || !!status?.providers?.[p]?.sharedBy) && (p === 'chatgpt' || (!!status?.providers && status.providers[p]?.available !== false)));
 
 /** who is signed in at a provider, as the menu's group heading says it */
 export function providerWho(p: PickerProvider, status: AgentStatus | null): string {
   if (p === 'overlyx') return '';
   const s = status?.providers?.[p];
   if (p === 'chatgpt') { const a = s?.account ?? status?.account; return a?.email ? `${a.email}${a.plan ? ` (${a.plan})` : ''}` : ''; }
+  if (s?.sharedBy) return `shared with this project by ${s.sharedBy}`;
   return s?.hint ? `key ${s.hint}` : '';
 }
 
@@ -131,7 +141,7 @@ export function ModelPicker({ models, status, value, onChange, onConnect, onDisc
                 <div class="agent-mp-head">
                   <span class="name">{PROVIDER_LABEL[p]}</span>
                   <span class="who" title={`${ENGINE[p]}${who ? ` · ${who}` : ''}`}>{ENGINE[p]}{who && ` · ${who}`}</span>
-                  {p !== 'overlyx' && <button class="agent-mp-out" data-agent-disconnect={p} title={p === 'chatgpt' ? 'Sign this ChatGPT account out of the agent' : 'Forget this key (OverLyX deletes it)'}
+                  {p !== 'overlyx' && !status?.providers?.[p]?.sharedBy && <button class="agent-mp-out" data-agent-disconnect={p} title={p === 'chatgpt' ? 'Sign this ChatGPT account out of the agent' : 'Forget this key (OverLyX deletes it)'}
                     onClick={() => act(() => onDisconnect(p))}>{p === 'chatgpt' ? 'Sign out' : 'Remove'}</button>}
                 </div>
                 {list.map(m => (
@@ -225,13 +235,13 @@ export function ChatGptLoginDialog({ onDone, onClose }: { onDone: () => void; on
 /** the inline AI's server models (editorContext.ai, the server's /ai/status) */
 export interface ServerModels { model: string; models: { id: string; label: string; note: string; aa?: number; speed: string }[] }
 
-let ownModels: { at: number; p: Promise<{ status: AgentStatus | null; models: PickerModel[] }> } | null = null;
-/** the account's providers and their models (the Agent panel's), shared by the inline pickers for a minute */
-function loadOwn(fresh = false): Promise<{ status: AgentStatus | null; models: PickerModel[] }> {
-  if (!fresh && ownModels && Date.now() - ownModels.at < 60_000) return ownModels.p;
-  const p = api.agentStatus().then(async status => ({ status, models: status.authenticated ? (await api.agentModels().catch(() => ({ models: [] }))).models as PickerModel[] : [] }))
+let ownModels: { at: number; project: string; p: Promise<{ status: AgentStatus | null; models: PickerModel[] }> } | null = null;
+/** the account's providers and their models (the Agent panel's), shared by the inline pickers for a minute; `project`: with the keys lent to it (the agent's, not the inline AI's) */
+function loadOwn(fresh = false, project = ''): Promise<{ status: AgentStatus | null; models: PickerModel[] }> {
+  if (!fresh && ownModels?.project === project && Date.now() - ownModels.at < 60_000) return ownModels.p;
+  const p = api.agentStatus(project).then(async status => ({ status, models: status.authenticated ? (await api.agentModels(project).catch(() => ({ models: [] }))).models as PickerModel[] : [] }))
     .catch(() => ({ status: null, models: [] as PickerModel[] }));
-  ownModels = { at: Date.now(), p };
+  ownModels = { at: Date.now(), project, p };
   return p;
 }
 /** Whether the account has a provider of its own for the inline AI (works without the server's key); loads it once when unknown. */
@@ -247,21 +257,25 @@ export const inlineModelLabel = (key: string): string | undefined => lastLabels.
  * The inline AI's model picker (⌘J, Settings ▸ AI): the server's own models — OverLyX, included —
  * then the account's providers, as in the Agent panel. `value`: the stored choice ('' = the server's
  * default; a bare id = an OpenRouter id on the server's key); `onChange` gets `provider:id`.
+ * With `agent` — a project — it picks the built-in agent's model for a question asked from the text
+ * (editor/ai/rewrite.ts): no server models, the keys lent to the project too.
  */
-export function InlineModelPicker({ server, value, onChange, placement = 'down' }: { server: ServerModels | null; value: string; onChange: (key: string) => void; placement?: 'up' | 'down' }) {
+export function InlineModelPicker({ server, value, onChange, placement = 'down', agent }: { agent?: string; server: ServerModels | null; value: string; onChange: (key: string) => void; placement?: 'up' | 'down' }) {
   const [own, setOwn] = useState<{ status: AgentStatus | null; models: PickerModel[] }>({ status: null, models: [] });
   const [dialog, setDialog] = useState<AgentProvider | null>(null);
-  const refresh = (fresh = false) => { void loadOwn(fresh).then(setOwn); };
-  useEffect(() => refresh(), []);
+  const refresh = (fresh = false) => { void loadOwn(fresh, agent).then(setOwn); };
+  useEffect(() => refresh(), [agent]);
   const serverList: PickerModel[] = (server?.models ?? []).map(m => ({
     id: m.id, label: m.label, description: `${m.note} — AA ${m.aa ?? '?'} · ${m.speed}`, efforts: [], defaultEffort: null, isDefault: m.id === server?.model, provider: 'overlyx',
   }));
   if (server?.model && !serverList.some(m => m.id === server.model)) serverList.unshift({ id: server.model, label: server.model, description: 'the server’s default', efforts: [], defaultEffort: null, isDefault: true, provider: 'overlyx' });
   const models = [...serverList, ...own.models];
   const parsed = parseModelKey(value || (server?.model ? `overlyx:${server.model}` : ''), 'overlyx');
-  const key = parsed ? `${parsed.provider}:${parsed.id}` : '';
+  let key = parsed ? `${parsed.provider}:${parsed.id}` : '';
+  // (the agent: as its panel chooses — the stored model while it is offered, else the first connection's default)
+  if (agent !== undefined && !models.some(m => modelKey(m) === key)) { const d = defaultModel(models); key = d ? modelKey(d) : ''; }
   // a choice that is no longer listed (a removed key, a typed-in OpenRouter id) stays visible as it is
-  if (parsed && !models.some(m => modelKey(m) === key)) models.push({ id: parsed.id, label: parsed.id, description: '', efforts: [], defaultEffort: null, isDefault: false, provider: parsed.provider });
+  if (agent === undefined && parsed && !models.some(m => modelKey(m) === key)) models.push({ id: parsed.id, label: parsed.id, description: '', efforts: [], defaultEffort: null, isDefault: false, provider: parsed.provider });
   lastLabels = new Map(models.map(m => [modelKey(m), m.label]));
   const disconnect = async (p: AgentProvider) => {
     if (!(await uiConfirm(p === 'chatgpt' ? 'Sign Out' : 'Remove Key', p === 'chatgpt' ? 'Sign this ChatGPT account out of OverLyX’s AI (the Agent panel too)?' : `Remove your ${PROVIDER_LABEL[p]} key from OverLyX?`, { okLabel: p === 'chatgpt' ? 'Sign out' : 'Remove', danger: p !== 'chatgpt' }))) return;

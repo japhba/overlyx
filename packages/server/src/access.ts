@@ -813,6 +813,7 @@ export function trashProject(project: string): string {
   db.prepare('DELETE FROM project_members WHERE project = ?').run(project);
   db.prepare('DELETE FROM folder_members WHERE project = ?').run(project);
   db.prepare('DELETE FROM share_links WHERE project = ?').run(project);
+  db.prepare('DELETE FROM agent_key_shares WHERE project = ?').run(project);
   // administrator grants and the activity log belong to this project, not to a later one of the same name
   db.prepare('DELETE FROM admin_grants WHERE project = ?').run(project);
   db.prepare('DELETE FROM access_log WHERE project = ?').run(project);

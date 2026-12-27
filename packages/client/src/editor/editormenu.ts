@@ -23,7 +23,7 @@ import { STANDARD_LAYOUTS, sectionLevel } from './layouts';
 import { figureFile, figureUrl } from './context';
 import { getPrefs, setPref } from '../prefs';
 import { effectiveShortcut } from '../app/keybindings';
-import { openRewrite, REWRITE_KEY } from './ai/rewrite';
+import { aiPromptLabel, openRewrite, rewriteEnabled, REWRITE_KEY } from './ai/rewrite';
 import { openLinkBox, openLink, hrefOf, unlinkText, LINK_KEY } from './links';
 import { editSvgFile } from './svgEditorEvents';
 import { insertDraftFigure, showAllFigures, figureMenuAt } from './figuredraft';
@@ -209,7 +209,7 @@ export function editorContextMenu(view: EditorView, ev: MouseEvent, spelling?: {
     // a figure whose draft is drawn at once (figuredraft.ts): the final figure goes beside it later
     ...(view.editable ? [{ label: 'Insert figure', icon: 'image', action: () => void insertDraftFigure(view) } as MenuItem] : []),
     ...placeLinkMenu(view, target),
-    ...(prefs.aiRewrite ? [{ label: hasSel ? 'Rewrite selection with AI…' : 'Write here with AI…', icon: 'ai', shortcut: REWRITE_KEY, action: () => openRewrite(view) } as MenuItem] : []),
+    ...(rewriteEnabled() ? [{ label: aiPromptLabel(hasSel), icon: 'ai', shortcut: REWRITE_KEY, action: () => openRewrite(view) } as MenuItem] : []),
     ...(editorContext.askAgent ? [{ label: hasSel ? 'Ask agent about this…' : 'Ask agent…', icon: 'ai', action: () => editorContext.askAgent?.() } as MenuItem] : []),
     ...(hasSel && !formulaSelected ? [{ label: 'Turn into a formula', icon: 'formula', shortcut: MOD + '+M', action: () => C.insertMath(false)(view) } as MenuItem] : []),
     { sep: true },

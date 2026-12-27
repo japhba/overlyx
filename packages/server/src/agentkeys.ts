@@ -82,6 +82,8 @@ export async function setKey(userId: number, provider: KeyProvider, raw: string)
 
 export function removeKey(userId: number, provider: KeyProvider): boolean {
   modelCache.delete(`${userId}:${provider}`);
+  // (a key added later is not lent to a project because this one was: agentshare.ts)
+  db.prepare('DELETE FROM agent_key_shares WHERE user_id = ? AND provider = ?').run(userId, provider);
   return db.prepare('DELETE FROM agent_keys WHERE user_id = ? AND provider = ?').run(userId, provider).changes > 0;
 }
 
@@ -101,6 +103,7 @@ export function keyHints(userId: number): Partial<Record<KeyProvider, { hint: st
 /** The account was deleted. */
 export function forgetKeys(userId: number): void {
   db.prepare('DELETE FROM agent_keys WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM agent_key_shares WHERE user_id = ?').run(userId);
   for (const k of [...modelCache.keys()]) if (k.startsWith(`${userId}:`)) modelCache.delete(k);
 }
 
