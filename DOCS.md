@@ -4003,18 +4003,19 @@ blend.
   lent key may be used — the share, the lender's own edit access and the asker's are read each time.
   Such threads read their project only. Removing the key ends its shares; turning one on or off is in
   the project's activity. ChatGPT sign-ins cannot be lent.
-* **AI assistance** (`editor/ai/`, server `ai.ts`; on by default since 27 Dec 2026, a stored off stays off; the
+* **AI assistance** (`editor/ai/`, server `ai.ts`; ⌘J and the pen on by default since 27 Dec 2026, a stored off stays off,
+  autocomplete off and only on the account's own API key; the
   privacy notice says what is sent; Tools ▸ AI assistance or Preferences — the switches are menu items, so the command palette finds them): needs
-  `OPENROUTER_API_KEY` on the server (the same key as "Escalate to AI"); Gemini 3.1 Flash Lite rewrites,
-  Gemini 2.5 Flash Lite completes (`OVERLYX_AI_MODEL`, `OVERLYX_AI_COMPLETION_MODEL`). The ⌘J
+  `OPENROUTER_API_KEY` on the server (the same key as "Escalate to AI"); Gemini 3.1 Flash Lite rewrites
+  (`OVERLYX_AI_MODEL`). The ⌘J
   panel's model picker (kept as the rewrite preference; also in Settings ▸ AI) is the Agent panel's
   (`app/AgentModelPicker.tsx InlineModelPicker`): the server's own models first (OverLyX, included,
   on its OpenRouter key), then the account's providers — the ChatGPT sign-in (a one-shot codex
   question, slower), its OpenAI, Anthropic or OpenRouter key — and the ones not connected yet in
   italics. The choice is sent as `provider:model` (`ai.ts pickRoute`; a bare id is an OpenRouter id
   on the server's key) and the request goes to that provider with the account's key (`chatOwn`);
-  ⌘J works without the server's key when the account has a provider of its own. Autocomplete,
-  handwriting and repairs stay on the server's models. The ⌘J chat goes on in its box: each message
+  ⌘J works without the server's key when the account has a provider of its own. Handwriting
+  and repairs stay on the server's models. The ⌘J chat goes on in its box: each message
   is sent with the eight before it, an instruction refines the shown proposal (Enter with an empty box
   accepts), a question is answered and leaves the proposal on offer; the conversation ends with the
   box. It also works in the source view
@@ -4044,7 +4045,9 @@ blend.
     proposal rendered after it, formulas and citations included. Enter accepts, Esc rejects,
     nothing touches the shared document before that. Inside a formula the same key rewrites the
     formula (or its selected part) and shows the rendered proposal in the prompt.
-  * *Autocomplete* — IDE-style inline suggestions: every keystroke schedules a request (200 ms
+  * *Autocomplete* — on the account's own OpenRouter, OpenAI or Anthropic key only (27 Dec 2026: the server's key
+    does not pay for it, nor for an administrator; `ai.ts completionRoute`, client `completionModel`), the model
+    chosen in Settings ▸ AI ▸ Autocomplete; without one nothing is asked. IDE-style inline suggestions: every keystroke schedules a request (200 ms
     throttle, adjustable; one in flight at a time, Gemini 2.5 Flash Lite answers in ~0.5–1 s); the model repeats the sentence up to the cursor and continues it, the overlap is stripped by matching (so spacing is never guessed); the
     continuation appears as grey ghost content after the caret, with any formula in it already
     rendered (the server returns editor nodes, not just text). Typing the suggestion's beginning
@@ -4056,15 +4059,12 @@ blend.
   * *The ✦ toolbar button* — *Preferences ▸ Show the ✦ AI button* (or Tools ▸ AI assistance) takes it
     off the toolbar; it is a plain on/off switch for autocomplete (text and formulas
     together), nothing else — rewriting stays on ⌘J / the Tools menu.
-  * *Models* — Preferences ▸ Models chooses the model for ⌘J (rewrite) and for autocomplete separately (a
-    list with measured notes, or the account's own providers); the choice is kept with the account and
-    sent with each request (`model`); the server defaults apply otherwise. On the server's own key
-    the server runs only the listed models and its configured defaults (ai.ts `pickModel`, the one
-    place a request's model becomes a model that key pays for — rewrite, autocomplete, handwriting);
-    any OpenRouter id only for an administrator (`users.is_admin`), anybody else is refused (403).
-    An account's own keys run any id: "Other model id…" for autocomplete is offered to an
-    administrator (the server's key) and to an account with its own OpenRouter key (stored as
-    `openrouter:<id>`), to nobody else. A typed-in id stored from before that rule is sent as the
+  * *Models* — Settings ▸ AI chooses the model for ⌘J (the listed ones, or the account's own providers) and
+    for autocomplete (own API keys only); the choice is kept with the account and sent with each request
+    (`model`). On the server's own key the server runs only the listed models and its configured defaults
+    (ai.ts `pickModel`, the one place a request's model becomes a model that key pays for — rewrite,
+    handwriting); any OpenRouter id only for an administrator (`users.is_admin`), anybody else is refused
+    (403). An account's own keys run any id. A typed-in id stored from before that rule is sent as the
     server's default instead (client `editor/ai/servermodel.ts`, from `/ai/status` `serverModels`,
     `anyModel`), and Settings ▸ AI says so under the picker.
 * **Cursor memory**: a document reopens with the cursor where it was the last time it was open in
@@ -4858,11 +4858,8 @@ on exactly the repositories that receive PDFs, nothing else.
 `OPENROUTER_API_KEY` (from [openrouter.ai/keys](https://openrouter.ai/keys)) enables "Escalate to AI…"
 document repair (see "Document health" below); `OPENROUTER_REPAIR_MODEL` overrides the model
 (default `anthropic/claude-opus-5`). Without a key the feature is hidden. The same key powers the
-editor's AI assistance (⌘J rewrite, autocomplete; `OVERLYX_AI_MODEL` /
-`OVERLYX_AI_COMPLETION_MODEL`, defaults `google/gemini-3.7-flash` for rewrites and
-`google/gemini-2.5-flash-lite` for autocomplete — the 3.7 model spends ~100 hidden reasoning tokens on
-every reply (2.6 s) and, like 3.5 Flash Lite, answered sentence ends of a real paper with a word or
-nothing; 2.5 Flash Lite writes sentences in 0.5–1 s, see `scratch/ai-bench.mjs`; `OVERLYX_AI_REWRITES_PER_MIN`,
+editor's AI assistance (⌘J rewrite; `OVERLYX_AI_MODEL`, default `google/gemini-3.1-flash-lite`;
+autocomplete runs on the accounts' own keys only; `OVERLYX_AI_REWRITES_PER_MIN`,
 `OVERLYX_AI_COMPLETIONS_PER_MIN` rate limits per user). `GET /api/ai/status` tells the client
 whether it is configured; the features stay off in every browser until a user switches them on.
 

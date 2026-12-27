@@ -69,13 +69,13 @@ describe('preferences that follow the account', () => {
     stop();
   });
   it('a default that changed with a new version does not go up over a choice made elsewhere', async () => {
-    const synced = { 'ol.prefsSync': JSON.stringify({ user: 1, values: { 'pref.aiCompleteText': 'false', 'pref.aiCompleteMath': 'false' }, at: {} }) };
+    const synced = { 'ol.prefsSync': JSON.stringify({ user: 1, values: { 'pref.aiCompleteText': 'false', 'pref.aiRewrite': 'false' }, at: {} }) };
     server.prefs['pref.aiCompleteText'] = { value: false, at: 5 };   // switched off on another device
     const { prefs, stop } = await device(synced);
     expect(prefs.getUserPrefs().aiCompleteText).toBe(false);
     expect(server.prefs['pref.aiCompleteText']).toEqual({ value: false, at: 5 });
-    expect(prefs.getUserPrefs().aiCompleteMath).toBe(true);          // nobody chose: the new default
-    expect(server.prefs['pref.aiCompleteMath']).toBeUndefined();
+    expect(prefs.getUserPrefs().aiRewrite).toBe(true);          // nobody chose: the new default
+    expect(server.prefs['pref.aiRewrite']).toBeUndefined();
     delete server.prefs['pref.aiCompleteText'];
     stop();
   });

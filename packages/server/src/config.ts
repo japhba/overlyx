@@ -154,12 +154,11 @@ export const config = {
    * Flash's mandatory reasoning made it take 7–16 s per rewrite (its hidden reasoning cannot be
    * switched off; re-measured 2026-09-02, scratch/ai-rewrite-bench.mjs) — 3.1 Flash Lite answers
    * in ~1 s and follows the document's notation. The whole paper still goes along as context
-   * (a million tokens). Autocomplete: 2.5 Flash Lite wrote proper sentences in 0.5–0.9 s where
-   * thinking models answered with a word or nothing (2026-08-29, scratch/ai-bench.mjs).
+   * (a million tokens). Autocomplete
+   * runs on the accounts' own keys only (ai.ts completionRoute).
    */
   ai: {
     model: (process.env.OVERLYX_AI_MODEL ?? 'google/gemini-3.1-flash-lite').trim(),
-    completionModel: (process.env.OVERLYX_AI_COMPLETION_MODEL ?? 'google/gemini-2.5-flash-lite').trim(),
     /** requests per user per minute: rewrites / completions */
     rewritesPerMinute: Number(process.env.OVERLYX_AI_REWRITES_PER_MIN ?? 30),
     completionsPerMinute: Number(process.env.OVERLYX_AI_COMPLETIONS_PER_MIN ?? 240),

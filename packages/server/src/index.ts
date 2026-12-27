@@ -10,7 +10,7 @@ import { cachedBib } from './bibcache.ts';
 import { setSecurityHeaders } from './security.ts';
 import { requestAiRepair, AiRepairError } from './airepair.ts';
 import { makeEmoji } from './emojimake.ts';
-import { aiStatus, aiAvailable, pickRoute, usesServerKey, rewrite as aiRewrite, HISTORY_MAX, complete as aiComplete, recognizeInk, transcribeSpeech, transcribeWhisper, speechOptions, pickSpeech, allow as aiAllow, AiError, selectionToTex, texToPm } from './ai.ts';
+import { aiStatus, aiAvailable, pickRoute, completionRoute, usesServerKey, rewrite as aiRewrite, HISTORY_MAX, complete as aiComplete, recognizeInk, transcribeSpeech, transcribeWhisper, speechOptions, pickSpeech, allow as aiAllow, AiError, selectionToTex, texToPm } from './ai.ts';
 import { linkedAi, combineVersions } from './linkedai.ts';
 import { mcpRouter } from './mcp.ts';
 import { mcpAgentRoutes, pruneAgents } from './mcpAgents.ts';
@@ -1584,7 +1584,8 @@ api.post('/docs/*/ai/complete', needDoc('edit'), async (req, res) => {
   try {
     if (!atLeast(req.role, 'edit')) { res.status(403).json({ error: 'view-only' }); return; }
     const body = req.body ?? {};
-    if (usesServerKey(pickRoute(body.model, config.ai.completionModel, req.user!)) && !aiAvailable()) { res.status(503).json({ error: 'AI assistance is not configured on this server.' }); return; }
+    // (never on the server's key: a request every few keystrokes is the writer's own bill — ai.ts completionRoute)
+    completionRoute(body.model, req.user!);
     if (!aiAllow(`complete:${req.user!.id}`, config.ai.completionsPerMinute)) { res.status(429).json({ error: 'Too many completion requests — wait a moment.' }); return; }
     const kind = body.kind === 'math' ? 'math' : 'text';
     const doc = await manager.open(docId(req));

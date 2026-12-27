@@ -49,14 +49,14 @@ export const MODELS: ModelInfo[] = [
 export interface Asker { id: number; isAdmin?: boolean }
 /** The models the server's key runs for everyone: the listed ones and the configured defaults. */
 export function serverModels(): string[] {
-  return [...new Set([...MODELS.map(m => m.id), config.ai.model, config.ai.completionModel, config.ai.inkModel, config.ai.speechModel])];
+  return [...new Set([...MODELS.map(m => m.id), config.ai.model, config.ai.inkModel, config.ai.speechModel])];
 }
-export function aiStatus(asker?: Asker): { available: boolean; model: string; completionModel: string; inkModel: string; models: ModelInfo[]; serverModels: string[]; anyModel: boolean } {
-  return { available: aiAvailable(), model: config.ai.model, completionModel: config.ai.completionModel, inkModel: config.ai.inkModel, models: MODELS, serverModels: serverModels(), anyModel: !!asker?.isAdmin };
+export function aiStatus(asker?: Asker): { available: boolean; model: string; inkModel: string; models: ModelInfo[]; serverModels: string[]; anyModel: boolean } {
+  return { available: aiAvailable(), model: config.ai.model, inkModel: config.ai.inkModel, models: MODELS, serverModels: serverModels(), anyModel: !!asker?.isAdmin };
 }
 /**
  * A model id chosen in the client for the server's key — the one place where a request's model becomes
- * a model the server's OpenRouter key pays for (⌘J rewrite and autocomplete through pickRoute, the pen's
+ * a model the server's OpenRouter key pays for (⌘J rewrite through pickRoute, the pen's
  * handwriting): nothing or something not shaped like an OpenRouter id → `fallback`; one of serverModels
  * → it; any other id only for an administrator — anybody else is refused (403): the server's key is
  * not theirs to spend on the most expensive model of OpenRouter's catalogue. Their own keys take any
@@ -91,6 +91,15 @@ export function pickRoute(requested: unknown, fallback: string, asker?: Asker): 
     return { provider, model, userId };
   }
   return { provider: 'overlyx', model: pickModel(s || undefined, fallback, asker) };
+}
+/**
+ * Where autocomplete runs: on an API key of the account's own, only (27 Dec 2026, the owner: "i dont
+ * like to pay that bill") — it asks as one types. Never the server's key, an administrator included,
+ * and not the ChatGPT sign-in, which takes seconds an answer.
+ */
+export function completionRoute(requested: unknown, asker?: Asker): AiRoute {
+  if (typeof requested !== 'string' || !/^(openrouter|openai|anthropic):/.test(requested.trim())) throw new AiError('Autocomplete runs on your own API key: add one and choose a model in Settings ▸ AI.', 403);
+  return pickRoute(requested, config.ai.model, asker);
 }
 /** A route needs the server's OpenRouter key. */
 export const usesServerKey = (r: AiRoute) => r.provider === 'overlyx';
@@ -450,7 +459,7 @@ export async function complete(doc: OpenDoc, req: CompleteRequest, signal?: Abor
   const preamble = bd > 0 ? docText.slice(0, Math.min(bd, 1500)) : '';
   const loc = before.trim() ? locate(docText, before.slice(-400)) : null;
   const earlier = loc ? docText.slice(Math.max(bd > 0 ? bd : 0, loc.start - 3000), loc.start) : docText.slice(bd > 0 ? bd : 0, (bd > 0 ? bd : 0) + 3000);
-  const route = pickRoute(req.model, config.ai.completionModel, req.user);
+  const route = completionRoute(req.model, req.user);
   if (req.kind === 'math') {
     const user = `## Document (for context)\n${preamble}\n…\n${earlier}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n## Text around the formula\n${(req.paragraph ?? before).slice(-2000)}\n\n## The formula so far\n${req.formula ?? before + CURSOR + after}\n\nReply with the continuation at ${CURSOR} only.`;
     const reply = cleanReply(await chat([{ role: 'system', content: COMPLETE_MATH_SYSTEM }, { role: 'user', content: user }], { route, temperature: 0.1, maxTokens: 80, signal, title: 'OverLyX autocomplete' }));

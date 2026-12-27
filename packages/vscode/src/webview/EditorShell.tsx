@@ -365,7 +365,7 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
       // a layout document: the check of its text boxes against the last build (again after every build)
       refreshLayoutCheck(handle.view, () => api.layoutCheck(docId));
       rerender();
-      api.aiStatus().then(s => { editorContext.ai = s; }).catch(() => { editorContext.ai = { available: false, model: '', completionModel: '', models: [] }; });
+      api.aiStatus().then(s => { editorContext.ai = s; }).catch(() => { editorContext.ai = { available: false, model: '', models: [] }; });
       handle.view.focus();
       if (scrollRef.current) scrollRef.current.scrollTop = editorSessions.get(docId)!.scrollTop;
       performance.mark('ol:editor');

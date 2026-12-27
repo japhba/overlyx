@@ -6,7 +6,7 @@
 import { api } from '../../api';
 import { getPrefs } from '../../prefs';
 import { editorContext } from '../context';
-import { usableModel } from './servermodel';
+import { completionModel } from './servermodel';
 import { mathCursorListeners, mathFocusListeners, type LyxMathField } from '../lyxmath/field';
 
 const CURSOR = '⟦CURSOR⟧';
@@ -26,11 +26,12 @@ export function installMathAssist(): void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ctrl: AbortController | null = null;
   const cache = new Map<string, string>();
+  const enabled = () => getPrefs().aiCompleteMath && !!completionModel(getPrefs().aiCompletionModel) && !editorContext.ai?.guest;
   const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } if (ctrl) { ctrl.abort(); ctrl = null; } };
 
   const request = async (f: LyxMathField) => {
     timer = null;
-    if (!f.hasFocus() || !getPrefs().aiCompleteMath || !editorContext.ai?.available) return;
+    if (!f.hasFocus() || !enabled()) return;
     if (f.cursor.selection || f.cursor.inMacroMode() || !f.atCellEnd()) return;
     const { before, after } = f.cellLatexAround();
     if (!before.trim()) return;
@@ -46,7 +47,7 @@ export function installMathAssist(): void {
     const ac = ctrl = new AbortController();
     editorContext.aiBusy?.(true);
     try {
-      const r = await api.aiComplete(docId, { kind: 'math', before, after, formula, paragraph, model: usableModel(getPrefs().aiCompletionModel, editorContext.ai).model }, ac.signal);
+      const r = await api.aiComplete(docId, { kind: 'math', before, after, formula, paragraph, model: completionModel(getPrefs().aiCompletionModel) }, ac.signal);
       if (ac.signal.aborted) return;
       if (cache.size > 60) cache.clear();
       cache.set(key, r.text);
@@ -61,7 +62,7 @@ export function installMathAssist(): void {
   mathCursorListeners.add((f) => {
     cancel();
     if (f.ghostText) return;   // the suggestion is still on show (its beginning is being typed)
-    if (!getPrefs().aiCompleteMath || !editorContext.ai?.available) return;
+    if (!enabled()) return;
     if (!f.hasFocus() || f.cursor.selection || f.cursor.inMacroMode() || !f.atCellEnd()) return;
     timer = setTimeout(() => { void request(f); }, Math.max(150, getPrefs().aiCompleteDelay));
   });

@@ -36,7 +36,7 @@ import { ZoteroConnect } from './ZoteroConnect';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { EditorView } from 'prosemirror-view';
-import { api, type AiStatus, type AiModelInfo, type User, type UserSettings, type AdminUser, type DeletionPreview, type AdminReport, type BackupRun, type GdocsStatus, type LessWrongStatus, type AgentKeyShares, type AgentStatus } from '../api';
+import { api, type AiStatus, type User, type UserSettings, type AdminUser, type DeletionPreview, type AdminReport, type BackupRun, type GdocsStatus, type LessWrongStatus, type AgentKeyShares, type AgentStatus } from '../api';
 import { clearLocalData } from './localData';
 import { getUserPrefs, setPref, subscribePrefs, DEFAULT_PREFS, type Prefs, type ProjectPrefKey } from '../prefs';
 import { saveProjectSettings, useProjectSettings } from '../projectsettings';
@@ -53,9 +53,9 @@ import { EditorStyles } from './EditorStyles';
 import { TextStylesPanel } from './TextStyles';
 import { REWRITE_KEY } from '../editor/ai/rewrite';
 import { Dialog, uiAlert, uiConfirm } from './Dialogs';
-import { InlineModelPicker, KeyDialog, PROVIDER_LABEL, missingProviders, ownProviders, type KeyProvider } from './AgentModelPicker';
+import { InlineModelPicker, KeyDialog, PROVIDER_LABEL, missingProviders, type KeyProvider } from './AgentModelPicker';
 import { isE2eProject } from '../e2e/known';
-import { usableModel } from '../editor/ai/servermodel';
+import { usableModel, completionModel } from '../editor/ai/servermodel';
 import { speechChoices, chooseHearer, hearerLabel } from '../deliverable/speechchoice';
 import { AUTO_BUILD_CHOICES, AUTO_BUILD_DELAYS } from './pdfstatus';
 import { FOLLOW_DOCUMENT, GOOGLE_FACE, editorFace } from '../fonts/catalog';
@@ -142,32 +142,6 @@ const Switch = ({ checked, disabled, onChange, data }: { checked: boolean; disab
     <span class="set-switch-say">{checked ? 'On' : 'Off'}</span>
   </label>
 );
-
-/**
- * A model choice: the server's default, one of the offered models, or a typed-in OpenRouter id — offered
- * only where it would run (`typed`): on the server's key for an administrator, on the account's own
- * OpenRouter key (stored as `openrouter:id`) for anybody who has one; nowhere else (server ai.ts pickModel).
- */
-function ModelPicker({ value, fallback, models, onChange, pref, typed }: { value: string; fallback: string; models: AiModelInfo[]; onChange: (v: string) => void; pref: string; typed: 'server' | 'own' | null }) {
-  const own = value.startsWith('openrouter:');
-  const known = !value || models.some(m => m.id === value);
-  // (typing: "Other model id…" chosen, nothing typed yet)
-  const [typing, setTyping] = useState(false);
-  const custom = typing || !known;
-  const cur = models.find(m => m.id === (value || fallback));
-  return (
-    <div class="model-row" style="display:flex;flex-direction:column;gap:4px">
-      <select data-pref={pref} value={custom ? '__custom' : value} onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '__custom') { setTyping(true); return; } setTyping(false); onChange(v); }}>
-        <option value="">Server default{fallback ? ` (${models.find(m => m.id === fallback)?.label ?? fallback})` : ''}</option>
-        {models.map(m => <option key={m.id} value={m.id}>{m.label} — AA {m.aa ?? '?'} · {m.speed} — {m.note}</option>)}
-        {(typed || custom) && <option value="__custom">{typed === 'own' ? 'Other model id, on your OpenRouter key…' : 'Other model id…'}</option>}
-      </select>
-      {custom && <input type="text" data-pref-custom={pref} placeholder="provider/model-id (OpenRouter)" value={own ? value.slice('openrouter:'.length) : value} onInput={e => { const v = (e.target as HTMLInputElement).value.trim(); onChange(v && typed === 'own' ? `openrouter:${v}` : v); }} />}
-      {custom && own && <span class="sub">On your own OpenRouter key</span>}
-      {!custom && cur && value && <span class="sub">{cur.id}</span>}
-    </div>
-  );
-}
 
 /** Settings ▸ AI under a model picker: a choice from before that this server's key does not run (editor/ai/servermodel.ts), in plain words */
 const DroppedModel = ({ id, instead }: { id: string | null; instead: string }) => (id
@@ -272,10 +246,7 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
   // who can transcribe spoken comments: asked again as the section opens (an OpenAI key may have been added since)
   const [speech, setSpeech] = useState(ai?.speech ?? null);
   useEffect(() => { if (section === 'ai') api.aiStatus().then(s => setSpeech(s.speech ?? null)).catch(() => {}); }, [section]);
-  // a typed-in autocomplete model runs on the server's key for an administrator, else on the account's own OpenRouter key
-  const [ownOpenRouter, setOwnOpenRouter] = useState(false);
-  useEffect(() => { if (section === 'ai') void ownProviders().then(ps => setOwnOpenRouter(ps.includes('openrouter'))); }, [section]);
-  const rewriteModel = usableModel(p.aiModel, ai), completionModel = usableModel(p.aiCompletionModel, ai);
+  const rewriteModel = usableModel(p.aiModel, ai), ownCompletion = completionModel(p.aiCompletionModel);
   const modelLabel = (id: string | undefined) => (id ? ai?.models.find(m => m.id === id)?.label ?? id : 'the default');
   const deviceSpeech = typeof window !== 'undefined' && !!((window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition);
 
@@ -489,30 +460,31 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
         </div>}
       </>;
       case 'ai': return scope === 'project' && project ? <ProjectKeys project={project} name={projectName} /> : <>
-        <p class="set-desc">{ai === null ? 'Checking the server…' : ai.available ? `Available on this server — model ${ai.model}${ai.completionModel !== ai.model ? `, autocomplete ${ai.completionModel}` : ''}.` : user.isAdmin ? 'Not configured on this server: set OPENROUTER_API_KEY (deploy/secrets.env). The switches below have no effect until then.' : 'Not set up on this server yet — its administrator can turn it on. The switches below have no effect until then.'}</p>
+        <p class="set-desc">{ai === null ? 'Checking the server…' : ai.available ? `Available on this server — model ${ai.model}.` : user.isAdmin ? 'Not configured on this server: set OPENROUTER_API_KEY (deploy/secrets.env). Until then the features below need a key of your own.' : 'Not set up on this server yet — its administrator can turn it on. Until then the features below need a key of your own.'}</p>
         <h3 class="set-group">Features</h3>
-        {check('aiButton', 'Show the ✦ AI button on the toolbar', 'One button that switches autocomplete (text and formulas) on and off.')}
         {check('aiRewrite', `Ask or rewrite with AI (${REWRITE_KEY})`, 'Select text or a formula, press the key and ask about it or describe a change. Answers come in the box; a change is shown in place and applied only when you accept it.')}
-        {check('aiCompleteText', 'Autocomplete text', 'After a pause while typing, a continuation appears in grey after the caret — formulas already rendered — while ✦ AI… shows in the status bar. Tab inserts it, anything else dismisses it. Works at the end of a word or paragraph, in ordinary text.')}
-        {check('aiCompleteMath', 'Autocomplete formulas', 'The same inside formulas: a suggested continuation at the caret, Tab inserts it.')}
         {check('aiInk', 'Read handwritten formulas', `The math keyboard’s ✎ Write: what you write with a pen or a finger is read as LaTeX — a picture of it and the formula around the cursor go to the model${ai?.inkModel ? ` (${ai.inkModel})` : ''}. Nothing is inserted until you tap a reading.`)}
+        <h3 class="set-group">Model</h3>
+        <p class="set-desc">The listed models run on this server’s key; with a key of your own (the Rewrite model menu) any model of that provider. The notes are from measurements on a real paper. {kept} What is sent: your instruction and the selection together with the document’s LaTeX source (so the model knows the notation, macros, citation keys) goes to the model through the OverLyX server. Nothing is written to the document without your Accept. The switches are also in the Tools menu, so the command palette finds them.</p>
+        {/* the rewrite's picker is the ⌘J prompt's and the Agent panel's: the server's models, then your own providers */}
+        <Setting id="aiModel" label={`Rewrite (${REWRITE_KEY})`}>
+          <div data-pref="aiModel"><InlineModelPicker server={ai ?? null} value={rewriteModel.model ?? ''} onChange={v => setPref('aiModel', v)} placement="down" /></div>
+          <DroppedModel id={rewriteModel.dropped} instead={modelLabel(ai?.model)} />
+        </Setting>
+        <h3 class="set-group">Autocomplete</h3>
+        <p class="set-desc" data-completion-key>Suggests how to go on while you type. It runs on an API key of your own (OpenRouter, OpenAI or Anthropic), billed by that provider: a request goes out every few keystrokes, with the text or formula around the cursor and parts of the document. Add a key and choose a small, fast model, then switch it on.</p>
+        <Setting id="aiCompletionModel" label="Model" hint={ownCompletion ? undefined : 'Autocomplete is off until a model on your own key is chosen.'}>
+          <div data-pref="aiCompletionModel"><InlineModelPicker keysOnly server={null} value={ownCompletion ?? ''} onChange={v => setPref('aiCompletionModel', v)} placement="down" /></div>
+        </Setting>
+        {check('aiCompleteText', 'Autocomplete text', 'After a pause while typing, a continuation appears in grey after the caret — formulas already rendered — while ✦ AI… shows in the status bar. Tab inserts it, anything else dismisses it. Works at the end of a word or paragraph, in ordinary text.', !ownCompletion)}
+        {check('aiCompleteMath', 'Autocomplete formulas', 'The same inside formulas: a suggested continuation at the caret, Tab inserts it.', !ownCompletion)}
         <Setting id="aiCompleteDelay" label="Pause before suggesting" hint="How long typing must pause before a continuation is asked for." state={{ here: p.aiCompleteDelay !== DEFAULT_PREFS.aiCompleteDelay }} onReset={() => setPref('aiCompleteDelay', DEFAULT_PREFS.aiCompleteDelay)}>
           {/* (a slider with rungs, as every continuous value; whole seconds and the default named) */}
           <div class="settings-delay" data-pref="aiCompleteDelay">
             <AxisSlider name="Milliseconds" min={80} max={2000} def={DEFAULT_PREFS.aiCompleteDelay} rungs={DELAY_RUNGS} value={Math.min(2000, p.aiCompleteDelay)} onChange={v => setPref('aiCompleteDelay', Math.round(v / 10) * 10)} />
           </div>
         </Setting>
-        <h3 class="set-group">Models</h3>
-        <p class="set-desc">The listed models run on this server’s key{ai?.anyModel ? ' — and, as its administrator, any OpenRouter model id you type in' : ''}; with a key of your own (the Rewrite model menu) any model of that provider. The notes are from measurements on a real paper. {kept} What is sent: your instruction or the text around the cursor together with the document’s LaTeX source (so the model knows the notation, macros, citation keys) goes to the model through the OverLyX server. Nothing is written to the document without your Tab or Accept. The switches are also in the Tools menu, so the command palette finds them.</p>
-        {/* the rewrite's picker is the ⌘J prompt's and the Agent panel's: the server's models, then your own providers */}
-        <Setting id="aiModel" label={`Rewrite (${REWRITE_KEY})`}>
-          <div data-pref="aiModel"><InlineModelPicker server={ai ?? null} value={rewriteModel.model ?? ''} onChange={v => setPref('aiModel', v)} placement="down" /></div>
-          <DroppedModel id={rewriteModel.dropped} instead={modelLabel(ai?.model)} />
-        </Setting>
-        <Setting id="aiCompletionModel" label="Autocomplete">
-          <ModelPicker value={completionModel.model ?? ''} fallback={ai?.completionModel ?? ''} models={ai?.models ?? []} onChange={v => setPref('aiCompletionModel', v)} pref="aiCompletionModel" typed={ai?.anyModel ? 'server' : ownOpenRouter ? 'own' : null} />
-          <DroppedModel id={completionModel.dropped} instead={modelLabel(ai?.completionModel)} />
-        </Setting>
+        {check('aiButton', 'Show the ✦ AI button on the toolbar', 'One button that switches autocomplete (text and formulas) on and off.')}
         <h3 class="set-group">Spoken comments</h3>
         <Setting id="speechEngine" label="Put into words by" hint={<span data-speech-now>What you say with the comment pen’s push to talk becomes a comment on the slide. Now: {hearerLabel(chooseHearer(p.speechEngine, speech, deviceSpeech), speech)}. {kept}</span>}>
           <div class="set-choices column">{speechChoices(speech, deviceSpeech).map(c => (

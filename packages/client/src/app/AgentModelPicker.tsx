@@ -85,7 +85,7 @@ export function ConnectRows({ providers, onConnect, buttons }: { providers: Agen
   );
 }
 
-export function ModelPicker({ models, status, value, onChange, onConnect, onDisconnect, placement = 'up' }: {
+export function ModelPicker({ models, status, value, onChange, onConnect, onDisconnect, placement = 'up', keysOnly = false }: {
   models: PickerModel[];
   status: AgentStatus | null;
   /** the chosen model's key (modelKey) */
@@ -95,6 +95,8 @@ export function ModelPicker({ models, status, value, onChange, onConnect, onDisc
   onDisconnect: (p: AgentProvider) => void;
   /** where the menu opens: above the button (the panel's composer) or below it (the ⌘J prompt) */
   placement?: 'up' | 'down';
+  /** API keys only, not the ChatGPT sign-in (autocomplete) */
+  keysOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -108,8 +110,8 @@ export function ModelPicker({ models, status, value, onChange, onConnect, onDisc
     wrap.current?.querySelector('.agent-mp-item.on')?.scrollIntoView({ block: 'nearest' });
     return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true); };
   }, [open]);
-  const connected: PickerProvider[] = [...(models.some(m => providerOf(m) === 'overlyx') ? ['overlyx' as const] : []), ...connectedProviders(status)];
-  const missing = status?.enabled ? missingProviders(status) : [];
+  const connected: PickerProvider[] = [...(models.some(m => providerOf(m) === 'overlyx') ? ['overlyx' as const] : []), ...connectedProviders(status)].filter(p => !keysOnly || p !== 'chatgpt');
+  const missing = status?.enabled ? missingProviders(status).filter(p => !keysOnly || p !== 'chatgpt') : [];
   const cur = models.find(m => modelKey(m) === value);
   const several = new Set(models.map(providerOf)).size > 1;
   const pick = (m: PickerModel) => { setOpen(false); onChange(m); };
@@ -246,8 +248,6 @@ function loadOwn(fresh = false, project = ''): Promise<{ status: AgentStatus | n
 }
 /** Whether the account has a provider of its own for the inline AI (works without the server's key); loads it once when unknown. */
 export async function ownInlineAi(): Promise<boolean> { return !!(await loadOwn()).status?.authenticated; }
-/** The providers the account has connected (Settings ▸ AI: where a typed-in model id can run). */
-export async function ownProviders(): Promise<AgentProvider[]> { return connectedProviders((await loadOwn()).status); }
 
 let lastLabels = new Map<string, string>();
 /** A model's name for a stored choice (`provider:id` or a bare OpenRouter id), as the last picker listed it. */
@@ -258,9 +258,10 @@ export const inlineModelLabel = (key: string): string | undefined => lastLabels.
  * then the account's providers, as in the Agent panel. `value`: the stored choice ('' = the server's
  * default; a bare id = an OpenRouter id on the server's key); `onChange` gets `provider:id`.
  * With `agent` — a project — it picks the built-in agent's model for a question asked from the text
- * (editor/ai/rewrite.ts): no server models, the keys lent to the project too.
+ * (editor/ai/rewrite.ts): no server models, the keys lent to the project too. With `keysOnly` (and no
+ * `server`) it picks autocomplete's: the models on the account's own API keys.
  */
-export function InlineModelPicker({ server, value, onChange, placement = 'down', agent }: { agent?: string; server: ServerModels | null; value: string; onChange: (key: string) => void; placement?: 'up' | 'down' }) {
+export function InlineModelPicker({ server, value, onChange, placement = 'down', agent, keysOnly = false }: { agent?: string; keysOnly?: boolean; server: ServerModels | null; value: string; onChange: (key: string) => void; placement?: 'up' | 'down' }) {
   const [own, setOwn] = useState<{ status: AgentStatus | null; models: PickerModel[] }>({ status: null, models: [] });
   const [dialog, setDialog] = useState<AgentProvider | null>(null);
   const refresh = (fresh = false) => { void loadOwn(fresh, agent).then(setOwn); };
@@ -269,14 +270,14 @@ export function InlineModelPicker({ server, value, onChange, placement = 'down',
     id: m.id, label: m.label, description: `${m.note} — AA ${m.aa ?? '?'} · ${m.speed}`, efforts: [], defaultEffort: null, isDefault: m.id === server?.model, provider: 'overlyx',
   }));
   if (server?.model && !serverList.some(m => m.id === server.model)) serverList.unshift({ id: server.model, label: server.model, description: 'the server’s default', efforts: [], defaultEffort: null, isDefault: true, provider: 'overlyx' });
-  const models = [...serverList, ...own.models];
+  const models = [...serverList, ...own.models.filter(m => !keysOnly || providerOf(m) !== 'chatgpt')];
   const parsed = parseModelKey(value || (server?.model ? `overlyx:${server.model}` : ''), 'overlyx');
   let key = parsed ? `${parsed.provider}:${parsed.id}` : '';
   // (the agent: as its panel chooses — the stored model while it is offered, else the first connection's default)
   if (agent !== undefined && !models.some(m => modelKey(m) === key)) { const d = defaultModel(models); key = d ? modelKey(d) : ''; }
   // a choice that is no longer listed (a removed key, a typed-in OpenRouter id) stays visible as it is
   if (agent === undefined && parsed && !models.some(m => modelKey(m) === key)) models.push({ id: parsed.id, label: parsed.id, description: '', efforts: [], defaultEffort: null, isDefault: false, provider: parsed.provider });
-  lastLabels = new Map(models.map(m => [modelKey(m), m.label]));
+  lastLabels = new Map([...(keysOnly ? lastLabels : []), ...models.map(m => [modelKey(m), m.label] as const)]);
   const disconnect = async (p: AgentProvider) => {
     if (!(await uiConfirm(p === 'chatgpt' ? 'Sign Out' : 'Remove Key', p === 'chatgpt' ? 'Sign this ChatGPT account out of OverLyX’s AI (the Agent panel too)?' : `Remove your ${PROVIDER_LABEL[p]} key from OverLyX?`, { okLabel: p === 'chatgpt' ? 'Sign out' : 'Remove', danger: p !== 'chatgpt' }))) return;
     await (p === 'chatgpt' ? api.agentLogout() : api.agentRemoveKey(p)).catch(() => undefined);
@@ -285,7 +286,7 @@ export function InlineModelPicker({ server, value, onChange, placement = 'down',
   const done = () => { setDialog(null); refresh(true); };
   return (
     <>
-      <ModelPicker models={models} status={own.status} value={key} placement={placement} onChange={m => onChange(modelKey(m))} onConnect={p => setDialog(p)} onDisconnect={p => void disconnect(p)} />
+      <ModelPicker keysOnly={keysOnly} models={models} status={own.status} value={key} placement={placement} onChange={m => onChange(modelKey(m))} onConnect={p => setDialog(p)} onDisconnect={p => void disconnect(p)} />
       {dialog && createPortal(dialog === 'chatgpt'
         ? <ChatGptLoginDialog onDone={done} onClose={() => setDialog(null)} />
         : <KeyDialog provider={dialog} onDone={done} onClose={() => setDialog(null)} />, document.body)}

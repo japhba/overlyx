@@ -61,7 +61,7 @@ import { AgentPanel, askAgentAbout, showAgentThread } from './AgentPanel';
 import { AskBubbles } from './AskBubble';
 import { panelAgents } from './ExternalAgents';
 import { inlineModelLabel } from './AgentModelPicker';
-import { usableModel } from '../editor/ai/servermodel';
+import { usableModel, completionModel } from '../editor/ai/servermodel';
 import { PdfPanel, stateFromBuild, EMPTY_PDF, type PdfState } from './PdfPanel';
 import { watchBuild, type BuildWatch } from './buildwatch';
 import { E2eKeyHost } from './E2eKeys';
@@ -761,6 +761,16 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     document.addEventListener('visibilitychange', check);
     return () => { window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check); };
   }, [user?.id]);
+  /** autocomplete has a model on the person's own API key (the server's key does not pay for it) */
+  const completionReady = !!completionModel(prefs.aiCompletionModel);
+  /** switch autocomplete; without a key and model yet, Settings ▸ AI opens, where they are chosen */
+  const switchComplete = (on: boolean, keys: ('aiCompleteText' | 'aiCompleteMath')[]): boolean => {
+    for (const k of keys) setPref(k, on);
+    if (!on || completionReady) return true;
+    notify('Autocomplete runs on your own API key — add one and choose a model here');
+    setDialog({ name: 'preferences', arg: 'ai' });
+    return false;
+  };
   const agentTab = aiActivated || hasExternalAgents;
   useEffect(() => { if (!agentTab && rightTab === 'agent') setRightTab(null); }, [agentTab, rightTab]);
   // "Ask agent about this" in the editor's right-click menu: the selection pinned for the Agent panel's next message —
@@ -774,7 +784,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   // completions in flight (a small indicator in the status bar; several may overlap briefly)
   const [aiBusy, setAiBusy] = useState(0);
   useEffect(() => { editorContext.aiBusy = (on) => setAiBusy(n => Math.max(0, n + (on ? 1 : -1))); return () => { editorContext.aiBusy = undefined; }; }, []);
-  useEffect(() => { api.aiStatus().then(s => { editorContext.ai = s; setAi(s); }).catch(() => { const s = { available: false, model: '', completionModel: '', models: [] }; editorContext.ai = s; setAi(s); }); }, []);
+  useEffect(() => { api.aiStatus().then(s => { editorContext.ai = s; setAi(s); }).catch(() => { const s = { available: false, model: '', models: [] }; editorContext.ai = s; setAi(s); }); }, []);
   const [toolbars, setToolbars] = useState<ToolbarPrefs>(loadToolbarPrefs);
   useEffect(() => { localStorage.setItem('ol.toolbars', JSON.stringify(toolbars)); }, [toolbars]);
   const setToolbar = (id: ToolbarId, mode: ToolbarMode) => setToolbars(t => ({ ...t, [id]: mode }));
@@ -1952,13 +1962,13 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       { label: 'Shortcut tips after mouse actions', checked: prefs.shortcutTips, action: () => setPref('shortcutTips', !prefs.shortcutTips) },
       { sep: true },
       { label: 'AI assistance ▸', sub: [
-        { label: ai === null ? 'Checking the server…' : ai.available ? `Models: ${(m => (m && inlineModelLabel(m)) || m || ai.model)(usableModel(prefs.aiModel, ai).model)} (${REWRITE_KEY}) · ${usableModel(prefs.aiCompletionModel, ai).model || ai.completionModel} (autocomplete)` : 'Not configured on this server (OPENROUTER_API_KEY)', disabled: true },
+        { label: ai === null ? 'Checking the server…' : ai.available ? `Model: ${(m => (m && inlineModelLabel(m)) || m || ai.model)(usableModel(prefs.aiModel, ai).model)} (${REWRITE_KEY})` : 'Not configured on this server (OPENROUTER_API_KEY)', disabled: true },
         { label: 'Choose the models… (Settings)', action: () => setDialog({ name: 'preferences', arg: 'ai' }) },
         { label: 'Show the ✦ button on the toolbar (autocomplete on/off)', checked: prefs.aiButton, action: () => setPref('aiButton', !prefs.aiButton) },
         { sep: true },
         { label: `Ask or rewrite with AI (${REWRITE_KEY})`, checked: prefs.aiRewrite, action: () => setPref('aiRewrite', !prefs.aiRewrite) },
-        { label: 'Autocomplete text (ghost text, Tab inserts)', checked: prefs.aiCompleteText, action: () => setPref('aiCompleteText', !prefs.aiCompleteText) },
-        { label: 'Autocomplete formulas', checked: prefs.aiCompleteMath, action: () => setPref('aiCompleteMath', !prefs.aiCompleteMath) },
+        { label: 'Autocomplete text (ghost text, Tab inserts; your own API key)', checked: prefs.aiCompleteText && completionReady, action: () => switchComplete(!(prefs.aiCompleteText && completionReady), ['aiCompleteText']) },
+        { label: 'Autocomplete formulas (your own API key)', checked: prefs.aiCompleteMath && completionReady, action: () => switchComplete(!(prefs.aiCompleteMath && completionReady), ['aiCompleteMath']) },
         { sep: true },
         { label: aiPromptLabel(true), shortcut: REWRITE_KEY, disabled: !rewriteEnabled(), action: () => runView(v => openRewrite(v)) },
       ] },
@@ -2014,7 +2024,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   const mathExec = mathExecutor(() => activeViewRef.current ?? editorRef.current?.view);
   const mathPanels = useMathPanels(mathExec);
   const clipboard = toolbarClipboard(() => activeViewRef.current ?? editorRef.current?.view, notify);
-  const aiComplete = prefs.aiCompleteText || prefs.aiCompleteMath;
+  const aiComplete = completionReady && (prefs.aiCompleteText || prefs.aiCompleteMath);
   const docStats = useMemo(() => (view ? documentStats(view) : null), [view, docTick, selTick]);
   // The LyX toolbars (toolbars.tsx — one definition with the VS Code extension); what only the web
   // client has (files, navigation history, the outline sidebar, ink, AI, the master's PDF) goes into the slots.
@@ -2033,8 +2043,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
       tools: [
         { id: 'ink', title: inkMode && getInk().folded ? 'Margin drawing is on — click for the pens, colours and widths again' : inkMode ? 'Margin drawing is on — click to put the pen away' : 'Draw in the margins — pen, highlighter, eraser, lasso (pans sideways for more space); a pen draws on a margin right away', icon: 'ink',
           action: () => { if (inkMode && getInk().folded) setInk({ folded: false }); else setInkMode(m => !m); }, active: inkMode },
-        // the ✦ button (a preference; not where the server has no AI for this person) switches autocomplete (text + formulas) on and off
-        ...(prefs.aiButton && ai?.available ? [{ id: 'ai', title: aiComplete ? 'AI autocomplete is on — click to switch it off' : 'AI autocomplete is off — click to switch it on (ghost text after a pause while typing; Tab inserts it)', icon: 'ai', action: () => { setPref('aiCompleteText', !aiComplete); setPref('aiCompleteMath', !aiComplete); notify(!aiComplete ? 'AI autocomplete on' : 'AI autocomplete off'); }, active: aiComplete } as ToolButton] : []),
+        // the ✦ button (a preference; not for guests) switches autocomplete (text + formulas) on and off
+        ...(prefs.aiButton && !user.guest ? [{ id: 'ai', title: aiComplete ? 'AI autocomplete is on — click to switch it off' : 'AI autocomplete is off — click to switch it on (ghost text after a pause while typing; Tab inserts it)', icon: 'ai', action: () => { if (switchComplete(!aiComplete, ['aiCompleteText', 'aiCompleteMath'])) notify(!aiComplete ? 'AI autocomplete on' : 'AI autocomplete off'); }, active: aiComplete } as ToolButton] : []),
       ],
       pdf: meta?.master ? [{ id: 'pdfmaster', title: `View master document (${meta.master.split('/').pop()})`, icon: 'viewmaster', action: () => openInTab(meta.master!) }] : [],
     },

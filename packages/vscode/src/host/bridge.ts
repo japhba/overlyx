@@ -152,7 +152,7 @@ export class Bridge {
 
     /* ---- stubs the client UI expects to exist ---- */
     if (api === '/auth/me') { send(res, 200, { user: { id: 1, username: 'you', name: 'You', color: '#3b6ea5', isAdmin: false }, google: false }); return; }
-    if (api === '/ai/status') { send(res, 200, { available: false, model: '', completionModel: '', models: [] }); return; }
+    if (api === '/ai/status') { send(res, 200, { available: false, model: '', models: [] }); return; }
     if (api === '/agent/status') { send(res, 200, { enabled: false, authenticated: false }); return; }
     if (api === '/feedback/info') { send(res, 200, { enabled: false, repo: '', newIssueUrl: '', version: 'vscode', errorReports: false }); return; }
     if (api === '/settings') { send(res, 200, { settings: { allowRecopyTokens: false } }); return; }

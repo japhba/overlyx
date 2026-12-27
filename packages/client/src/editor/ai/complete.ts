@@ -23,7 +23,7 @@ import { getPrefs } from '../../prefs';
 import { editorContext, viewDocId } from '../context';
 import { nodeText } from '../cliptext';
 import { renderFragment } from './render';
-import { usableModel } from './servermodel';
+import { completionModel } from './servermodel';
 
 export interface Ghost {
   pos: number;
@@ -221,7 +221,7 @@ export function aiCompletePlugin(): Plugin<CompleteState> {
       let dirty = false;   // typing happened while a request was in flight
       const cache = new Map<string, PMJSON[]>();
       const render = makeRender(view);
-      const enabled = () => getPrefs().aiCompleteText && !!editorContext.ai?.available;
+      const enabled = () => getPrefs().aiCompleteText && !!completionModel(getPrefs().aiCompletionModel) && !editorContext.ai?.guest;
       const clearTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
       const abort = () => { clearTimer(); dirty = false; if (inflight) { inflight.ac.abort(); inflight = null; editorContext.aiBusy?.(false); } };
       const cacheKey = (ctx: CompletionContext) => getPrefs().aiCompletionModel + '|' + ctx.before.slice(-600) + ' ' + ctx.after.slice(0, 200);
@@ -261,7 +261,7 @@ export function aiCompletePlugin(): Plugin<CompleteState> {
         editorContext.aiBusy?.(true);
         let shown = false;
         try {
-          const r = await api.aiComplete(viewDocId(view), { kind: 'text', before: ctx.before, after: ctx.after, model: usableModel(getPrefs().aiCompletionModel, editorContext.ai).model }, ac.signal);
+          const r = await api.aiComplete(viewDocId(view), { kind: 'text', before: ctx.before, after: ctx.after, model: completionModel(getPrefs().aiCompletionModel) }, ac.signal);
           if (ac.signal.aborted) return;
           if (cache.size > 80) cache.clear();
           cache.set(cacheKey(ctx), r.nodes);

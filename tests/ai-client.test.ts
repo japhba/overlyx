@@ -10,7 +10,7 @@ import { schema, renderHullSource, parseFormula } from '../packages/core/src/ind
 import { completionContext } from '../packages/client/src/editor/ai/complete.ts';
 import { formulaWithCursor } from '../packages/client/src/editor/ai/mathassist.ts';
 import { injectGhost } from '../packages/client/src/editor/lyxmath/field.ts';
-import { usableModel } from '../packages/client/src/editor/ai/servermodel.ts';
+import { usableModel, completionModel } from '../packages/client/src/editor/ai/servermodel.ts';
 
 const par = (text: string, layout = 'Standard') => schema.nodes.paragraph.create({ layout, depth: 0 }, text ? schema.text(text) : undefined);
 const doc = (...pars: ReturnType<typeof par>[]) => schema.nodes.doc.create(null, pars);
@@ -86,6 +86,13 @@ describe('IDE-style suggestion handling', async () => {
     expect(typedSince(req, { pos: 14, before: 'Elsewhere now', after: '' })).toBeNull();
     expect(typedSince(req, { pos: 12, before: 'The chaos is ', after: '' })).toBeNull();   // positions and text disagree (a formula was inserted)
     expect(typedSince(req, { pos: 14, before: 'The chaos is ', after: 'changed' })).toBeNull();
+  });
+});
+
+describe('completionModel (autocomplete asks only on an own API key)', () => {
+  it('takes own keys, not the server\'s models nor the ChatGPT sign-in', () => {
+    expect(completionModel('openrouter:google/x')).toBe('openrouter:google/x');
+    for (const v of ['', 'google/gemini-2.5-flash-lite', 'overlyx:google/x', 'chatgpt:gpt-5', 'openai/gpt']) expect(completionModel(v)).toBeUndefined();
   });
 });
 
