@@ -3982,9 +3982,9 @@ blend.
   up, Forget. **Ask agent about this** in the editor's right-click menu (`editorContext.askAgent`,
   set only by a shell with the panel) pins the selection as the context of the panel's next
   message — to Codex or to an agent from elsewhere — and focuses the composer.
-  **Asked from the text** (27 Dec 2026): ⌘J, the ✦ of the bar over selected words and the right-click
-  menu open one box, *Rewrite | Ask agent* (`editor/ai/rewrite.ts`; ⌘J again switches, the choice is
-  kept). A question opens as a speech bubble beside its passage (`app/AskBubble.tsx`, web app only:
+  **Asked from the text** (27 Dec 2026): *Move to side conversation*, a box to tick in
+  the ⌘J chat (`editor/ai/rewrite.ts`; off each time, ⌘J again ticks it, always on where no model can
+  answer in the box), sends the next message to the agent, after what was said there. It opens as a speech bubble beside its passage (`app/AskBubble.tsx`, web app only:
   `editorContext.askBubble`), with follow-ups, approvals and Stop in it. It is an ordinary thread of the
   panel — the panel and the bubbles share `app/agentsession.tsx` (connection, model, one thread's
   transcript and turns) and `app/agentitems.tsx` (its entries) — listed there from the start; ⇥
@@ -4013,8 +4013,10 @@ blend.
   italics. The choice is sent as `provider:model` (`ai.ts pickRoute`; a bare id is an OpenRouter id
   on the server's key) and the request goes to that provider with the account's key (`chatOwn`);
   ⌘J works without the server's key when the account has a provider of its own. Autocomplete,
-  handwriting and repairs stay on the server's models. The ⌘J panel accepts follow-up instructions that
-  refine the shown proposal (Enter with an empty box accepts), and also works in the source view
+  handwriting and repairs stay on the server's models. The ⌘J chat goes on in its box: each message
+  is sent with the eight before it, an instruction refines the shown proposal (Enter with an empty box
+  accepts), a question is answered and leaves the proposal on offer; the conversation ends with the
+  box. It also works in the source view
   (⌘J over selected raw LaTeX proposes raw source; accepting splices it and the live apply carries
   it into the document). Autocorrect (Tools ▸ Autocorrect typos, on by default): a minor typo is
   fixed when the word is finished — dictionary-based (adjacent-swap candidates checked directly:
@@ -4033,8 +4035,9 @@ blend.
   `samp`) or formulas, and not while suggesting (the tracked typing stays as typed). The .tex file has `\textrightarrow{}` / `\textleftarrow{}` and
   `\ensuremath{\longrightarrow}` …, which the reader turns back into the characters
   (`ENSUREMATH_ARROWS`); markdown and HTML keep the characters.
-  * *Rewrite with AI* — `⌘J` / `Ctrl+J` (⌘K is the link box, as in Google Docs): select a passage — or nothing, to write at the cursor — and describe the
-    change in the small prompt under it. The passage, the instruction and the document's LaTeX
+  * *Ask or rewrite with AI* — `⌘J` / `Ctrl+J` (⌘K is the link box, as in Google Docs): select a passage — or nothing, to write at the cursor — and describe the
+    change, or ask, in the small box under it. The model decides which it was: a reply that begins
+    `⟦ANSWER⟧` is an answer (`ai.ts answerOf`), shown in the box as Markdown; any other is the replacement. The passage, the instruction and the document's LaTeX
     (for context: notation, macros, citation keys) go to the model; the reply comes back as LaTeX
     parsed into real editor nodes and is previewed *in place* — old text struck through, the
     proposal rendered after it, formulas and citations included. Enter accepts, Esc rejects,

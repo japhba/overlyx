@@ -759,7 +759,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   const agentTab = aiActivated || hasExternalAgents;
   useEffect(() => { if (!agentTab && rightTab === 'agent') setRightTab(null); }, [agentTab, rightTab]);
   // "Ask agent about this" in the editor's right-click menu: the selection pinned for the Agent panel's next message —
-  // for agents connected from elsewhere; the built-in one is asked in a bubble beside the text (⌘J, AskBubbles below)
+  // for agents connected from elsewhere; the built-in one is asked in a bubble beside the text (⌘J ▸ Move to side conversation, AskBubbles below)
   useEffect(() => {
     if (!hasExternalAgents) return;
     editorContext.askAgent = () => { setRightTab('agent'); askAgentAbout(); };
@@ -1951,7 +1951,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         { label: 'Choose the models… (Settings)', action: () => setDialog({ name: 'preferences', arg: 'ai' }) },
         { label: 'Show the ✦ button on the toolbar (autocomplete on/off)', checked: prefs.aiButton, action: () => setPref('aiButton', !prefs.aiButton) },
         { sep: true },
-        { label: `Rewrite with AI (${REWRITE_KEY})`, checked: prefs.aiRewrite, action: () => setPref('aiRewrite', !prefs.aiRewrite) },
+        { label: `Ask or rewrite with AI (${REWRITE_KEY})`, checked: prefs.aiRewrite, action: () => setPref('aiRewrite', !prefs.aiRewrite) },
         { label: 'Autocomplete text (ghost text, Tab inserts)', checked: prefs.aiCompleteText, action: () => setPref('aiCompleteText', !prefs.aiCompleteText) },
         { label: 'Autocomplete formulas', checked: prefs.aiCompleteMath, action: () => setPref('aiCompleteMath', !prefs.aiCompleteMath) },
         { sep: true },

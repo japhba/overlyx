@@ -10,7 +10,7 @@ import { cachedBib } from './bibcache.ts';
 import { setSecurityHeaders } from './security.ts';
 import { requestAiRepair, AiRepairError } from './airepair.ts';
 import { makeEmoji } from './emojimake.ts';
-import { aiStatus, aiAvailable, pickRoute, usesServerKey, rewrite as aiRewrite, complete as aiComplete, recognizeInk, transcribeSpeech, transcribeWhisper, speechOptions, pickSpeech, allow as aiAllow, AiError, selectionToTex, texToPm } from './ai.ts';
+import { aiStatus, aiAvailable, pickRoute, usesServerKey, rewrite as aiRewrite, HISTORY_MAX, complete as aiComplete, recognizeInk, transcribeSpeech, transcribeWhisper, speechOptions, pickSpeech, allow as aiAllow, AiError, selectionToTex, texToPm } from './ai.ts';
 import { linkedAi, combineVersions } from './linkedai.ts';
 import { mcpRouter } from './mcp.ts';
 import { mcpAgentRoutes, pruneAgents } from './mcpAgents.ts';
@@ -1533,7 +1533,7 @@ api.post('/ai/transcribe', async (req, res) => {
   }
 });
 
-/** ⌘K: rewrite the selected passage (or a formula) according to an instruction; the client previews the proposal. */
+/** ⌘J: a message about the selected passage (or a formula): a replacement, which the client previews, or the answer to a question. */
 api.post('/docs/*/ai/rewrite', needDoc('edit'), async (req, res) => {
   try {
     if (!atLeast(req.role, 'edit')) { res.status(403).json({ error: 'view-only' }); return; }
@@ -1545,7 +1545,7 @@ api.post('/docs/*/ai/rewrite', needDoc('edit'), async (req, res) => {
     const doc = await manager.open(docId(req));
     const ac = new AbortController();
     req.on('close', () => { if (!res.writableEnded) ac.abort(); });
-    const r = await aiRewrite(doc, { instruction: body.instruction, content: Array.isArray(body.content) ? body.content : [], layout: typeof body.layout === 'string' ? body.layout : undefined, before: typeof body.before === 'string' ? body.before : undefined, after: typeof body.after === 'string' ? body.after : undefined, model: body.model, user: req.user!, math: body.math && typeof body.math.latex === 'string' ? body.math : undefined, source: body.source && typeof body.source.text === 'string' ? { text: String(body.source.text).slice(0, 30000), before: typeof body.source.before === 'string' ? body.source.before : undefined, after: typeof body.source.after === 'string' ? body.source.after : undefined } : undefined, history: Array.isArray(body.history) ? body.history.slice(-5).map((h: any) => ({ instruction: String(h?.instruction ?? '').slice(0, 1000), tex: String(h?.tex ?? '').slice(0, 8000) })) : undefined }, ac.signal);
+    const r = await aiRewrite(doc, { instruction: body.instruction, content: Array.isArray(body.content) ? body.content : [], layout: typeof body.layout === 'string' ? body.layout : undefined, before: typeof body.before === 'string' ? body.before : undefined, after: typeof body.after === 'string' ? body.after : undefined, model: body.model, user: req.user!, math: body.math && typeof body.math.latex === 'string' ? body.math : undefined, source: body.source && typeof body.source.text === 'string' ? { text: String(body.source.text).slice(0, 30000), before: typeof body.source.before === 'string' ? body.source.before : undefined, after: typeof body.source.after === 'string' ? body.source.after : undefined } : undefined, history: Array.isArray(body.history) ? body.history.slice(-HISTORY_MAX).map((h: any) => ({ instruction: String(h?.instruction ?? '').slice(0, 1000), tex: String(h?.tex ?? '').slice(0, 8000), ...(typeof h?.answer === 'string' ? { answer: h.answer.slice(0, 8000) } : {}) })) : undefined }, ac.signal);
     res.json(r);
   } catch (e) {
     if (e instanceof AiError) { if (e.status !== 499) res.status(e.status).json({ error: e.message }); return; }

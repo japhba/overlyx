@@ -492,7 +492,7 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
         <p class="set-desc">{ai === null ? 'Checking the server…' : ai.available ? `Available on this server — model ${ai.model}${ai.completionModel !== ai.model ? `, autocomplete ${ai.completionModel}` : ''}.` : user.isAdmin ? 'Not configured on this server: set OPENROUTER_API_KEY (deploy/secrets.env). The switches below have no effect until then.' : 'Not set up on this server yet — its administrator can turn it on. The switches below have no effect until then.'}</p>
         <h3 class="set-group">Features</h3>
         {check('aiButton', 'Show the ✦ AI button on the toolbar', 'One button that switches autocomplete (text and formulas) on and off. Hidden until you enable it here.')}
-        {check('aiRewrite', `Rewrite with AI (${REWRITE_KEY})`, 'Select text or a formula, press the key and describe the change; the proposal is shown in place and applied only when you accept it.')}
+        {check('aiRewrite', `Ask or rewrite with AI (${REWRITE_KEY})`, 'Select text or a formula, press the key and ask about it or describe a change. Answers come in the box; a change is shown in place and applied only when you accept it.')}
         {check('aiCompleteText', 'Autocomplete text', 'After a pause while typing, a continuation appears in grey after the caret — formulas already rendered — while ✦ AI… shows in the status bar. Tab inserts it, anything else dismisses it. Works at the end of a word or paragraph, in ordinary text.')}
         {check('aiCompleteMath', 'Autocomplete formulas', 'The same inside formulas: a suggested continuation at the caret, Tab inserts it.')}
         {check('aiInk', 'Read handwritten formulas', `The math keyboard’s ✎ Write: what you write with a pen or a finger is read as LaTeX — a picture of it and the formula around the cursor go to the model${ai?.inkModel ? ` (${ai.inkModel})` : ''}. Nothing is inserted until you tap a reading.`)}
@@ -722,7 +722,7 @@ function ProjectKeys({ project, name }: { project: string; name: string }) {
   const set = (p: KeyProvider, on: boolean) => { setErr(''); api.agentShareKey(project, p, on).then(setShares).catch(e => setErr((e as Error).message)); };
   const addable = missingProviders(status).filter((p): p is KeyProvider => p !== 'chatgpt');
   return <>
-    <p class="set-desc">The agent (the Agent panel, and Ask agent beside the text) runs on an AI each person connects. Share an API key of yours here and everyone who can edit <b>{name}</b> can use the agent without one: in this project only, and only while they have no connection of their own.</p>
+    <p class="set-desc">The agent (the Agent panel, and side conversations beside the text) runs on an AI each person connects. Share an API key of yours here and everyone who can edit <b>{name}</b> can use the agent without one: in this project only, and only while they have no connection of their own.</p>
     {err && <div class="err">{err}</div>}
     <h3 class="set-group">Your keys</h3>
     {shares?.mine.map(k => (

@@ -1,6 +1,6 @@
 /**
- * Speech bubbles beside the text: a question asked about a passage (⌘J ▸ Ask agent, or the right-click
- * menu) opens in the margin next to it, the agent's answer streams in, and follow-ups go in the same
+ * Speech bubbles beside the text: a question asked about a passage (⌘J ▸ Move to side
+ * conversation) opens in the margin next to it, the agent's answer streams in, and follow-ups go in the same
  * box. Each is a thread of the Agent panel in another place (agentsession.tsx): it is in the panel's
  * list from the start, ⇥ shows it there, and closing the bubble leaves it there. A follow-up brings the
  * passage as it reads by then (editor/ai/ask.ts keeps where it is).

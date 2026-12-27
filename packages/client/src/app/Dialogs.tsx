@@ -825,7 +825,7 @@ export const HELP_ROWS: [string, string][] = [
     ['Ctrl+Shift+O, Ctrl+Shift+N', 'Strikeout, noun (small caps); typewriter: Edit ▸ Text style (give it a shortcut in the palette)'],
     ['Ctrl+Alt+D, Ctrl+\\', 'Reset font (clear formatting)'],
     ['Ctrl+K', 'Link: over the selected text, or change the link at the cursor — also inside formulas (an address pasted over selected text links it too)'],
-    ['Ctrl+J', 'Rewrite with AI (when switched on: Tools ▸ AI assistance)'],
+    ['Ctrl+J', 'Ask or rewrite with AI (when switched on: Tools ▸ AI assistance)'],
     ['Ctrl+;', 'Emoji keyboard (Insert ▸ Emoji…): variants to the right, search by name, Make an emoji…'],
     ['Ctrl+L', 'TeX code (ERT); in a formula: start a \\command'],
     ['Ctrl+Alt+P', 'Paragraph settings'],

@@ -2,10 +2,10 @@
  * Agent text in the Agent panel — the embedded agent's transcript and the replies of agents
  * connected from elsewhere: block structure (fenced code, tables, quotes, headings, rules —
  * app/mdblocks.ts) over running text with $…$ / \[…\] formulas, rendered through the math
- * editor's MathJax path with the project's macros (editor/macrodefs.ts projectMacroTable), `code`, **bold** and links.
+ * editor's MathJax path with the project's macros (editor/macrodefs.ts projectMacroTable), `code`, **bold**, *italic* and links.
  */
 import { useMemo, useState } from 'preact/hooks';
-import type { ComponentChildren } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import { editorContext } from '../editor/context';
 import { withoutUnknownCounting } from '@overlyx/core';
 import { renderStaticHtml } from '../editor/lyxmath/field';
@@ -40,13 +40,14 @@ function MathBit({ latex, display }: { latex: string; display: boolean }) {
 
 function inlineBits(text: string): ComponentChildren[] {
   const out: ComponentChildren[] = [];
-  const re = /\$([^$\n]+?)\$|\\\((.+?)\\\)|`([^`\n]+)`|\*\*([^*\n]+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  const re = /\$([^$\n]+?)\$|\\\((.+?)\\\)|`([^`\n]+)`|\*\*([^*\n]+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*((?![\s*])[^*\n]*[^*\s])\*(?!\w)/g;
   let last = 0, k = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) out.push(text.slice(last, m.index));
     if (m[1] !== undefined || m[2] !== undefined) out.push(<MathBit key={k++} latex={m[1] ?? m[2]} display={false} />);
     else if (m[3] !== undefined) out.push(<code key={k++}>{m[3]}</code>);
     else if (m[4] !== undefined) out.push(<b key={k++}>{m[4]}</b>);
+    else if (m[7] !== undefined) out.push(<i key={k++}>{m[7]}</i>);
     else out.push(<a key={k++} href={m[6]} target="_blank" rel="noreferrer">{m[5]}</a>);
     last = m.index + m[0].length;
   }
@@ -54,18 +55,19 @@ function inlineBits(text: string): ComponentChildren[] {
   return out;
 }
 
-/** Running text: $$…$$/\[…\] display math (also a stray fence), $…$/\(…\) inline math, `code`, **bold**, [links](https://…). */
+/** Running text: $$…$$/\[…\] display math (also a stray fence), $…$/\(…\) inline math, `code`, **bold**, *italic*, [links](https://…). */
 function FlowText({ text }: { text: string }) {
   const parts: ComponentChildren[] = [];
   const re = /```[\w-]*\n?([\s\S]*?)```|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g;
   let last = 0, k = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
-    if (m.index > last) parts.push(...inlineBits(text.slice(last, m.index)));
+    // (the line breaks around a displayed formula or code are its own margins)
+    if (m.index > last) parts.push(<Fragment key={'t' + k++}>{inlineBits(text.slice(last, m.index).replace(/^\n+/, last ? '' : '$&').replace(/\n+$/, ''))}</Fragment>);
     if (m[1] !== undefined) parts.push(<pre key={'c' + k++} class="agent-code">{m[1].replace(/\n$/, '')}</pre>);
     else parts.push(<div key={'m' + k++} class="agent-math-block"><MathBit latex={(m[2] ?? m[3]).trim()} display /></div>);
     last = m.index + m[0].length;
   }
-  if (last < text.length) parts.push(...inlineBits(text.slice(last)));
+  if (last < text.length) parts.push(<Fragment key={'t' + k++}>{inlineBits(last ? text.slice(last).replace(/^\n+/, '') : text)}</Fragment>);
   return <>{parts}</>;
 }
 

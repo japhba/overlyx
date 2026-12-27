@@ -54,7 +54,7 @@ export interface EditorContext {
   openDocs?: () => string[];
   /** "Ask agent about this" (right-click menu): pin the selection for the Agent panel's next message — set by a shell that has the panel */
   askAgent?: () => void;
-  /** ⌘J ▸ Ask agent: the question opens as a speech bubble beside its passage (app/AskBubble.tsx) — set by a shell that has the built-in agent, while AI assistance is on */
+  /** ⌘J ▸ Move to side conversation: the question opens as a speech bubble beside its passage (app/AskBubble.tsx) — set by a shell that has the built-in agent, while AI assistance is on */
   askBubble?: (r: import('./ai/ask').AskRequest) => void;
   /**
    * The web address of a file (a document's id, a `text:` / `pdf:` tab id), which the "Copy link to …"

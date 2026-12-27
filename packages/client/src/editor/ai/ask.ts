@@ -1,5 +1,5 @@
 /**
- * Questions to the built-in agent asked from the text: ⌘J's *Ask agent* (rewrite.ts) opens one as a
+ * Questions to the built-in agent asked from the text: ⌘J's *Move to side conversation* (rewrite.ts) opens one as a
  * speech bubble in the margin beside its passage (app/AskBubble.tsx, in a shell that has the agent:
  * editorContext.askBubble). Here the passages: this plugin keeps where each bubble's is while the text
  * changes — by anyone — and tints the open one's. The conversation itself is an ordinary thread of the

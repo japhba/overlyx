@@ -95,8 +95,9 @@ export interface AiSpeechOptions { whisper: 'own' | 'server' | null; gemini: boo
 export interface AiStatus { available: boolean; model: string; completionModel: string; inkModel?: string; models: AiModelInfo[]; speech?: AiSpeechOptions; /** a guest: the server's AI is for accounts (server guests.ts) */ guest?: boolean; /** the models the server's key runs for this account (the listed ones and the defaults) — any, when `anyModel` (an administrator): editor/ai/servermodel.ts */ serverModels?: string[]; anyModel?: boolean }
 /** the math keyboard's pen: the handwriting as a PNG data URL, the formula around the cursor */
 export interface AiInkRequest { image: string; before?: string; after?: string; text?: boolean; /** handwritten notes (the lasso's Convert to text): text with $…$ math, not a formula */ notes?: boolean }
-export interface AiRewriteRequest { instruction: string; content: PMJSON[]; layout?: string; before?: string; after?: string; model?: string; math?: { latex: string; display: boolean; selection?: string }; source?: { text: string; before?: string; after?: string }; history?: { instruction: string; tex: string }[] }
-export interface AiRewriteResult { tex: string; nodes: PMJSON[]; original: string }
+export interface AiRewriteRequest { instruction: string; content: PMJSON[]; layout?: string; before?: string; after?: string; model?: string; math?: { latex: string; display: boolean; selection?: string }; source?: { text: string; before?: string; after?: string }; history?: { instruction: string; tex?: string; answer?: string }[] }
+/** `answer`: a question was answered (Markdown), there is no proposal */
+export interface AiRewriteResult { tex: string; nodes: PMJSON[]; original: string; answer?: string }
 export interface AiCompleteRequest { kind: 'text' | 'math'; before: string; after: string; formula?: string; paragraph?: string; model?: string }
 export interface AiCompleteResult { text: string; nodes: PMJSON[] }
 /** two versions of a paragraph after an offline merge (editor/plugins/mergereview.ts): the current text and the offline author's */

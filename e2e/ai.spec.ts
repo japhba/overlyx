@@ -61,7 +61,7 @@ test('the right-click menu (Google Docs order): clipboard first, comment and lin
   expect(items).toContain('Clear formatting');
   expect(items).toContain('Insert');
   expect(items).toContain('Spell checking');
-  expect(items.some(t => t.startsWith('Write here with AI'))).toBe(false);   // off by default
+  expect(items.some(t => t.startsWith('Ask or write with AI'))).toBe(false);   // off by default
   // the spell-checking entry is a live switch
   await page.locator('.ctx-menu .ctx-item', { hasText: 'Spell checking' }).click();
   await expect(page.locator('.lyx-editor')).toHaveAttribute('spellcheck', 'false');

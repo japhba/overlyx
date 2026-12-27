@@ -313,10 +313,23 @@ export function documentContext(text: string, snippet: string, maxChars: number,
 
 /* ------------------------------------------------------------------ rewrite */
 
-const REWRITE_SYSTEM = `You are a writing and LaTeX assistant built into OverLyX, a WYSIWYG editor for scientific papers written in LaTeX. The user has selected a passage of their document and gives an instruction. Produce the replacement for the passage.
+/** first line of a reply that answers a question instead of replacing the passage */
+const ANSWER_MARK = '⟦ANSWER⟧';
+const OR_ANSWER = ` — or, when it asks a question and no change, ${ANSWER_MARK} on the first line and your answer after it.`;
+/** The text of a reply that is an answer, null for a replacement. */
+export function answerOf(reply: string): string | null {
+  const m = /^\s*(?:```\w*\s*)?⟦\/?ANSWER⟧[ \t:]*/i.exec(reply);
+  return m ? reply.slice(m[0].length).replace(/\s*⟦\/ANSWER⟧\s*$/i, '').trim() : null;
+}
 
-Rules:
-- Reply with the replacement LaTeX only. No explanations, no markdown fences, no quotation marks around it, no \\documentclass / \\begin{document}. Never write commentary about the passage or the task — the reply is pasted verbatim into the document.
+const REWRITE_SYSTEM = `You are a writing and LaTeX assistant built into OverLyX, a WYSIWYG editor for scientific papers written in LaTeX. The user has selected a passage of their document and writes to you about it. Mostly it is an instruction: produce the replacement for the passage. When it is a question or a remark that asks for no change to the text ("why is this low-rank?", "is this correct?", "what could I cite here?"), answer it instead.
+
+An answer:
+- Its first line is ${ANSWER_MARK} alone; the answer follows, as short as the question allows, in Markdown with math as $…$ and $$…$$, in the language of the question. Judge from the document; say so when you are not sure.
+- A wish for different text, however it is phrased ("can you shorten this?"), is an instruction, not a question.
+
+Rules for a replacement:
+- Reply with the replacement LaTeX only. No explanations, no markdown fences, no quotation marks around it, no \\documentclass / \\begin{document}. Never write commentary about the passage or the task — a reply without ${ANSWER_MARK} is pasted verbatim into the document.
 - Keep the document's conventions: its notation, its macros (a list is given), the citation keys and labels that exist in it, its language and tone. Inline math as $…$; keep display environments (equation, align, …) as in the original and preserve every \\label.
 - Change only what the instruction asks for. Do not add remarks, headings, or content the instruction does not call for.
 - If nothing is selected, the instruction asks for new text to insert at the cursor, marked ${CURSOR} in the document: write exactly that, fitting between what is before and after the marker.
@@ -334,17 +347,19 @@ export interface RewriteRequest {
   math?: { latex: string; display: boolean; selection?: string };
   /** raw .tex source selected in the source view — the reply is raw LaTeX for the file, not parsed */
   source?: { text: string; before?: string; after?: string };
-  /** follow-up: earlier proposals for the same passage, oldest first — the new instruction refines the last one */
-  history?: { instruction: string; tex: string }[];
+  /** the conversation about the passage so far, oldest first: each message with the proposal or the answer it got */
+  history?: { instruction: string; tex?: string; answer?: string }[];
 }
-export interface RewriteResult { tex: string; nodes: PMJSON[]; original: string }
+/** how many earlier messages of the inline conversation the model is given */
+export const HISTORY_MAX = 8;
+export interface RewriteResult { tex: string; nodes: PMJSON[]; original: string; /** a question was answered (Markdown): there is no proposal */ answer?: string }
 
-/** The follow-up section of the prompt: the proposals so far; the instruction refines the last one. */
-function historySection(history: RewriteRequest['history']): string {
-  const h = (history ?? []).filter(x => x && typeof x.tex === 'string').slice(-5);
+/** The follow-up section of the prompt: the conversation so far; an instruction refines the last proposal. */
+export function historySection(history: RewriteRequest['history']): string {
+  const h = (history ?? []).filter(x => x && (x.tex || x.answer)).slice(-HISTORY_MAX);
   if (!h.length) return '';
-  return h.map((x, i) => `\n\n## Your proposal ${i + 1} for this passage (instruction: ${String(x.instruction ?? '').slice(0, 400)})\n${x.tex.slice(0, 4000)}`).join('')
-    + '\n\nThe user follows up: apply the new instruction to your LAST proposal above (the original passage still says where the replacement goes).';
+  return '\n\n# The conversation about this passage so far' + h.map((x, i) => `\n\n## The user, ${i + 1}\n${String(x.instruction ?? '').slice(0, 1000)}\n\n## ${x.answer ? `Your answer ${i + 1}\n${x.answer.slice(0, 4000)}` : `Your proposal ${i + 1} for this passage\n${x.tex!.slice(0, 4000)}`}`).join('')
+    + `\n\nThe user follows up.${h.some(x => !x.answer) ? ' A new instruction applies to your LAST proposal above (the original passage still says where the replacement goes).' : ''}`;
 }
 
 export async function rewrite(doc: OpenDoc, req: RewriteRequest, signal?: AbortSignal): Promise<RewriteResult> {
@@ -362,15 +377,19 @@ export async function rewrite(doc: OpenDoc, req: RewriteRequest, signal?: AbortS
       if (loc) context = documentContext(docText.slice(0, loc.end) + CURSOR + docText.slice(loc.end), CURSOR, 120000, false);
     }
     const what = sel.trim() ? `## The selected source to replace\n\`\`\`latex\n${sel.slice(0, 12000)}\n\`\`\`` : `## Nothing is selected — write new source for the cursor, marked ${CURSOR}`;
-    const user = `## Document (.tex source, for context; the selection is marked ${SEL_OPEN} … ${SEL_CLOSE} when present)\n${context}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n${what}${historySection(req.history)}\n\n## Instruction\n${instruction}\n\nReply with the raw LaTeX replacement only — it goes verbatim into the .tex file (no fences, no commentary, no \\documentclass unless the selection contained one).`;
-    const reply = cleanReply(await chat([{ role: 'system', content: REWRITE_SYSTEM }, { role: 'user', content: user }], { route, signal, title: 'OverLyX rewrite' }));
+    const user = `## Document (.tex source, for context; the selection is marked ${SEL_OPEN} … ${SEL_CLOSE} when present)\n${context}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n${what}${historySection(req.history)}\n\n## Instruction\n${instruction}\n\nReply with the raw LaTeX replacement only — it goes verbatim into the .tex file (no fences, no commentary, no \\documentclass unless the selection contained one)${OR_ANSWER}`;
+    const said = await chat([{ role: 'system', content: REWRITE_SYSTEM }, { role: 'user', content: user }], { route, signal, title: 'OverLyX rewrite' }), answer = answerOf(said);
+    if (answer !== null) return { tex: '', nodes: [], original: sel, answer };
+    const reply = cleanReply(said);
     return { tex: reply, nodes: [], original: sel };
   }
   if (req.math) {
     const original = req.math.selection ?? req.math.latex;
     const context = documentContext(docText, req.math.latex, 60000);
-    const user = `## Document (for context)\n${context}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n## The formula being edited (${req.math.display ? 'display' : 'inline'} math)\n${req.math.latex}\n\n## Part of it to replace\n${original}${historySection(req.history)}\n\n## Instruction\n${instruction}\n\nReply with LaTeX math only (no $ or \\[ delimiters, no environment unless the part to replace contains one), the replacement for the part.`;
-    const reply = cleanReply(await chat([{ role: 'system', content: REWRITE_SYSTEM }, { role: 'user', content: user }], { route, signal, title: 'OverLyX rewrite' }));
+    const user = `## Document (for context)\n${context}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n## The formula being edited (${req.math.display ? 'display' : 'inline'} math)\n${req.math.latex}\n\n## Part of it to replace\n${original}${historySection(req.history)}\n\n## Instruction\n${instruction}\n\nReply with LaTeX math only (no $ or \\[ delimiters, no environment unless the part to replace contains one), the replacement for the part${OR_ANSWER}`;
+    const said = await chat([{ role: 'system', content: REWRITE_SYSTEM }, { role: 'user', content: user }], { route, signal, title: 'OverLyX rewrite' }), answer = answerOf(said);
+    if (answer !== null) return { tex: '', nodes: [], original, answer };
+    const reply = cleanReply(said);
     return { tex: reply.replace(/^\$+|\$+$/g, '').trim(), nodes: [], original };
   }
   const original = selectionToTex(doc, req.content, req.layout);
@@ -380,8 +399,10 @@ export async function rewrite(doc: OpenDoc, req: RewriteRequest, signal?: AbortS
     const loc = locate(docText, req.before.slice(-300));
     if (loc) context = documentContext(docText.slice(0, loc.end) + CURSOR + docText.slice(loc.end), CURSOR, 160000, false);
   }
-  const user = `## Document (for context; the passage to replace is marked)\n${context}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n## Passage to replace\n${original || '(empty — insert new text at the cursor)'}${historySection(req.history)}\n\n## Instruction\n${instruction}\n\nReply with the replacement for the passage only.`;
-  const reply = cleanReply(await chat([{ role: 'system', content: REWRITE_SYSTEM }, { role: 'user', content: user }], { route, signal, title: 'OverLyX rewrite' }));
+  const user = `## Document (for context; the passage to replace is marked)\n${context}\n\n## Macros known to the document\n${macros.join('\n') || '(none)'}\n\n## Passage to replace\n${original || '(empty — insert new text at the cursor)'}${historySection(req.history)}\n\n## Instruction\n${instruction}\n\nReply with the replacement for the passage only${OR_ANSWER}`;
+  const said = await chat([{ role: 'system', content: REWRITE_SYSTEM }, { role: 'user', content: user }], { route, signal, title: 'OverLyX rewrite' }), answer = answerOf(said);
+  if (answer !== null) return { tex: '', nodes: [], original, answer };
+  const reply = cleanReply(said);
   let nodes: PMJSON[] = [];
   try { nodes = texToPm(doc, reply); } catch (e) { throw new AiError(`The reply could not be parsed as LaTeX: ${(e as Error).message}`); }
   return { tex: reply, nodes, original };

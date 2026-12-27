@@ -18,6 +18,7 @@ http.createServer((req, res) => {
       const instruction = m ? m[1].trim() : '';
       if (sys.includes('autocomplete engine') && sys.includes('formula')) reply = '+ \\frac{\\sigma^{2}}{2} g^{2}';
       else if (sys.includes('autocomplete engine')) reply = ' is governed by the largest Lyapunov exponent $\\lambda_{1}$.';
+      else if (instruction.endsWith('?')) reply = `⟦ANSWER⟧\nBecause a *small* initialization learns the strongest mode first:\n\n$$\\dot{s} = 2 s (\\sigma - s)$$\n\nWeaker modes, with smaller $\\sigma$, arrive **later**.`;
       else if (user.includes('## The formula being edited')) reply = instruction.includes('fail') ? '' : '\\frac{\\alpha}{\\beta} + \\sqrt{x}';
       else if (user.includes('## The selected source to replace') || user.includes('write new source for the cursor')) reply = user.includes('## Your proposal') ? `\\textit{refined source (${instruction})}` : `\\textbf{rewritten source (${instruction})}`;
       else if (user.includes('## Your proposal')) reply = `Refined (${instruction}): the gain $g$ rules the chaotic transition.`;

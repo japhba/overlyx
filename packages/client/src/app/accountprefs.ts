@@ -42,7 +42,7 @@ export const SYNCED_LABELS: Record<string, string> = {
   'pref.showResolvedComments': 'Resolved comments in the text', 'pref.autoBuild': 'Build the PDF automatically', 'pref.autoBuildDelay': 'Wait before building',
   'pref.shortcutTips': 'Shortcut tips', 'ls.ol.theme': 'Theme', 'pref.darkPages': 'Smart invert of documents and PDFs', 'pref.darkLayouts': 'Smart invert of slides and layouts', 'pref.invertFigures': 'Smart invert of figures',
   'pref.darkTone': 'Text tone of the dark theme', 'ls.ol.customColors': 'Custom colours', 'ls.ol.recentFonts': 'Recently used fonts',
-  'pref.aiButton': 'The ✦ AI button', 'pref.aiRewrite': 'Rewrite with AI', 'pref.aiCompleteText': 'Autocomplete text', 'pref.aiCompleteMath': 'Autocomplete formulas',
+  'pref.aiButton': 'The ✦ AI button', 'pref.aiRewrite': 'Ask or rewrite with AI', 'pref.aiCompleteText': 'Autocomplete text', 'pref.aiCompleteMath': 'Autocomplete formulas',
   'pref.aiCompleteDelay': 'Pause before suggesting', 'pref.aiModel': 'Rewrite model', 'pref.aiCompletionModel': 'Autocomplete model',
   'pref.aiInk': 'Read handwritten formulas', 'pref.speechEngine': 'Spoken comments put into words by',
   'pref.boardGrid': 'Whiteboard grid', 'pref.boardGridSize': 'Whiteboard grid size', 'pref.boardSnap': 'Snap to the whiteboard grid', 'pref.boardPointers': 'Others\' pointers on whiteboards',
