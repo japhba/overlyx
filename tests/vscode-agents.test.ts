@@ -73,6 +73,7 @@ describe('local tools: document files edited as tracked changes', () => {
     expect(text).toContain('Another paragraph   with odd   spacing that nobody touches.');
     expect(text).toContain('\\DeclareRobustCommand{\\lyxadded}');   // the markup's definitions, in the OverLyX block
     expect(r.now_reads).toContain('\\lyxadded{Claude Code}');
+    expect(text).not.toMatch(/"tracking_changes":\s*"true"/);   // the document stays in Editing: what the user types next is not tracked
     // a follow-up edit may quote the passage without the markup
     const again = await editDocument('main.tex', { old_text: 'quick red fox jumps', new_text: 'quick red fox leaps' }, lc(dir, 'Codex'));
     expect(again.ok).toBe(true);

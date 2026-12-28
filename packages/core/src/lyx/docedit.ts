@@ -13,7 +13,7 @@
  * passage may be quoted with or without the tracked-change markup (\lyxadded / \lyxdeleted
  * wrappers) the source contains, and with different whitespace.
  */
-import { addAuthor, lyxAuthorId, setHeaderValue, getPreamble, type LyxDocument, type Paragraph, type Item } from './ast.ts';
+import { addAuthor, lyxAuthorId, getPreamble, type LyxDocument, type Paragraph, type Item } from './ast.ts';
 import { mergeLyx, mergeInPlace, type RegionMerge } from './merge.ts';
 import { trackDiff, changeStats } from './trackdiff.ts';
 import { writeParagraph, writeParagraphs } from './writer.ts';
@@ -72,7 +72,8 @@ export function applyTrackedSource(doc: EditableDoc, before: string, after: stri
   // … and then the difference to the live document as the agent's tracked changes
   const authorId = lyxAuthorId(author, '');
   addAuthor(target.header, authorId, author, '');
-  setHeaderValue(target.header, 'tracking_changes', 'true');
+  // (the document's mode stays as it is: \tracking_changes is everybody's Editing / Suggesting switch,
+  // and set here it turned what people typed after an agent's edit into tracked changes, for good)
   const as = { author: authorId, time: Math.floor(Date.now() / 1000) };
   target.body = trackDiff(ours.body, target.body, as);
   direct.push(...dropUncompilableDeletions(doc, target, authorId));

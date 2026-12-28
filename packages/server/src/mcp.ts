@@ -46,7 +46,7 @@ import { randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
 import {
   itemText, paragraph, textItem, insetItem, textInset, addAuthor, lyxAuthorId, fontsEqual,
-  setHeaderValue, diffText, commentHeader, formatTimestamp, parseHeader, parseThread, trackDiff, changeStats,
+  diffText, commentHeader, formatTimestamp, parseHeader, parseThread, trackDiff, changeStats,
   splitDocId, type LyxDocument, type Item, type TextInset, type Paragraph,
 } from '@overlyx/core';
 import { replaceInSource } from './docedit.ts';
@@ -340,11 +340,10 @@ const FRAGMENT_MAX = 256 * 1024;
 const DOC_MAX = 20_000_000;
 const FILE_MAX = 4 * 1024 * 1024;
 
-/** Register the agent (`author`: how it signs, mcpAgents.ts agentLabel) as a change-tracking author and switch tracking on. */
+/** Register the agent (`author`: how it signs, mcpAgents.ts agentLabel) as a change-tracking author. The document's own mode (\tracking_changes: Editing or Suggesting for everybody) is left as it is. */
 function beginTracking(lyx: LyxDocument, author: string): { authorId: number; time: number } {
   const authorId = lyxAuthorId(author, '');
   addAuthor(lyx.header, authorId, author, '');
-  setHeaderValue(lyx.header, 'tracking_changes', 'true');
   return { authorId, time: Math.floor(Date.now() / 1000) };
 }
 

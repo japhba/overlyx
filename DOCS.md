@@ -5479,7 +5479,8 @@ Google fonts (`\olfont`), which the server would have to put into the build; XeT
 * **Mode switch: Editing · Suggesting · Viewing** (`app/EditModeSwitch.tsx`, both shells — the web
   client at the right end of the first toolbar row, as in Google Docs; the VS Code webview in its
   top bar): Suggesting is change tracking — a setting of the document (`\tracking_changes`), so it
-  is on for everyone editing it, and Editing turns it off; Viewing makes only this browser's
+  is on for everyone editing it, and Editing turns it off (an agent's tracked edit leaves the setting
+  as it is: until 28 Dec 2026 it switched it on, and people's own typing was tracked from then on); Viewing makes only this browser's
   editors read-only (the same path as a view-only share, which shows Viewing with the other two
   disabled). Under *Show changes*: all changes, only additions, only deletions, unchanged text
   only — the review toolbar's insertion / deletion filter, applied to every editor of the combined

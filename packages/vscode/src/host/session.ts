@@ -32,6 +32,12 @@ export class DocSession {
   appliedForm: DocumentModel | null = null;
   private disposed = false;
   private diskText: string;
+  /**
+   * The texts written into the TextDocument since the file was last in step with it. VS Code saves by
+   * itself while one types: its write can land after the next update is in the document, and the file
+   * then holds one of these — our own earlier text, not somebody's change (see readDisk).
+   */
+  private unsaved: string[] = [];
   /** the TextDocument text the webview's model was last derived from (parseCurrent) */
   private synced = '';
   /** file-side forms of the models the webview may name as its base (see baseDocument) */
@@ -214,6 +220,14 @@ export class DocSession {
     if (reopened) { this.document = await vscode.workspace.openTextDocument(this.document.uri); this.behind = false; }
     let disk = this.readFile();
     if (disk === this.diskText) return reopened;
+    // Our own save arriving late: merged as an outside change, what was typed since became tracked
+    // changes (both "sides" had changed the paragraph). Unsaved typing goes on from it.
+    if (this.document.isDirty && !this.behind) {
+      const at = this.unsaved.findLastIndex(t => t === disk || sameDocumentText(disk, t, this.ctx, this.relPath));
+      if (at >= 0) { this.diskText = disk; this.unsaved.splice(0, at); return reopened; }
+      // (half written: VS Code empties the file, then fills it)
+      if (this.unsaved.some(t => t.startsWith(disk))) return reopened;
+    }
     // Let VS Code reload a clean file itself: a WorkspaceEdit would mark it dirty while
     // leaving VS Code's saved-file timestamp behind, causing a false save conflict.
     const dirty = this.document.isDirty;
@@ -235,6 +249,7 @@ export class DocSession {
     }
     await this.replaceText(text);
     this.diskText = disk;
+    this.unsaved = text === disk ? [] : [text];
     // a save of our own text (auto save, Ctrl+S) changes the disk but not the document: nothing to push
     const changed = reopened || this.document.getText() !== this.synced;
     if (changed) this.parseCurrent();
@@ -313,6 +328,8 @@ export class DocSession {
     const edit = new vscode.WorkspaceEdit();
     edit.replace(this.document.uri, new vscode.Range(0, 0, this.document.lineCount, 0), text);
     if (!await vscode.workspace.applyEdit(edit)) { this.lastWritten = null; throw new Error('VS Code could not apply the document edit'); }
+    this.unsaved.push(text);
+    if (this.unsaved.length > 40) this.unsaved.shift();
   }
 
   /**
@@ -365,6 +382,7 @@ export class DocSession {
     edit.replace(this.document.uri, new vscode.Range(0, 0, this.document.lineCount, 0), text);
     if (!await vscode.workspace.applyEdit(edit)) throw new Error('VS Code could not apply the source edit');
     this.lastWritten = text;
+    this.unsaved.push(text);
     return this.parseCurrent();
   }
 

@@ -229,3 +229,37 @@ describe('a snapshot arriving while one types at the end of a paragraph', () => 
     expect(merged).toContain('changed by an agent');
   });
 });
+
+describe('VS Code\'s own save landing while one types on', () => {
+  const type = async (from: string, to: string) => { const u = model(to); await session.applyPmUpdate(u.pmDoc, u.headerLines, model(from)); };
+  const one = withPars({ 1: 'Second paragraph, typed' }), two = withPars({ 1: 'Second paragraph, typed in VS' }), three = withPars({ 1: 'Second paragraph, typed in VS Code.' });
+
+  it('is not an outside change: the typing stays plain text', async () => {
+    session.author = 'Ada Lovelace';
+    let tracked = 0;
+    session.onTracked = () => { tracked++; };
+    doc.isDirty = true;
+    await type(initial, one);
+    const saving = doc.text;   // the auto save starts here …
+    await type(one, two);
+    fs.writeFileSync(doc.uri.fsPath, '');   // … empties the file, …
+    expect(await session.syncFromDisk()).toBe(false);
+    fs.writeFileSync(doc.uri.fsPath, saving);   // … and writes the text it started with
+    await type(two, three);
+    expect(doc.text).toContain('typed in VS Code.');
+    expect(doc.text).not.toMatch(/\\lyx(added|deleted)\{/);
+    expect(tracked).toBe(0);
+    // a real change of the file afterwards is still merged
+    fs.writeFileSync(doc.uri.fsPath, saving.replace('Fourth paragraph.', 'Fourth paragraph, changed by an agent.'));
+    expect(await session.syncFromDisk()).toBe(true);
+    expect(doc.text).toContain('typed in VS Code.');
+    expect(doc.text).toContain('changed by an agent');
+  });
+
+  it('different words of one paragraph changed on both sides: both kept, nothing tracked', () => {
+    const ada = { id: lyxAuthorId('Ada Lovelace', ''), name: 'Ada Lovelace' };
+    const merged = textOf(mergeModels(model(initial), model(withPars({ 1: 'Second paragraph. Typed on.' })), model(withPars({ 1: 'The second paragraph.' })), ada));
+    expect(merged).toContain('The second paragraph. Typed on.');
+    expect(merged).not.toContain('"change"');
+  });
+});

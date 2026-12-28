@@ -1,4 +1,4 @@
-import { lyxToPm, mergeLyx, mergeApart, pmToLyxBody, schema, trackDiff, addAuthor, writeParagraphs, type LyxDocument, type PMJSON } from '@overlyx/core';
+import { lyxToPm, mergeLyx, mergeApart, merge3, pmToLyxBody, schema, trackDiff, addAuthor, writeParagraphs, type LyxDocument, type PMJSON } from '@overlyx/core';
 
 /** A snapshot is also the base against which the next editor change is interpreted. */
 export interface DocumentModel { pmDoc: PMJSON; headerLines: string[] }
@@ -87,21 +87,22 @@ export interface ChangeAuthor { id: number; name: string }
 /**
  * `ours` (the editor's, not yet in the file) merged with `theirs` (the file, changed meanwhile by
  * the synced clone, an agent, git): each side's changes kept where they touch different paragraphs
- * (mergeApart). Where both changed the same paragraph the file's version is the text, and — with
- * `author` — ours is laid over it as that author's tracked change (as the server does for a synced
- * clone's, docedit.ts applySyncedSource): accept it and the paragraph is ours, reject it and it is the
- * file's; nothing is lost. Without an author ours is `dropped` (the caller keeps a draft and says so).
+ * (mergeApart), and within a paragraph where they touch different words (merge3). Where both changed
+ * the same words the file's version is the text, and — with `author` — ours is laid over it as that
+ * author's tracked change: accept it and the words are ours, reject it and they are the file's;
+ * nothing is lost. Without an author ours is `dropped` (the caller keeps a draft and says so).
  */
 export function mergeWithFile(base: LyxDocument, ours: LyxDocument, theirs: LyxDocument, author?: ChangeAuthor | null): { merged: LyxDocument; dropped: boolean; tracked: boolean } {
   const merged = mergeLyx(base, ours, theirs, mergeApart);
   if (!droppedOurs(base, ours, merged)) return { merged, dropped: false, tracked: false };
+  const words = merge3(base.body, theirs.body, ours.body);
+  if (!words.conflicts) return { merged: { ...merged, body: words.live }, dropped: false, tracked: false };
   if (!author) return { merged, dropped: true, tracked: false };
-  // the same merge with ours winning the paragraphs both changed; the difference is ours, tracked
-  const oursWins = mergeLyx(base, ours, theirs, (b, o, t) => mergeApart(b, t, o));
-  oursWins.header = { ...oursWins.header, lines: [...oursWins.header.lines] };
-  addAuthor(oursWins.header, author.id, author.name, '');
-  oursWins.body = trackDiff(merged.body, oursWins.body, { author: author.id, time: Math.floor(Date.now() / 1000) });
-  return { merged: oursWins, dropped: false, tracked: true };
+  // only the words both changed are tracked: ours over the file's
+  const header = { ...merged.header, lines: [...merged.header.lines] };
+  addAuthor(header, author.id, author.name, '');
+  const body = trackDiff(words.live, words.offline, { author: author.id, time: Math.floor(Date.now() / 1000) });
+  return { merged: { ...merged, header, body }, dropped: false, tracked: true };
 }
 
 /** Keep independent pending edits when a newer host snapshot arrives (a paragraph both changed: see mergeWithFile). */
