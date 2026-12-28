@@ -21,7 +21,8 @@ let nextReply = '';
 let failNext = false;
 const stub = express();
 stub.use(express.json({ limit: '10mb' }));
-stub.post('/chat/completions', (req, res) => {
+stub.get('/v1/key', (_req, res) => { res.json({ data: {} }); });   // the key's check
+stub.post(['/chat/completions', '/v1/chat/completions'], (req, res) => {
   if (req.headers.authorization !== 'Bearer test-key') { res.status(401).json({ error: 'bad key' }); return; }
   if (failNext) { failNext = false; res.status(500).json({ error: 'down' }); return; }
   lastRequest = req.body;
@@ -32,10 +33,17 @@ await new Promise<void>(r => stubServer.listen(0, '127.0.0.1', r));
 const port = (stubServer.address() as { port: number }).port;
 process.env.OPENROUTER_API_URL = `http://127.0.0.1:${port}`;
 process.env.OPENROUTER_API_KEY = 'test-key';
+process.env.OVERLYX_LLM_UPSTREAM_OPENROUTER = `http://127.0.0.1:${port}`;   // the account's own key goes to the stub too
 process.env.OVERLYX_AI_MODEL = 'google/gemini-test';
 
 const ai = await import('../packages/server/src/ai.ts');
 const { manager } = await import('../packages/server/src/docs.ts');
+const { createUser } = await import('../packages/server/src/auth.ts');
+const { setKey } = await import('../packages/server/src/agentkeys.ts');
+// autocomplete runs on an account's own key only (ai-server-models.test.ts)
+const ada = createUser('ada', 'Ada', 'pw');
+await setKey(ada.id, 'openrouter', 'test-key');
+const OWN = { model: 'openrouter:google/gemini-test', user: { id: ada.id } };
 
 afterAll(() => { stubServer.close(); rmSync(ROOT, { recursive: true, force: true }); });
 
@@ -150,7 +158,7 @@ describe('rewrite', () => {
 describe('complete', () => {
   it('text: keeps a leading space, returns inline nodes with rendered math', async () => {
     nextReply = 'The Lyapunov exponent of the network is $\\lambda = \\log g$.';
-    const r = await ai.complete(doc, { kind: 'text', before: 'The Lyapunov exponent', after: '' });
+    const r = await ai.complete(doc, { kind: 'text', before: 'The Lyapunov exponent', after: '', ...OWN });
     expect(r.text).toBe(' of the network is $\\lambda = \\log g$.');
     expect(r.nodes[0]).toEqual({ type: 'text', text: ' ' });
     expect(r.nodes.map(n => n.type)).toEqual(['text', 'text', 'math_inline', 'text']);
@@ -162,17 +170,17 @@ describe('complete', () => {
   });
   it('text: an echoed cursor marker is dropped', async () => {
     nextReply = '⟦CURSOR⟧ grows with $g$.';
-    const r = await ai.complete(doc, { kind: 'text', before: 'The exponent', after: '' });
+    const r = await ai.complete(doc, { kind: 'text', before: 'The exponent', after: '', ...OWN });
     expect(r.text).toBe(' grows with $g$.');
   });
   it('text: an empty / whitespace reply means no suggestion', async () => {
     nextReply = '   \n';
-    const r = await ai.complete(doc, { kind: 'text', before: 'Introduction', after: '' });
+    const r = await ai.complete(doc, { kind: 'text', before: 'Introduction', after: '', ...OWN });
     expect(r).toEqual({ text: '', nodes: [] });
   });
   it('math: strips delimiters, no nodes', async () => {
     nextReply = '$+ \\sigma^{2} g^{2}$';
-    const r = await ai.complete(doc, { kind: 'math', before: '', after: '', formula: '\\lambda = \\log g ⟦CURSOR⟧', paragraph: 'We study the Lyapunov exponent' });
+    const r = await ai.complete(doc, { kind: 'math', before: '', after: '', formula: '\\lambda = \\log g ⟦CURSOR⟧', paragraph: 'We study the Lyapunov exponent', ...OWN });
     expect(r).toEqual({ text: '+ \\sigma^{2} g^{2}', nodes: [] });
     expect(lastRequest.messages[0].content).toContain('formula');
     expect(lastRequest.messages[1].content).toContain('\\lambda = \\log g ⟦CURSOR⟧');
@@ -196,7 +204,7 @@ describe('sentenceSoFar / stripOverlap (the reply repeats the sentence up to the
   it('a sentence written twice is stripped twice; a reply cut mid-word ends at a word boundary', async () => {
     expect(ai.stripOverlap('Works converge to processes.', 'Works converge to processes. Works converge to processes. This extends it.')).toBe(' This extends it.');
     nextReply = 'The exponent grows with the gain and with the variance of the weights of the netw';
-    const r = await ai.complete(doc, { kind: 'text', before: 'The exponent', after: '' });
+    const r = await ai.complete(doc, { kind: 'text', before: 'The exponent', after: '', ...OWN });
     expect(r.text).toBe(' grows with the gain and with the variance of the weights of the');
   });
   it('infers the space after a sentence end when nothing was repeated, and nothing else', () => {
@@ -215,7 +223,7 @@ describe('model choice', () => {
     expect(ai.pickModel('bad/../id', 'x/y')).toBe('x/y');
     expect(ai.pickModel(undefined, 'x/y')).toBe('x/y');
     nextReply = 'The exponent grows.';
-    await ai.complete(doc, { kind: 'text', before: 'The exponent', after: '', model: 'openai/gpt-5.4-nano' });
+    await ai.complete(doc, { kind: 'text', before: 'The exponent', after: '', model: 'openrouter:openai/gpt-5.4-nano', user: OWN.user });
     expect(lastRequest.model).toBe('openai/gpt-5.4-nano');
     await ai.rewrite(doc, { instruction: 'x', content: [], model: 'anthropic/claude-haiku-4.5' });
     expect(lastRequest.model).toBe('anthropic/claude-haiku-4.5');
