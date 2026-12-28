@@ -8,7 +8,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { parseTex, writeTex } from '../packages/core/src/tex/index.ts';
 import { writeMarkdown, parseMarkdown } from '../packages/core/src/md/index.ts';
 import { lyxToPmNode } from '../packages/core/src/convert.ts';
-import { sliceSource, setSourceWriter } from '../packages/client/src/editor/clipsource.ts';
+import { sliceSource, clipboardText, setSourceWriter } from '../packages/client/src/editor/clipsource.ts';
+import { EditorState, TextSelection } from 'prosemirror-state';
 import { isCodeHtml } from '../packages/client/src/editor/cliphtml.ts';
 import { LYX_LAYOUTS } from './lyxlib.ts';
 
@@ -47,6 +48,24 @@ describe('copy as source', () => {
     pm.descendants((n, pos) => { if (at < 0 && n.isText && n.text!.startsWith('Some ')) at = pos; return at < 0; });
     const text = sliceSource(pm.slice(at + 5, at + 18), 'p/doc.tex', header)!;
     expect(text).toBe('\\emph{word} and \\textbf{bold}');
+  });
+
+  it('copies words of a heading, a footnote or a table cell without what is around them', () => {
+    const src = parseTex('\\documentclass{article}\n\\begin{document}\n\\section{Intro words}\nText\\footnote{Foot note.} and\n\n\\begin{tabular}{ll}\none thing & two\\\\\n\\end{tabular}\n\\end{document}\n', { layoutDir: LYX_LAYOUTS }).doc;
+    const doc = lyxToPmNode(src);
+    const copy = (from: string, len = from.length) => {
+      let at = -1;
+      doc.descendants((n, pos) => { if (at < 0 && n.isText && n.text!.includes(from)) at = pos + n.text!.indexOf(from); return at < 0; });
+      expect(at).toBeGreaterThan(0);
+      const state = EditorState.create({ doc, selection: TextSelection.create(doc, at, at + len) });
+      return clipboardText(state.selection.content(), { state, dom: { dataset: { docId: 'p/doc.tex' } } } as never);
+    };
+    expect(copy('Intro')).toBe('Intro');
+    expect(copy('Intro words')).toBe('\\section{Intro words}');
+    expect(copy('Foot')).toBe('Foot');
+    expect(copy('Foot note.')).toBe('Foot note.');
+    expect(copy('thing')).toBe('thing');
+    expect(copy('one thing')).toBe('one thing');
   });
 
   it('writes markdown in a markdown document', () => {

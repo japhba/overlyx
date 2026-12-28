@@ -14,9 +14,9 @@
  * there, and for what they do not write (cells selected in a table), the copy is cliptext.ts's
  * plain text as before.
  */
-import { Plugin } from 'prosemirror-state';
+import { Plugin, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import type { Slice } from 'prosemirror-model';
+import type { Fragment, Slice } from 'prosemirror-model';
 import { pmToLyxBody, resolveChanges, isMarkdownPath, type LyxDocument, type Paragraph, type Item, type PMJSON } from '@overlyx/core';
 import { ySyncPluginKey } from './collab';
 import { viewDocId } from './context';
@@ -70,6 +70,27 @@ function withoutComments(pars: Paragraph[]): Paragraph[] {
 }
 
 /**
+ * The paragraphs a selection lies in. Its slice carries everything around them — a word selected in a
+ * table cell came as the table with that one cell, one in a footnote as the footnote, and so was copied.
+ */
+function innermost(slice: Slice): Fragment {
+  let { content, openStart, openEnd } = slice, pars = content;
+  while (openStart > 0 && openEnd > 0 && content.childCount === 1) {
+    content = content.firstChild!.content; openStart--; openEnd--;
+    if (openStart > 0 && openEnd > 0 && content.firstChild?.type.name === 'paragraph') pars = content;
+  }
+  return pars;
+}
+
+/** a part of one paragraph selected: only its words (`slice` has the paragraph around them: words of a heading were copied as a heading) */
+function wordsOnly(slice: Slice, view: EditorView): Slice {
+  const sel = view.state.selection;
+  if (!(sel instanceof TextSelection) || sel.empty || !sel.$from.sameParent(sel.$to)) return slice;
+  if (sel.$from.parentOffset === 0 && sel.$to.parentOffset === sel.$to.parent.content.size) return slice;
+  return slice.eq(sel.content()) ? view.state.doc.slice(sel.from, sel.to) : slice;
+}
+
+/**
  * The selection `slice` as the source of the document `view` shows, or null where it has none or
  * its writer is not loaded yet.
  */
@@ -78,7 +99,7 @@ export function sliceSource(slice: Slice, docId: string, header: string[]): stri
   const write = kind && writers[kind];
   if (!write || !slice.content.size) return null;
   try {
-    let blocks = (slice.content.toJSON() ?? []) as PMJSON[];
+    let blocks = (innermost(slice).toJSON() ?? []) as PMJSON[];
     // a part of one paragraph: its text, written as a paragraph of the body (a heading's words copy as words)
     if (slice.content.firstChild!.isInline) blocks = [{ type: 'paragraph', attrs: { layout: 'Standard' }, content: blocks }];
     if (blocks.some(b => b.type !== 'paragraph')) return null;   // table cells (rows): their text, tab-separated
@@ -95,7 +116,8 @@ export function sliceSource(slice: Slice, docId: string, header: string[]): stri
 
 /** the editors' `clipboardTextSerializer` (editor/assembly.ts): the source, else plain text */
 export function clipboardText(slice: Slice, view: EditorView): string {
-  return sliceSource(slice, viewDocId(view), headerLines(view)) ?? sliceText(slice);
+  const s = wordsOnly(slice, view);
+  return sliceSource(s, viewDocId(view), headerLines(view)) ?? sliceText(s);
 }
 
 /** loads the writer of the document's source when something is selected (ready by the time it is copied) */

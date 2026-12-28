@@ -3,7 +3,7 @@
  * with the LyX-style math editor (editor/lyxmath). Formulas render statically first and become
  * editable fields when they come into view or are hovered/clicked.
  */
-import type { Node as PMNode } from 'prosemirror-model';
+import { Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
 import { dragFromAtom, shiftClickAt } from '../plugins/dragselect';
 import type { Decoration, EditorView, NodeView } from 'prosemirror-view';
@@ -265,6 +265,16 @@ function selectOutOf(view: EditorView, getPos: () => number | undefined, dir: st
   try { view.dispatch(view.state.tr.setSelection(TextSelection.between(view.state.doc.resolve(back ? pos + size : pos), view.state.doc.resolve(back ? pos : pos + size))).scrollIntoView()); } catch { /* gone */ }
 }
 
+/** The formula on the clipboard as the document copies one that is selected: its source, and OverLyX's own HTML. */
+function copyFormula(view: EditorView, getPos: () => number | undefined, data: DataTransfer) {
+  const pos = getPos();
+  const node = pos === undefined ? null : view.state.doc.nodeAt(pos);
+  if (!node) return;
+  const { dom, text } = view.serializeForClipboard(new Slice(Fragment.from(node), 0, 0));
+  data.setData('text/html', dom.innerHTML);
+  data.setData('text/plain', text);
+}
+
 /**
  * A drag left the formula: continue as a document drag with the formula selected whole (LyX's
  * undispatched mouse motion). When the pointer comes back into the formula the field resumes its
@@ -416,6 +426,7 @@ export class MathInlineView implements NodeView {
       onDragOut: (ev, reenter) => dragOutOf(this.view, this.getPos, ev, reenter),
       onShiftClick: ev => shiftClickAt(this.view, ev.clientX, ev.clientY),
       onSelectOut: dir => selectOutOf(this.view, this.getPos, dir),
+      onCopyWhole: data => copyFormula(this.view, this.getPos, data),
       onCommand: k => {
         // `$$` typed: the (empty) inline formula becomes a display formula, the cursor stays inside
         if (k !== '$$') return;
@@ -637,6 +648,7 @@ export class MathDisplayView implements NodeView {
       onDragOut: (ev, reenter) => dragOutOf(this.view, this.getPos, ev, reenter),
       onShiftClick: ev => shiftClickAt(this.view, ev.clientX, ev.clientY),
       onSelectOut: dir => selectOutOf(this.view, this.getPos, dir),
+      onCopyWhole: data => copyFormula(this.view, this.getPos, data),
       onCommand: key => { if (key === 'n') this.toggleNumbering(); },
     });
     (f as any)._macroKey = key;

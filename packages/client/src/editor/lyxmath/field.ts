@@ -55,6 +55,8 @@ export interface FieldOptions {
   onShiftClick?: (ev: MouseEvent) => void;
   /** a Shift+arrow hit the formula's edge: the selection continues outside, formula taken whole */
   onSelectOut?: (dir: MoveOutDirection) => void;
+  /** Ctrl/⌘+C with nothing selected in the formula: the formula itself onto the clipboard, as the document copies it */
+  onCopyWhole?: (data: DataTransfer) => void;
 }
 
 export interface MathImageContext { project?: string | null; docDir?: string }
@@ -754,8 +756,17 @@ export class LyxMathField {
     // macOS Chrome fires the composition's final input event with isComposing already false
     // (inputType insertCompositionText) before compositionend — it must not be typed a second time.
     input.addEventListener('input', ev => { const ie = ev as InputEvent; if (ie.isComposing || ie.inputType === 'insertCompositionText') return; const v = input.textContent; if (v) { input.textContent = ''; this.typed(v); } });
-    input.addEventListener('copy', ev => { ev.preventDefault(); ev.clipboardData?.setData('text/plain', this.cursor.selection ? this.cursor.grabSelection() : ''); });
-    input.addEventListener('cut', ev => { ev.preventDefault(); if (!this.cursor.selection || this.readOnly) return; ev.clipboardData?.setData('text/plain', this.cursor.grabSelection()); this.snapshot('cut'); this.cursor.eraseSelection(); this.commit(); });
+    // (a copy or cut event cancelled without data empties the clipboard: with nothing selected the copy
+    // is the whole formula — a click on a formula puts the cursor in it — and a cut does nothing)
+    input.addEventListener('copy', ev => {
+      if (!ev.clipboardData) return;
+      if (this.cursor.selection) ev.clipboardData.setData('text/plain', this.cursor.grabSelection());
+      else if (this.isEmpty()) return;
+      else if (this.opts.onCopyWhole) this.opts.onCopyWhole(ev.clipboardData);
+      else ev.clipboardData.setData('text/plain', this.latex);
+      ev.preventDefault();
+    });
+    input.addEventListener('cut', ev => { if (!this.cursor.selection || this.readOnly) return; ev.preventDefault(); ev.clipboardData?.setData('text/plain', this.cursor.grabSelection()); this.snapshot('cut'); this.cursor.eraseSelection(); this.commit(); });
     input.addEventListener('paste', ev => { ev.preventDefault(); if (this.readOnly) return; const t = ev.clipboardData?.getData('text/plain') ?? ''; if (!t) return; this.snapshot('paste'); this.cursor.paste(stripMathDelims(t)); this.commit(); });
     // mouse (InsetMathNest::lfunMousePress / Motion / Release)
     this.dom.addEventListener('mousedown', ev => this.press(ev));
