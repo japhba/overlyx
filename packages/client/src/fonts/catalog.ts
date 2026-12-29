@@ -88,7 +88,7 @@ export const EDITOR_FACES: EditorFace[] = [
   served('plex', 'IBM Plex Serif', 'IBM’s corporate serif', 'stix2'),
   served('pl46', 'PL46', 'a Polish typeface of 1946 (no italic)', 'newcm'),
   // (OverLyX's own sans-serif, the interface's font: fonts/anodyne, declared by its anodyne.css, variable)
-  { id: 'anodyne', label: 'Anodyne', hint: 'OverLyX’s sans-serif: clear I l 1 and O 0, maths symbols, weights 100–900, grade', text: `Anodyne, ${CM}`, math: 'anodyne', xHeight: 0.536 },
+  { id: 'anodyne', label: 'Anodyne', hint: 'OverLyX’s sans-serif: clear I l 1 and O 0, maths symbols, weights 100–900, grade', text: `Anodyne, ${CM}`, math: 'anodyne', xHeight: 0.524 },
   served('fira', 'Fira Sans', 'sans-serif; typewriter Fira Mono', 'fira', { mono: '"OLT fira mono"' }),
   served('lato', 'Lato', 'sans-serif', 'fira'),
   served('notosans', 'Noto Sans', 'sans-serif, for every script', 'fira'),
@@ -112,7 +112,7 @@ export const MATH_FONTS: MathFont[] = [
   { id: 'euler', label: 'Euler', hint: 'Hermann Zapf’s upright AMS Euler letters', xHeight: 0.46, capHeight: 0.683 },
   { id: 'fira', label: 'Fira Math', hint: 'sans-serif, Fira Sans', xHeight: 0.527, capHeight: 0.689 },
   // (OverLyX's conversion of Anodyne's MATH table: scripts/build-mathjax-font.py)
-  { id: 'anodyne', label: 'Anodyne', hint: 'sans-serif, Anodyne: OverLyX’s own (Noto Sans Math’s design)', xHeight: 0.536, capHeight: 0.714 },
+  { id: 'anodyne', label: 'Anodyne', hint: 'OverLyX’s sans-serif with matching mathematical alphabets', xHeight: 0.524, capHeight: 0.729 },
   // (OverLyX's conversion of Lete Sans Math 0.63: Panacea's formulas, in the editor as in the PDF — core xfont.ts)
   { id: 'letesans', label: 'Lete Sans Math', hint: 'sans-serif, Lato’s design: Panacea’s formulas', xHeight: 0.506, capHeight: 0.716 },
   // (New Computer Modern with sans-serif letters: editor/lyxmath/mathfonts.ts; beamer slides draw their formulas so)

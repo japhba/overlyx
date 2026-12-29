@@ -569,7 +569,10 @@ class Builder:
         else:
             ic = src.ic.get(name) if (name and spec.outline is None) else None
             if ic is None:
-                ic = max(0, b[2] - adv) if b else 0
+                # The cap of Anodyne's radical overlaps the rule. Treating this
+                # as italic correction moves the radicand past the overlap.
+                join = cp == 0x221A and self.args.id == 'anodyne'
+                ic = max(0, b[2] - adv) if b and not join else 0
             ic = self.em(ic)
         if adv == 0 and b and cp in COMBINING:
             center = src.ta[name] + spec.dx if name in src.ta else (b[0] + b[2]) / 2
@@ -1184,7 +1187,7 @@ class Builder:
         rf = 1.25                               # MathJax's rule_factor
         m = f'mjx-math.{self.prefix}-N'
         em = lambda v: num(v) + 'em' if num(v) != '0' else '0'
-        return {
+        styles = {
             f'{m} mjx-frac': {'vertical-align': em(a - 1.5 * t)},
             f'{m} mjx-frac[type="d"]': {'vertical-align': em(a - 3.5 * t)},
             f'{m} mjx-nstrut': {'height': em(P['num2'] - a - 1.5 * t), 'vertical-align': em(-(P['num2'] - a - 1.5 * t))},
@@ -1200,6 +1203,25 @@ class Builder:
             f'{m} mjx-prescripts': {'padding-left': em(P['scriptspace'])},
             f'{m} mjx-scripts': {'padding-right': em(P['scriptspace'])},
         }
+        if self.args.id == 'anodyne':
+            # The cap and the bar need one common top edge and one thickness.
+            # MathJax sets an inline width of 1.25 times the rule height. CSS
+            # borders round down, so allow half a pixel at ordinary screen sizes.
+            rule = P['surd_height']
+            sqrt = f'{m} mjx-sqrt'
+            styles[sqrt]['padding-top'] = em(rule)
+            # End the six fixed caps just beyond the inner edge of the arm
+            # (.665em vs .661em). On assemblies, trim to the vertical stem.
+            # Start the bar .050em inside that cut to absorb pixel rounding.
+            # The negative margin cancels the padding and keeps the base in place.
+            stem = self.chars['-ext'][0x221A][0]
+            inset = self.em(stem.adv - stem.bounds()[2])
+            for selector, trim in ((sqrt, .2 * rule), (sqrt + '.mjx-tall', inset)):
+                join = trim + .7 * rule
+                styles[f'{selector} > mjx-surd'] = {'clip-path': f'inset(0 {em(trim)} -1em -1em)'}
+                styles[f'{selector} > mjx-box'] = {'padding-left': em(join), 'margin-left': em(-join)}
+            styles[f'{sqrt} > mjx-box']['border-top-width'] = f'calc({em(rule)} + .5px) !important'
+        return styles
 
     def write_chtml(self, variants, exportname, fname, dynamic_defs, cls, pkg):
         P = self.prefix
@@ -1361,6 +1383,10 @@ class Builder:
         })
         fb.setupOS2(sTypoAscender=asc, sTypoDescender=desc, sTypoLineGap=0, usWinAscent=max(asc, 0),
                     usWinDescent=max(-desc, 0), fsSelection=0x40, achVendID='    ')
+        # Anodyne's four source faces share their embedding permissions.
+        # FontBuilder otherwise marks even these OFL subsets Preview & Print.
+        if self.args.id == 'anodyne':
+            fb.font['OS/2'].fsType = self.M.font['OS/2'].fsType
         fb.setupPost(keepGlyphNames=False)
         # the source's dates, not the time of the build: the same input gives the same files
         fb.font['head'].created = fb.font['head'].modified = self.M.font['head'].modified

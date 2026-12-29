@@ -1,57 +1,57 @@
 # Anodyne
 
-OverLyX's sans-serif (0.400), published on its own at https://github.com/japhba/anodyne (with a demo page,
-https://japhba.github.io/anodyne/): the interface's font, an editor face (Settings ▸ Editor ▸ Text font), a deck
-font, and a font documents can name (`\setsansfont{Anodyne}`, `\setmathfont{Anodyne}`, a markdown
-document's `sansfont:`, the toolbar's font list). SIL Open Font License 1.1 (`OFL.txt`).
+[Anodyne](https://github.com/japhba/anodyne) is the OverLyX sans serif.
+The [specimen](https://japhba.github.io/anodyne/) shows the family and
+the [root examples](https://japhba.github.io/anodyne/?math=roots#math-lab)
+let you try its OpenType math layout. Anodyne builds on Tim Gordon’s
+Lisnoti, Noto Sans, Noto Sans Math and TeX Gyre Heros. See the
+[source and licence notes](https://github.com/japhba/anodyne#sources-and-licence)
+and the [SIL Open Font License 1.1 and notices](OFL.txt).
 
-Anodyne is a fork of [Lisnoti](https://github.com/Lisnoti/Lisnoti) 2.006 by Tim Gordon, itself Noto
-Sans with the characters that get confused in maths, science and code redrawn (I l 1, O 0, the
-operators on one maths axis, brackets, α), Noto Sans Math's formula machinery in the same file (an
-OpenType MATH table) and many more symbols. "Lisnoti" is a Reserved Font Name, so a changed version
-needs another name. What Anodyne changes:
+## Which files the app uses
 
-- **Weight, 100–900** (`wght`), one variable font per style. Glyphs Lisnoti kept from Noto Sans use
-  Noto Sans's own masters (Thin, Bold, Black; Noto's avar, so every weight is Noto's design). Glyphs
-  Lisnoti redrew or added use Lisnoti Bold as their 700 master, made point-compatible with the
-  Regular: contours matched, nodes aligned along each contour, the other master's extra nodes
-  inserted at the same arc-length fraction, each run refitted as a cubic and converted with cu2qu's
-  multi-master conversion (as fontmake does); Thin and Black extrapolated at Noto's stem ratios. About
-  5 % (rare symbols whose Bold has other contours) are emboldened point by point instead.
-- **Width, 62.5–100** (`wdth`): Noto Sans's own condensed masters for the glyphs Lisnoti kept from
-  Noto; Lisnoti's redrawn and added glyphs squeezed to Noto's width at each weight master, their stems
-  brought back horizontally to Noto's condensed stems (no condensed drawing of them exists).
-- **Grade, −100–150** (`GRAD`): the stems of weight 400+GRAD at the widths of 400, so text darkens or
-  lightens without moving. OverLyX takes 25 off in the dark theme and lets each browser set its own
-  (Settings ▸ Appearance ▸ Text grade).
-- **Features Lisnoti dropped but kept the glyphs of**: small capitals (`smcp`, `c2sc`, for `\textsc`
-  and small-caps headings), old-style, proportional, tabular and lining figures (the zero stays
-  slashed), case forms (not for figures and the maths-axis brackets), the Greek alternates (`ss06`,
-  `ss07`), and Noto Sans Math's dotless i and j for accents (`dtls`).
-- **Formulas at Computer Modern's proportions** (0.3): TeX's MATH constants, the tall delimiters drawn
-  again the way Computer Modern's sizes grow.
-- **Maths choices** (0.4): upright integrals (`ss02`), slanted inequalities (`ss03`), compact set
-  symbols (`ss04`), vertical negation strokes (`ss05`), an oval empty set (`cv01`), a lowered bar on ℏ
-  (`cv02`), e.g. `\setmathfont{Anodyne}[StylisticSet={2,3}]`; every axis varies the maths too.
+| Version | Files | Used by |
+| --- | --- | --- |
+| 0.802 | `tex/Anodyne-{Regular,Italic,Bold,BoldItalic}.ttf` | LuaLaTeX, including `\setmainfont{Anodyne}` and `\setmathfont{Anodyne}` |
+| 0.802 | `packages/client/src/fonts/@mathjax/mathjax-anodyne-font` | MathJax in the editor when Anodyne is the selected math font |
+| 0.700 | `web/` and the Latin faces embedded in `packages/core/src/html/scientific-fonts.ts` | Interface, editor text, decks and frames |
+| 0.700 | `tex/AnodyneVariable{,-Italic}.ttf` | `\olfont` with a custom weight, width or grade |
 
-Files: `web/` the variable fonts as woff2 by Unicode range with `anodyne.css` (the client imports it;
-the server serves the same files to decks and frames). `tex/`, for LuaLaTeX (the server copies them
-into a build that names Anodyne), without the Indic, Thai and CJK shaping Lisnoti carries:
-- `Anodyne-{Regular,Bold,Italic,BoldItalic}.ttf`, static, normal width, grade 0, with the MATH table:
-  what a plain `\setmainfont{Anodyne}` / `\setmathfont{Anodyne}` finds by name;
-- `AnodyneVariable{,-Italic}.ttf`, family "Anodyne Variable": the text as a variable font, which
-  `\olfont` takes for any weight, width and grade (core fontface.ts).
+The static files are the release’s TeX subsets. They carry the OpenType
+`MATH` table, the seven Latin and Greek stylistic sets (`ss08` to `ss14`)
+and the mathematical Unicode characters. For example, `ss10` sets
+ordinary Latin and Greek letters in Fraktur. The mathematical options
+include upright integrals (`ss02`), slanted inequalities (`ss03`), compact
+set symbols (`ss04`), vertical negations (`ss05`), an oval empty set
+(`cv01`) and a lowered bar on ℏ (`cv02`).
 
-LuaTeX caches a font the first time a build loads it; Anodyne's faces take ~0.8 GB each to cache, all
-at once more than a build may use (2.5 GB), so a build first loads each face its HOME has not cached,
-one per run (googlefonts.ts `houseFontWarmups`). With the caches, a document using all of it takes
-~1.3 GB.
+The editor uses `scripts/build-mathjax-font.py` to convert the static
+faces into MathJax metrics and WOFF2 glyphs. The WOFF2 files retain the
+source font’s embedding permissions (`OS/2.fsType`) and licence notices.
+The radical’s cap extends
+past its advance to meet the rule. In the Anodyne conversion that
+overhang contributes no italic correction. For a tall root, the rule
+begins inside the vertical stem. The overlap absorbs pixel rounding
+without extending past the left edge. These adjustments apply only
+to Anodyne. TeX reads the original `MATH` values directly.
 
-Anodyne is built in its own repository, https://github.com/japhba/anodyne (editable UFO masters,
-`make release`); this folder holds what OverLyX serves of its release. To update it, pull that
-repository and run `scripts/anodyne/install.sh <its checkout>`: it copies the web files, makes the
-TeX files and regenerates the MathJax font (`packages/client/src/fonts/@mathjax/mathjax-anodyne-font`)
-and the decks' embedded faces (`packages/core/src/html/scientific-fonts.ts`).
+## Update the fonts
 
-Keep the Unicode ranges of Anodyne's `sources/build.py` (`WEB_RANGES`) and
-`packages/server/src/googlefonts.ts` (`ANODYNE_RANGES`) the same.
+Use the Python dependencies pinned by the Anodyne checkout. To update
+MathJax and the four static TeX faces together, run
+
+~~~sh
+scripts/anodyne/install.sh /path/to/anodyne --math-only
+~~~
+
+This also refreshes `OFL.txt`. Omit `--math-only` to refresh the web
+fonts, variable TeX files and embedded deck faces as well. Keep the
+Unicode ranges in Anodyne’s `sources/build.py` (`WEB_RANGES`) and
+`packages/server/src/googlefonts.ts` (`ANODYNE_RANGES`) in sync.
+
+The server warms the LuaTeX cache one face at a time
+(`houseFontWarmups` in `googlefonts.ts`). The larger variable text
+files in the newer family exceeded the 2.5 GB per-build memory budget
+during a cold load. Keep the current variable text files together until
+a new subset fits that budget. Grade adjustments for text remain
+available under Settings ▸ Appearance ▸ Text grade.

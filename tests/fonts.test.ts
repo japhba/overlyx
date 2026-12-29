@@ -133,6 +133,36 @@ describe('editor faces', () => {
     expect(mathFont('nonsense').id).toBe('newcm');
   });
 
+  it('joins the rule to all six Anodyne radicals and the tall assembly', async () => {
+    const { MathJaxAnodyneFont } = await import('../packages/client/src/fonts/@mathjax/mathjax-anodyne-font/chtml.js');
+    const font = new MathJaxAnodyneFont();
+    const root = 0x221a, sizes = font.getDelimiter(root).sizes!;
+    expect(sizes).toHaveLength(6);
+    for (const [i, size] of sizes.entries()) {
+      const variant = font.getSizeVariant(root, i);
+      const [h, d, , options] = font.getChar(variant, root);
+      expect(h + d).toBeCloseTo(size, 3);
+      expect(options?.ic ?? 0, variant).toBe(0);
+    }
+    const styles = font.styles, sqrt = 'mjx-math.ANOD-N mjx-sqrt';
+    expect(parseFloat(String(styles[sqrt]['padding-top']))).toBe(font.params.surd_height);
+    expect(styles[sqrt + ' > mjx-box']['border-top-width']).toContain('.071em');
+    // Keep the start of the bar inside the ink and the base in its original position.
+    for (const [prefix, advance, outside, inside] of [
+      [sqrt, .679, .611, .661], [sqrt + '.mjx-tall', .866, .658, .731],
+    ] as const) {
+      const box = styles[prefix + ' > mjx-box'];
+      const inset = String(styles[prefix + ' > mjx-surd']['clip-path']).split(' ')[1];
+      const margin = parseFloat(String(box['margin-left']));
+      expect(parseFloat(String(box['padding-left']))).toBe(-margin);
+      expect(advance + margin).toBeGreaterThan(outside);
+      expect(advance + margin).toBeLessThan(inside);
+      expect(advance - parseFloat(inset)).toBeCloseTo(inside, 2);
+    }
+    expect(mathFont('anodyne').xHeight).toBe(font.params.x_height);
+    expect(mathFont('anodyne').capHeight).toBe(font.getChar('normal', 0x48)[0]);
+  });
+
   it('"Matching the text font" is the MathJax font closest in style; formulas are sized to the text\'s x-height', () => {
     expect(resolvedMathFont('match', 'cm').id).toBe('newcm');
     expect(resolvedMathFont('match', 'garamond').id).toBe('pagella');
