@@ -704,6 +704,13 @@ export class MathDisplayView implements NodeView {
   private offWide: (() => void) | null = null;
   private scheduleRelayout() { cancelAnimationFrame(this.relayoutRaf); this.relayoutRaf = requestAnimationFrame(() => this.relayout()); }
 
+  /**
+   * The text column's width here, the same whether or not the block is spilling into the margin
+   * (relayout): what decides on spilling must not change with it, or the formula jumps between the
+   * two layouts for ever. (The parent's width is not it: a list item's includes its indentation.)
+   */
+  private columnWidth(): number { return this.dom.clientWidth + (parseFloat(this.dom.style.marginLeft) || 0); }
+
   /** Wide formulas: size the middle grid track to the content and centre the whole block on the text
    *  column, letting it overflow symmetrically into the margins — as far as the ruler's second track
    *  allows (editor/widecontent.ts), never past the page's left edge. */
@@ -721,7 +728,7 @@ export class MathDisplayView implements NodeView {
     const content = this.contentEl();
     const contentW = Math.ceil(content.scrollWidth + 8);
     const shifted = dom.style.gridTemplateColumns !== '';
-    const avail = shifted ? dom.parentElement!.clientWidth : dom.clientWidth;
+    const avail = this.columnWidth();
     const metaW = this.metaEl.offsetWidth;
     const need = contentW + metaW + 10;
     this.layoutNumbers();
@@ -766,7 +773,7 @@ export class MathDisplayView implements NodeView {
     const latex = this.field?.latex ?? this.lastLatex;
     if (this.breakableFor !== latex) { const h = this.hull(); this.breakable = h.rows.length === 1 && h.ncols === 1; this.breakableFor = latex; }
     if (!this.breakable || !this.dom.isConnected) return undefined;
-    const avail = this.dom.style.gridTemplateColumns ? this.dom.parentElement!.clientWidth : this.dom.clientWidth;
+    const avail = this.columnWidth();
     if (!avail) return undefined;
     const room = wideRoom(this.dom, avail) - 2 * (this.metaEl.offsetWidth + 14) - 8;
     const box = (this.field?.dom ?? this.staticEl ?? this.dom).querySelector('mjx-container') ?? this.field?.dom ?? this.staticEl ?? this.dom;

@@ -1153,9 +1153,10 @@ html[data-theme="dark"] { --cm-accent: #f4c03c; --cm-chip-bg: #8a6b12; --cm-chip
    breakWidth): an inline box in the node view's grid, not MathJax's own centred block */
 .lyx-editor mjx-container[jax="CHTML"][display="true"] { display: inline-block; margin: 0; padding: 0; min-width: 0; }
 .lyx-math-display .lm-field.display { grid-column: 2; display: inline-block; min-width: 4em; max-width: none; text-align: center; justify-self: center; }
-.lyx-math-display { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 0.6em; position: relative; margin: 0.5em 0; width: 100%; box-sizing: border-box; }
+/* (the number's column never gets narrower than the number: its width decides where a long formula breaks, math.ts breakWidth, so it must not depend on the formula's) */
+.lyx-math-display { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center; column-gap: 0.6em; position: relative; margin: 0.5em 0; width: 100%; box-sizing: border-box; }
 .lyx-math-display .eq-left { grid-column: 1; }
-.lyx-math-display .eq-meta { grid-column: 3; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 100%; }
+.lyx-math-display .eq-meta { grid-column: 3; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .lyx-math-display .eq-number { font-family: var(--editor-font); white-space: pre; text-align: right; color: var(--fg2); }
 .lyx-math-display .eq-number.per-row { position: static; white-space: normal; min-width: 2.2em; height: 1px; }
 .lyx-math-display .eq-number.per-row > span { position: absolute; right: 0; transform: translateY(-50%); white-space: pre; }
