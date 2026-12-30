@@ -58,6 +58,7 @@ import { Toolbar } from '@client/app/Toolbar';
 import { buildOutline, Outline, type OutlineItem } from '@client/app/Outline';
 import { Comments } from '@client/app/Comments';
 import { StatusBar, type Status } from '@client/app/StatusBar';
+import { leaveByJump, offerJumpBack, returnToJump } from '@client/app/jumpback';
 import { SourcePane, cursorLine, docBlocks, blockPos, cursorContext } from '@client/app/SourcePane';
 import { PaneSwitch } from '@client/app/PaneSwitch';
 import { PaneDividers } from '@client/app/PaneDividers';
@@ -422,6 +423,8 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
         case 'metadataChanged': metaReload(); break;
         case 'navigate': {
           showPane('doc');
+          if (m.back) { const { id, what } = m.back; offerJumpBack(what, () => vscode.postMessage({ type: 'jumpBack', id })); }
+          if (m.returning) returnToJump();
           if (m.label !== undefined) gotoLabelIn(v, m.label);
           else if (m.heading !== undefined) {
             const heading = buildOutline(v.state.doc, false).filter(item => sectionLevel(item.layout) !== null)[m.heading];
@@ -577,16 +580,16 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
     editorContext.notify = notify;
     editorContext.openDialog = (name, arg) => setDialog({ name, arg });
     editorContext.openInsetDialog = (v, pos) => { v.focus(); onSelection(v); if (pos !== undefined) setDialog({ name: 'inset', arg: pos }); };
-    editorContext.openInTab = (id, opts) => vscode.postMessage({ type: 'openDoc', id, goto: opts?.goto, heading: opts?.heading });
+    editorContext.openInTab = (id, opts) => vscode.postMessage({ type: 'openDoc', id, goto: opts?.goto, heading: opts?.heading, jump: leaveByJump() });
     editorContext.separateDocument = { label: 'Open in new editor tab', open: id => vscode.postMessage({ type: 'openDoc', id, beside: true }) };
     // a link of an article's page (or of an HTML block) to another file of the project: opened in VS Code
-    setProjectPathOpener((project, path) => vscode.postMessage({ type: 'openDoc', id: `${project}/${path}` }));
+    setProjectPathOpener((project, path) => vscode.postMessage({ type: 'openDoc', id: `${project}/${path}`, jump: leaveByJump() }));
     editorContext.gotoLabel = (name, from) => {
       const v = from ?? handleRef.current?.view;
       if (v && gotoLabelIn(v, name)) return;
       for (const candidate of allViews()) if (candidate !== v && gotoLabelIn(candidate, name)) return;
       const l = editorContext.meta?.labels.find(x => x.name === name);
-      if (l?.file && editorContext.project) { vscode.postMessage({ type: 'openDoc', id: `${editorContext.project}/${l.file}`, goto: name }); return; }
+      if (l?.file && editorContext.project) { vscode.postMessage({ type: 'openDoc', id: `${editorContext.project}/${l.file}`, goto: name, jump: leaveByJump() }); return; }
       notify(`Label “${name}” not found`, 'error');
     };
     editorContext.ui = {

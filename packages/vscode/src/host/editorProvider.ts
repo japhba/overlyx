@@ -32,7 +32,7 @@ export interface ProviderDeps {
   cancelBuild(docId: string): void;
   openPdfPanel(docId: string): void;
   postToPdf(docId: string, msg: unknown): void;
-  openDoc(root: string, rel: string, opts?: { goto?: string; heading?: number; beside?: boolean }): void;
+  openDoc(root: string, rel: string, opts?: { goto?: string; heading?: number; beside?: boolean; back?: { id: string; what: string }; returning?: boolean }): void;
 }
 
 /**
@@ -285,7 +285,13 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
         case 'syncTarget': this.deps.postToPdf(session.docId, { type: 'syncTarget', target: msg.target }); break;
         case 'openDoc': {
           const rel = msg.id.startsWith(project + '/') ? msg.id.slice(project.length + 1) : msg.id;
-          this.deps.openDoc(root, rel, { goto: msg.goto, heading: msg.heading, beside: msg.beside });
+          this.deps.openDoc(root, rel, { goto: msg.goto, heading: msg.heading, beside: msg.beside, back: msg.jump !== undefined ? { id: session.docId, what: msg.jump } : undefined });
+          break;
+        }
+        case 'jumpBack': {
+          const from = this.registry.byDocId(msg.id);
+          if (from) this.deps.openDoc(from.session.ctx.root, from.session.relPath, { returning: true });
+          else if (msg.id.startsWith(project + '/')) this.deps.openDoc(root, msg.id.slice(project.length + 1));   // (its tab was closed: the file)
           break;
         }
         case 'openOnWeb': {

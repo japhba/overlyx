@@ -432,12 +432,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
     };
   }
 
-  const openDoc = (root: string, rel: string, opts?: { goto?: string; heading?: number; beside?: boolean }): void => {
+  const openDoc = (root: string, rel: string, opts?: { goto?: string; heading?: number; beside?: boolean; back?: { id: string; what: string }; returning?: boolean }): void => {
     const resolved = path.resolve(root, rel);
     const abs = path.extname(resolved) ? resolved : resolved + '.tex';
     if (!fs.existsSync(abs)) { void vscode.window.showErrorMessage(`OverLyX: ${rel} does not exist`); return; }
-    if (opts?.goto !== undefined || opts?.heading !== undefined) provider.navigateTo(`${registerRoot(root)}/${path.relative(root, abs)}`, { type: 'navigate', label: opts.goto, heading: opts.heading });
     const editor = /\.pdf$/i.test(abs) ? 'overlyx.pdfViewer' : /\.(tex|md|markdown)$/i.test(abs) ? 'overlyx.texEditor' : /\.html?$/i.test(abs) ? 'overlyx.htmlEditor' : 'default';
+    if (opts?.goto !== undefined || opts?.heading !== undefined || (editor === 'overlyx.texEditor' && (opts?.back || opts?.returning))) provider.navigateTo(`${registerRoot(root)}/${path.relative(root, abs)}`, { type: 'navigate', label: opts.goto, heading: opts.heading, back: opts.back, returning: opts.returning });
     void vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(abs), editor, { preview: false, viewColumn: opts?.beside ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active });
   };
 

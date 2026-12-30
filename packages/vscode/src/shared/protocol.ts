@@ -39,7 +39,11 @@ export type HostToEditor =
   | { type: 'externalUpdate'; pmDoc: PmDoc; headerLines: string[]; ack: SyncTag | null; ackForm?: DocumentModel | null }
   /** move the cursor to a document position (outline click) */
   | { type: 'goto'; pos: number }
-  | { type: 'navigate'; label?: string; heading?: number }
+  | { type: 'navigate'; label?: string; heading?: number;
+      /** opened by a click-jump in the editor of `id`: this one shows "↩ Back" to it (client app/jumpback.ts) */
+      back?: { id: string; what: string };
+      /** that Back was clicked: show the place the jump left from */
+      returning?: boolean }
   /** run a UI command (keybindings / menus contributed on the VS Code side) */
   | { type: 'command'; name: 'toggleMargin' | 'toggleCombined' | 'find' | 'syncToPdf' | 'buildPdf' | 'toggleTracking' | 'undo' | 'redo' }
   /** SyncTeX inverse search: a line (1-based) of the LaTeX as built — locate it and move the cursor */
@@ -74,7 +78,9 @@ export type EditorToHost =
   | { type: 'cancelBuild' }
   | { type: 'openPdfPanel' }
   /** open another document of the project (child document, label in another file) */
-  | { type: 'openDoc'; id: string; goto?: string; heading?: number; beside?: boolean }
+  | { type: 'openDoc'; id: string; goto?: string; heading?: number; beside?: boolean; /** followed by a click-jump: what was clicked */ jump?: string }
+  /** "↩ Back" in a file opened by a click-jump: to the editor the jump left from */
+  | { type: 'jumpBack'; id: string }
   /** "Open in browser": this address on the synced project's server (the host checks the server) */
   | { type: 'openOnWeb'; url: string }
   /** SyncTeX forward search result: show this box in the PDF panel */

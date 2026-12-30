@@ -3623,7 +3623,7 @@ blend.
   the browser claim ⌥⌘←/→).
   After a click-jump (⌘/Ctrl+click on a cross-reference, a link to a project file or a child document;
   *Go to label* in the context menu) the status bar shows **↩ Back** beside the page count
-  (`app/jumpback.ts`, `JumpBackChip`; the VS Code editor too, for jumps within a file): it puts the place clicked back where it
+  (`app/jumpback.ts`, `JumpBackChip`; in VS Code, where every file has an editor of its own, the file jumped to shows it — `openDoc.jump` → `navigate.back` → `jumpBack`): it puts the place clicked back where it
   stood on the screen and marks it. It fades out when used (jumps in a row step back one by one), when
   the place comes into view again or Back returned to it, and after 90 s without scrolling or typing;
   a jump that stays on the screen shows none. Hovering a reference says "⌘+click to go to Figure 1".

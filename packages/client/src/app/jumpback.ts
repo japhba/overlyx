@@ -33,13 +33,21 @@ interface Origin {
   away: boolean;
 }
 
-let stack: Origin[] = [];
+/** a place in another window's editor (VS Code: every file has a webview of its own): `remote` goes there */
+interface Remote { what: string; remote: () => void }
+const isRemote = (o: Origin | Remote): o is Remote => 'remote' in o;
+
+let stack: (Origin | Remote)[] = [];
+/** the jump being followed right now, and whether its target opens in an editor of its own (`leaveByJump`) */
+let following: Origin | null = null;
+/** the place left for another window's editor, until its Back comes (`returnToJump`) */
+let parked: Origin | null = null;
 let held = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let raf = 0;
 let showElsewhere: ((loc: NavLocation) => void) | null = null;
 const listeners = new Set<() => void>();
-const top = (): Origin | undefined => stack[stack.length - 1];
+const top = (): Origin | Remote | undefined => stack[stack.length - 1];
 
 export const jumpBackTarget = (): { what: string } | null => top() ?? null;
 export function subscribeJumpBack(l: () => void): () => void { listeners.add(l); return () => { listeners.delete(l); }; }
@@ -65,7 +73,7 @@ function inView(o: Origin): boolean {
 function dropSeen(): void {
   raf = 0;
   const n = stack.length;
-  while (stack.length && (inView(top()!) || (!alive(top()!) && !showElsewhere))) stack.pop();
+  for (let o = top(); o && !isRemote(o) && (inView(o) || (!alive(o) && !showElsewhere)); o = top()) stack.pop();
   if (stack.length !== n) changed();
 }
 
@@ -81,7 +89,7 @@ function install(): void {
   addEventListener('keydown', () => { if (stack.length) restartClock(); }, true);
   navHistory.subscribe(() => {
     const o = top(), at = navHistory.current();
-    if (!o || !at) return;
+    if (!o || isRemote(o) || !at) return;
     const here = at.docId === o.loc.docId && at.cursor?.pos === o.loc.cursor?.pos;
     if (!here) o.away = true;
     else if (o.away) { stack.pop(); changed(); }
@@ -100,7 +108,8 @@ export function followJump(view: EditorView, pos: number, what: string, go: () =
     offset: el ? el.getBoundingClientRect().top - (scrollerOf(view)?.getBoundingClientRect().top ?? 0) : 0,
   };
   const selection = view.state.selection, hash = location.hash;
-  go();
+  following = origin;
+  try { go(); } finally { following = null; }
   // (nowhere to go — an unknown label, a file opened in another tab: nothing to come back from)
   if (view.state.selection.eq(selection) && (editorContext.activeView ?? view) === view && location.hash === hash) return;
   origin.elsewhere = location.hash !== hash;
@@ -118,6 +127,33 @@ export function jumpBack(): void {
   const o = stack.pop();
   if (!o) return;
   held = false;   // (the chip goes from under the pointer: no pointerleave)
+  if (isRemote(o)) o.remote(); else restore(o);
+  changed();
+}
+
+/** A shell whose files open in editors of their own (VS Code) is about to open the target of a click-jump: what was clicked, for that editor's chip; undefined when no jump is being followed. */
+export function leaveByJump(): string | undefined {
+  if (!following) return undefined;
+  parked = following;
+  return following.what;
+}
+/** This editor was opened by a click-jump in another one: `go` returns there. */
+export function offerJumpBack(what: string, go: () => void): void {
+  install();
+  stack = [...stack.slice(1 - MAX), { what, remote: go }];
+  changed();
+}
+/** The way back was taken in the other editor: the place left, once this one is on the screen again. */
+export function returnToJump(): void {
+  const o = parked;
+  parked = null;
+  if (!o || !alive(o)) return;
+  let tries = 120;
+  const when = () => { if (o.view.dom.getBoundingClientRect().height > 0) restore(o); else if (tries-- > 0) requestAnimationFrame(when); };
+  requestAnimationFrame(when);
+}
+
+function restore(o: Origin): void {
   const prev = navHistory.previous();
   const step = !!prev && prev.docId === o.loc.docId && prev.cursor?.pos === o.loc.cursor?.pos;
   if (step) navHistory.back();
@@ -142,5 +178,4 @@ export function jumpBack(): void {
       if (o.el?.isConnected) markPlace(() => (o.el!.isConnected ? [...o.el!.getClientRects()] : []), () => scrollerOf(view)?.getBoundingClientRect() ?? null);
     });
   }
-  changed();
 }
