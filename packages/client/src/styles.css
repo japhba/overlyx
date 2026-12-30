@@ -1269,6 +1269,12 @@ html[data-presenting] .activitybar { display: none !important; }
 .statusbar .pdf-status:hover { border-color: var(--ui-border); background: var(--surface); }
 .statusbar .pdf-status.outdated { color: var(--warn-fg); }
 .statusbar .pdf-status.error { color: var(--err); }
+/* "↩ Back" beside the page count after a click-jump (app/jumpback.ts) */
+.statusbar .jump-back { flex-shrink: 0; font: inherit; line-height: 18px; color: var(--accent); background: none; border: 1px solid var(--ui-border); border-radius: 3px; padding: 0 7px; cursor: pointer; white-space: nowrap; animation: jump-back-in .2s ease-out; transition: opacity .3s; }
+.statusbar .jump-back:hover { background: var(--ui-hover); }
+.statusbar .jump-back.leaving { opacity: 0; pointer-events: none; }
+@keyframes jump-back-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .statusbar .jump-back { animation: none; transition: none; } }
 /* "⇄ In sync with VS Code / Google Docs" (app/SyncChip.tsx): the document is kept in step with a copy elsewhere */
 .sync-chip { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; font: inherit; color: var(--accent); background: none; border: 1px solid transparent; border-radius: 3px; padding: 0 6px; line-height: 18px; cursor: pointer; white-space: nowrap; }
 .sync-chip:hover { border-color: var(--ui-border); background: var(--surface); }

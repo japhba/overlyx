@@ -3621,6 +3621,12 @@ blend.
   tab reopens it. The stack survives a reload (`sessionStorage.ol.nav`). Both keys can be rebound
   from the command palette (e.g. to `Control+-` / `Control+Shift+-`, VS Code's Mac defaults, should
   the browser claim ⌥⌘←/→).
+  After a click-jump (⌘/Ctrl+click on a cross-reference, a link to a project file or a child document;
+  *Go to label* in the context menu) the status bar shows **↩ Back** beside the page count
+  (`app/jumpback.ts`, `JumpBackChip`; the VS Code editor too, for jumps within a file): it puts the place clicked back where it
+  stood on the screen and marks it. It fades out when used (jumps in a row step back one by one), when
+  the place comes into view again or Back returned to it, and after 90 s without scrolling or typing;
+  a jump that stays on the screen shows none. Hovering a reference says "⌘+click to go to Figure 1".
 * **Outline operations** (`editor/outline.ts`, buttons ▲ ▼ ◀ ▶ on the hovered / active outline
   row, also *Edit ▸ Paragraph ▸ Move section up/down, Promote, Demote*): LyX's outline-up/down/in/out —
   a section (its heading up to the next heading of the same or a higher level) swaps places with

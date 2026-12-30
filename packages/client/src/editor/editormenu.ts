@@ -24,6 +24,7 @@ import { figureFile, figureUrl } from './context';
 import { getPrefs, setPref } from '../prefs';
 import { effectiveShortcut } from '../app/keybindings';
 import { aiPromptLabel, openRewrite, rewriteEnabled, REWRITE_KEY } from './ai/rewrite';
+import { followJump } from '../app/jumpback';
 import { openLinkBox, openLink, hrefOf, unlinkText, LINK_KEY } from './links';
 import { editSvgFile } from './svgEditorEvents';
 import { insertDraftFigure, showAllFigures, figureMenuAt } from './figuredraft';
@@ -99,7 +100,7 @@ export function editorContextMenu(view: EditorView, ev: MouseEvent, spelling?: {
         const cur = p.get('LatexCommand') ?? 'ref';
         items.push(
           { label: `Cross-reference to “${name}”`, info: true },
-          { label: 'Go to label', icon: 'ref', shortcut: MOD + '+click', action: () => editorContext.gotoLabel?.(name.split(',')[0].trim(), view) },
+          { label: 'Go to label', icon: 'ref', shortcut: MOD + '+click', action: () => { const label = name.split(',')[0].trim(); followJump(view, pos, `the reference to ${label}`, () => editorContext.gotoLabel?.(label, view)); } },
           { label: 'Edit cross-reference…', icon: 'edit', shortcut: 'double-click', action: dialog('ref', { pos, node }) },
           { label: 'Reference format', icon: 'format', sub: REF_TYPES.map(([k, l]) => ({ label: l, checked: cur === k, action: () => setParam(view, pos, node, 'LatexCommand', k) })) },
           { label: 'Copy label name', icon: 'copy', action: () => { void navigator.clipboard?.writeText(name); } },

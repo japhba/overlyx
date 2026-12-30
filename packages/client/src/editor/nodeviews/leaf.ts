@@ -309,17 +309,17 @@ export class CommandView implements NodeView {
       case 'ref': {
         const target = unquote(p.get('reference'));
         text = `${REF_LABEL[latexCmd] ?? latexCmd}: ${target}`;
-        title = `Cross-reference (${latexCmd}) to ${target}`;
+        title = `${LINK_CLICK} to go to ${target}\nCross-reference (${latexCmd}) — double-click to edit`;
         const shown = uiMode() === 'modern' ? this.shownReference() : null;
         if (shown) {
           // Modern: what the reader will see ("Figure 1", "(2)", "??" for a label nowhere), the label on hover
           text = shown.text || target;
           title = shown.missing ? `No label “${target}” — the PDF prints ?? here (double-click to choose another)`
-            : `${shown.text} — cross-reference to ${target}${shown.elsewhere.length ? ` (in ${[...new Set(shown.elsewhere.map(e => e.file))].join(', ')}; the number is in the PDF)` : ''} (double-click to edit)`;
+            : `${LINK_CLICK} to go to ${shown.text}\nCross-reference to ${target}${shown.elsewhere.length ? ` (in ${[...new Set(shown.elsewhere.map(e => e.file))].join(', ')}; the number is in the PDF)` : ''} — double-click to edit`;
           this.dom.classList.add('ol-ref');
           if (shown.missing) this.dom.classList.add('ol-ref-missing');
           if ((shown.elsewhere.length || shown.uncertain) && !shown.missing) this.dom.classList.add('ol-ref-away');
-          if (shown.uncertain) title = `${shown.text} — cross-reference to ${target}; its number continues the master document's count (see the PDF) (double-click to edit)`;
+          if (shown.uncertain && !shown.missing) title = `${LINK_CLICK} to go to ${shown.text}\nCross-reference to ${target}; its number continues the master document's count (see the PDF) — double-click to edit`;
         } else this.dom.classList.add('lyx-button');
         break;
       }

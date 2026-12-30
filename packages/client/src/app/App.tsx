@@ -97,6 +97,7 @@ import { generateLyx } from './SourcePane';
 import { editorContext, viewDocId } from '../editor/context';
 import { parsePlace, showPlace, markPlace, webAppLink, hashOfId, type Place } from '../editor/permalink';
 import { navHistory, type NavLocation } from './navhistory';
+import { setJumpBackOpener } from './jumpback';
 import { restoredCursorPos } from '../editor/cursormemory';
 import { PdfViewer, type PdfTarget } from './PdfViewer';
 import { locateSourceLine } from './sourcelocate';
@@ -1099,6 +1100,8 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
     pendingNav.current = loc;
     if (parseHash().id !== loc.docId) location.hash = '#/' + loc.docId;
   };
+  // (the status bar's Back after a click-jump into another document)
+  useEffect(() => { setJumpBackOpener(loc => showLocation(loc)); return () => setJumpBackOpener(null); }, []);
   const navBack = useCallback(() => { const loc = navHistory.back(); if (loc) showLocation(loc); else notify('Nothing to go back to'); }, []);
   const navForward = useCallback(() => { const loc = navHistory.forward(); if (loc) showLocation(loc); else notify('Nothing to go forward to'); }, []);
   // Ctrl+Alt+← / Ctrl+Alt+→ (⌥⌘← / ⌥⌘→) wherever the focus is (formula fields, panels, text-file tabs);

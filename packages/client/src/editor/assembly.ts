@@ -57,7 +57,8 @@ import { askPlugin } from './ai/ask';
 import { aiCompletePlugin } from './ai/complete';
 import { macroDefsPlugin } from './macrodefs';
 import { usagePlugin, awaitOutcome } from './plugins/usage';
-import { linksPlugin, installLinks, openLink, openLinkBox, pasteLinkOverSelection } from './links';
+import { linksPlugin, installLinks, openLink, openLinkBox, pasteLinkOverSelection, projectLink } from './links';
+import { followJump } from '../app/jumpback';
 import { MathInlineView, MathDisplayView, MacroView } from './nodeviews/math';
 import { InsetView } from './nodeviews/inset';
 import { HtmlBlockView } from './nodeviews/htmlblock';
@@ -337,9 +338,10 @@ export function editorViewProps(o: ViewPropsOptions): Pick<EditorProps, 'nodeVie
       let p: Map<string, string>;
       try { p = paramMap(JSON.parse(node.attrs.params || '[]')); } catch { return false; }
       const cmd = node.attrs.cmd as string;
-      if (cmd === 'ref') { editorContext.gotoLabel?.(unquote(p.get('reference')).split(',')[0].trim(), view); return true; }
-      if (cmd === 'href') { const t = unquote(p.get('target')), type = unquote(p.get('type')); openLink(type && !t.startsWith(type) ? type + t : t, viewDocId(view)); return true; }
-      if (cmd === 'include') { const id = includeTarget(node, viewProject(view), viewDocDir(view)); if (id) editorContext.openInTab?.(id); return true; }
+      // (inside the project: with the way back in the status bar, app/jumpback.ts)
+      if (cmd === 'ref') { const name = unquote(p.get('reference')).split(',')[0].trim(); followJump(view, nodePos, `the reference to ${name}`, () => editorContext.gotoLabel?.(name, view)); return true; }
+      if (cmd === 'href') { const t = unquote(p.get('target')), type = unquote(p.get('type')); const to = type && !t.startsWith(type) ? type + t : t, id = viewDocId(view); if (projectLink(to, id) !== null) followJump(view, nodePos, `the link to ${t}`, () => openLink(to, id)); else openLink(to, id); return true; }
+      if (cmd === 'include') { const id = includeTarget(node, viewProject(view), viewDocDir(view)); if (id) followJump(view, nodePos, `the link to ${id.split('/').pop()}`, () => editorContext.openInTab?.(id)); return true; }
       return false;
     },
     handleDOMEvents: {

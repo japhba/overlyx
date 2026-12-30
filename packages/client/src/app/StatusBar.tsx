@@ -9,6 +9,7 @@ import { styleLabel } from './stylenames';
 import { formatPages } from './pagecount';
 import { layoutZoom, layoutZoomStep, onLayoutZoom } from '../editor/layout/controller';
 import { stepTextZoom } from './shellutil';
+import { holdJumpBack, jumpBack, jumpBackTarget, subscribeJumpBack } from './jumpback';
 import { viewportZoom, onViewportZoom, resetViewportZoom } from './documentviewport';
 
 export interface Status { connected: boolean; synced: boolean; users: PresenceUser[] }
@@ -131,6 +132,23 @@ export function PdfStatusChip({ pdf, savedAt, onClick }: { pdf: PdfStatusInput; 
   );
 }
 
+/** "↩ Back" beside the page count, after a click-jump (jumpback.ts says when it goes); it fades out, and nothing else in the bar moves */
+function JumpBackChip() {
+  const [at, setAt] = useState(jumpBackTarget);
+  const [shown, setShown] = useState(at);
+  useEffect(() => { const read = () => setAt(jumpBackTarget()); const off = subscribeJumpBack(read); read(); return () => { off(); holdJumpBack(false); }; }, []);
+  useEffect(() => {
+    if (at) { setShown(at); return; }
+    const t = setTimeout(() => setShown(null), 300);
+    return () => clearTimeout(t);
+  }, [at]);
+  if (!shown) return null;
+  return (
+    <button type="button" class={'jump-back' + (at ? '' : ' leaving')} data-jump-back disabled={!at} title={`Back to ${shown.what}, where you jumped from`}
+      onPointerEnter={() => holdJumpBack(true)} onPointerLeave={() => holdJumpBack(false)} onMouseDown={e => e.preventDefault()} onClick={jumpBack}>↩ Back</button>
+  );
+}
+
 /** the build stamp as people read a date ("2026-11-21 12:06"); the stamp itself (yy/mm/dd-HH:MM, build-version.ts) stays what telemetry and presenting compare */
 export function buildStampShown(version: string | undefined): string {
   const m = /^(\d{2})\/(\d{2})\/(\d{2})-(\d{2}:\d{2})$/.exec(version ?? '');
@@ -167,7 +185,7 @@ export function StatusBar({ layout, markdown, status, chord, message, save, trac
   // (after them, `data-statusbar-slot`: an open slide deck's folded slides and notes, DeliverableEditor's portal)
   const start = <><span class="statusbar-corner">{corner}</span><span class="statusbar-slot" data-statusbar-slot /></>;
   const update = updateReady && <button type="button" class="update-hint" title="A newer version of OverLyX is deployed. Reloading takes a second; your document is kept." onClick={() => location.reload()}>↻ new version — reload</button>;
-  if (quiet) return <div class="statusbar">{start}{message && <span class={'msg ' + message.kind}>{message.text}</span>}<span class="spacer" />{update}{sync}<BuildVersion /></div>;
+  if (quiet) return <div class="statusbar">{start}{message && <span class={'msg ' + message.kind}>{message.text}</span>}<span class="spacer" />{update}<JumpBackChip />{sync}<BuildVersion /></div>;
   return (
     <div class="statusbar">
       {start}
@@ -182,6 +200,7 @@ export function StatusBar({ layout, markdown, status, chord, message, save, trac
       {message && <span class={'msg ' + message.kind}>{message.text}</span>}
       <span class="spacer" />
       {update}
+      <JumpBackChip />
       {stats && (
         <span class="stats" data-stats title={(stats.sel ? 'Words and characters in the selection' : 'Words and characters in the document')
           + (stats.pages !== undefined ? `, and the pages ${stats.sel ? 'it' : 'they'} would fill at 11pt — estimated for LaTeX's article class on A4 (43 lines of about 70 characters; headings, formulas, figures, tables and the references by the room they take). The PDF decides.` : '')}>
