@@ -31,7 +31,8 @@
    pane around it too, with its ruler: a table or formula spilling out of the sheet, or the sheet
    narrower than the pane (Modern), would be on dark otherwise (dark text on the dark canvas) */
 html[data-theme="dark"]:not([data-dark-pages]) .editor-scroll:has(> .editor-page):not(:has(.ol-layout)),
-html[data-theme="dark"]:not([data-dark-pages]) .editor-page:not(:has(.ol-layout)) {
+html[data-theme="dark"]:not([data-dark-pages]) .editor-page:not(:has(.ol-layout)),
+html[data-theme="dark"]:not([data-dark-pages]) .ref-preview {
   color-scheme: light;
   --vspace-color: #9a6a35;   /* LyX's "added space markers" brown */
   --space-mark: rgba(139, 0, 0, 0.45);   /* LyX's LaTeX dark red, half strength: thin spaces, ~ */
@@ -1273,6 +1274,16 @@ html[data-presenting] .activitybar { display: none !important; }
 .jump-hint { position: fixed; z-index: 400; max-width: min(420px, calc(100vw - 12px)); padding: 5px 9px; background: var(--surface); color: var(--ui-fg); border: 1px solid var(--ui-border); border-radius: 5px; box-shadow: 0 2px 10px rgb(0 0 0 / .18); font: 12px/1.45 var(--ui-font, system-ui, sans-serif); pointer-events: none; }
 .jump-hint-do { font-weight: 600; }
 .jump-hint-what { color: var(--ui-muted); white-space: pre-line; }
+/* over a cross-reference: what it points at, on the page's paper (editor/refpreview.ts) */
+.jump-hint.with-preview { width: min(520px, calc(100vw - 12px)); max-width: none; padding: 0 0 5px; overflow: hidden; }
+.jump-hint.with-preview > :not(.ref-preview) { padding: 0 10px; }
+.ref-preview { --editor-zoom: .9; min-height: 0; max-height: 320px; overflow: hidden; margin-bottom: 5px; padding: 8px 12px; background: var(--page-bg); border-bottom: 1px solid var(--ui-border); white-space: pre-wrap; }
+.ref-preview.cut { -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent); mask-image: linear-gradient(#000 calc(100% - 40px), transparent); }
+.ref-preview > * { margin-top: 0; margin-bottom: 0; }
+.ref-preview > .lyx-par { text-indent: 0; }
+.ref-preview > :is(.lyx-inset-float, .lyx-inset-wrap) { float: none; width: auto; }
+.ref-preview > :is(.lyx-inset-float, .lyx-inset-wrap) > .inset-box { border: 0; padding: 0; background: none; }
+.ref-preview .lyx-graphics img { max-height: 200px; object-fit: contain; }
 /* "↩ Back" beside the page count after a click-jump (app/jumpback.ts) */
 .statusbar .jump-back { flex-shrink: 0; font: inherit; line-height: 18px; color: var(--accent); background: none; border: 1px solid var(--ui-border); border-radius: 3px; padding: 0 7px; cursor: pointer; white-space: nowrap; animation: jump-back-in .2s ease-out; transition: opacity .3s; }
 .statusbar .jump-back:hover { background: var(--ui-hover); }

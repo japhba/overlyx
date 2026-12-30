@@ -3628,6 +3628,11 @@ blend.
   the place comes into view again or Back returned to it, and after 90 s without scrolling or typing;
   a jump that stays on the screen shows none. Hovering a reference says "⌘+click to go to Figure 1"
   (`editor/jumphint.ts` draws it from the element's `title`: browser tooltips come late, in VS Code's webviews often not at all).
+  Above those words the hint shows what the reference points at (`editor/refpreview.ts`): the formula with its
+  number, the figure or table with its caption, the whole theorem, the heading and how its section begins, the
+  list item, the footnote — a copy of the editor's own rendering, display formulas set anew for the card's width.
+  A label of another file is shown from its editor when that is open (a child shown in its master), else as
+  the words the metadata has of it.
 * **Links to a line, in VS Code** (`packages/vscode/src/host/lineLinks.ts`): `main.tex:42` in Claude Code's
   panel or a terminal opens the OverLyX editor at that line, its paragraph marked, where OverLyX is the file's
   editor (associated, or open in it). VS Code gives custom editors no line (`customTextEditorNavigation` is a proposed

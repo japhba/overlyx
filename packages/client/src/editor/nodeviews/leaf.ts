@@ -10,6 +10,7 @@ import { getPrefs, subscribePrefs } from '../../prefs';
 import { noteGraphicsVersion, subscribeProjectEvents, sameGraphicsFile } from '../../projectevents';
 import { editorContext, figureCandidates, figureFile, figureUrl, onMetaChange, resolveDocPath, viewDocDir, viewDocId, viewProject } from '../context';
 import { linkTooltip, LINK_CLICK } from '../links';
+import { registerRef } from '../refpreview';
 import { applyChangeAttrs } from '../plugins/changes';
 import { classifyImage, type FigureKind } from '../figureinvert';
 import { editSvgFile } from '../svgEditorEvents';
@@ -275,7 +276,11 @@ export class CommandView implements NodeView {
     this.render();
     citationViews.add(this);
     // a reference reads as its number in Modern and as LyX's chip in Classic
-    if (node.attrs.cmd === 'ref') this.unsubscribeUi = onUiMode(() => this.refresh());
+    if (node.attrs.cmd === 'ref') {
+      this.unsubscribeUi = onUiMode(() => this.refresh());
+      // (the hint over it shows what it points at)
+      registerRef(this.dom, view, () => unquote(params(this.node).get('reference')).split(',').map(s => s.trim()).filter(Boolean));
+    }
     this.dom.addEventListener('dblclick', (ev) => {
       ev.preventDefault();
       // a child document opens on double-click, not a dialog — on the browser's own dblclick, which counts
