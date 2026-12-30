@@ -20,7 +20,7 @@ import { PdfEditorProvider } from './host/pdfEditor.ts';
 import { resolveLayoutDir } from './host/lyxlib.ts';
 import { Updater, type CheckResult } from './host/updater.ts';
 import { registerTexSymbols } from './host/symbols.ts';
-import { collectFiles, readTextFile } from './host/project.ts';
+import { collectFiles, projectDirFor, readTextFile } from './host/project.ts';
 import { cachedParseFile, parseFragmentText, masterHeaderFor, type TexContext } from './host/texdoc.ts';
 import { frontMatterEnd, frontMatterVars, setFrontMatter, MD_FONTS, isMarkdownPath } from '@overlyx/core/md/index.ts';
 import { withTypesetting, type FMSet } from '@overlyx/core/md/typesetting.ts';
@@ -31,6 +31,7 @@ import { OverlyxTelemetry } from './host/telemetry.ts';
 import { setupAgents } from './host/agents.ts';
 import { setupSync, overlyxCloneOf } from './host/sync.ts';
 import { registerNewDocumentCommands } from './host/newDocument.ts';
+import { setupLineLinks } from './host/lineLinks.ts';
 import { DeliverableServer, DeliverableEditorProvider, rootFor } from './host/deliverables.ts';
 import { runTool, toolTarget, TOOL_NAMES, type ToolName, type TextStore } from './agents/localEdit.ts';
 import { inEditor } from './agents/handover.ts';
@@ -432,13 +433,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
     };
   }
 
-  const openDoc = (root: string, rel: string, opts?: { goto?: string; heading?: number; beside?: boolean; back?: { id: string; what: string }; returning?: boolean }): void => {
+  const openDoc = (root: string, rel: string, opts?: { goto?: string; heading?: number; beside?: boolean; back?: { id: string; what: string }; returning?: boolean; line?: number; endLine?: number; column?: vscode.ViewColumn }): Thenable<unknown> | undefined => {
     const resolved = path.resolve(root, rel);
     const abs = path.extname(resolved) ? resolved : resolved + '.tex';
-    if (!fs.existsSync(abs)) { void vscode.window.showErrorMessage(`OverLyX: ${rel} does not exist`); return; }
+    if (!fs.existsSync(abs)) { void vscode.window.showErrorMessage(`OverLyX: ${rel} does not exist`); return undefined; }
     const editor = /\.pdf$/i.test(abs) ? 'overlyx.pdfViewer' : /\.(tex|md|markdown)$/i.test(abs) ? 'overlyx.texEditor' : /\.html?$/i.test(abs) ? 'overlyx.htmlEditor' : 'default';
-    if (opts?.goto !== undefined || opts?.heading !== undefined || (editor === 'overlyx.texEditor' && (opts?.back || opts?.returning))) provider.navigateTo(`${registerRoot(root)}/${path.relative(root, abs)}`, { type: 'navigate', label: opts.goto, heading: opts.heading, back: opts.back, returning: opts.returning });
-    void vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(abs), editor, { preview: false, viewColumn: opts?.beside ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active });
+    if (opts?.goto !== undefined || opts?.heading !== undefined || (editor === 'overlyx.texEditor' && (opts?.back || opts?.returning || opts?.line))) provider.navigateTo(`${registerRoot(root)}/${path.relative(root, abs)}`, { type: 'navigate', label: opts.goto, heading: opts.heading, back: opts.back, returning: opts.returning, line: opts.line, endLine: opts.endLine });
+    return vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(abs), editor, { preview: false, viewColumn: opts?.beside ? vscode.ViewColumn.Beside : opts?.column ?? vscode.ViewColumn.Active });
   };
 
   const provider = new OverlyxEditorProvider(context, registry, {
@@ -468,7 +469,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
   registry.onDidChange(() => void vscode.commands.executeCommand('setContext', 'overlyx.active', registry.all().length > 0));
   void vscode.commands.executeCommand('setContext', 'overlyx.active', false);
 
+  // `main.tex:42` in Claude Code's panel or a terminal: that line in the OverLyX editor
+  const lineLinks = setupLineLinks({
+    isOpen: file => registry.all().some(e => e.session.document.uri.fsPath === file),
+    open: async (file, at) => {
+      const root = projectDirFor(file, vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath);
+      await openDoc(root, path.relative(root, file), at);
+    },
+  });
   context.subscriptions.push(
+    lineLinks.disposable,
     vscode.window.registerCustomEditorProvider('overlyx.pdfViewer', new PdfEditorProvider(context.extensionUri, bridgeBase, (error, area) => telemetry.report(error, area)), {
       webviewOptions: { retainContextWhenHidden: true },
       supportsMultipleEditorsPerDocument: true,
@@ -507,7 +517,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
     registerCommand('overlyx.editorKey', () => undefined),
     registerCommand('overlyx.openAsText', () => {
       const doc = registry.active?.session.document;
-      if (doc) void vscode.commands.executeCommand('vscode.openWith', doc.uri, 'default');
+      if (doc) { lineLinks.keepText(doc.uri); void vscode.commands.executeCommand('vscode.openWith', doc.uri, 'default'); }
     }),
     registerCommand('overlyx.buildPdf', () => {
       const e = registry.active;

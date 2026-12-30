@@ -17,6 +17,7 @@ import { paramMap, quote, unquote, schema, FONT_KEYS, relativeLink, linkNameFor,
 import { isMarkdownDoc } from './markdown';
 import { menuIcon, type MenuIcon } from './menuicons';
 import { editorContext, viewDocId } from './context';
+import { installJumpHint } from './jumphint';
 import { activeMathField, mathCursorListeners, mathFocusListeners, type LyxMathField } from './lyxmath/field';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -425,6 +426,7 @@ export function installLinks(): void {
     const address = url.textContent?.trim() ?? '';
     url.title = address ? linkTooltip(address, (url.closest('.ProseMirror') as HTMLElement | null)?.dataset.docId ?? editorContext.docId) : '';
   });
+  installJumpHint();
 }
 
 /* ------------------------------------------------------------------ the box and the bubble (DOM) */

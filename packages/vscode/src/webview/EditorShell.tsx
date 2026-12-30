@@ -19,7 +19,7 @@ import { StatsDialog } from '@client/app/StatsDialog';
 import { shareTheme } from './appearance';
 import { InterfaceZoom } from './InterfaceZoom';
 import { OpenOnWeb } from './OpenOnWeb';
-import { docText, labelIn, placeQuery, quotePlace } from '@client/editor/permalink';
+import { docText, labelIn, markPlace, placeQuery, quotePlace } from '@client/editor/permalink';
 import { setDefaultZoom } from '@client/app/zoomkeys';
 import { lazyComponent } from './lazy';
 import { ArticlePage } from '@client/app/ArticlePage';
@@ -425,7 +425,8 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
           showPane('doc');
           if (m.back) { const { id, what } = m.back; offerJumpBack(what, () => vscode.postMessage({ type: 'jumpBack', id })); }
           if (m.returning) returnToJump();
-          if (m.label !== undefined) gotoLabelIn(v, m.label);
+          if (m.line) void gotoFileLines(m.line, m.endLine ?? m.line);
+          else if (m.label !== undefined) gotoLabelIn(v, m.label);
           else if (m.heading !== undefined) {
             const heading = buildOutline(v.state.doc, false).filter(item => sectionLevel(item.layout) !== null)[m.heading];
             if (heading) { v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(heading.pos))).scrollIntoView()); v.focus(); }
@@ -508,6 +509,32 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
     await new Promise(requestAnimationFrame);
     v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(pos))).scrollIntoView());
     v.focus();
+  };
+  /** Lines of the file (1-based; a link to them, host/lineLinks.ts): the caret at the first, in the middle of the pane, their paragraphs marked. */
+  const gotoFileLines = async (line: number, endLine: number) => {
+    const v = handleRef.current?.view;
+    if (!v) return;
+    let tex: string;
+    try { tex = await api.texText(docId); } catch (e) { notify(`Line ${line}: ${(e as Error).message}`, 'error'); return; }
+    if (v.isDestroyed) return;
+    const blocks = docBlocks(v), hit = locateSourceLine(tex, line - 1, blocks);
+    if (!hit) { notify(`Line ${line} of the file was not found in the document`, 'error'); return; }
+    const last = endLine > line ? locateSourceLine(tex, endLine - 1, blocks) : null;
+    const b = blocks[hit.index], pos = Math.min(b.kind === 'math' ? b.pos : blockPos(b, hit.offset), v.state.doc.content.size);
+    v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(pos))).scrollIntoView());
+    v.focus();
+    const marked = blocks.slice(hit.index, Math.max(hit.index, last?.index ?? 0) + 1).map(x => v.nodeDOM(x.kind === 'math' ? x.pos : x.pos - 1)).filter((d): d is HTMLElement => d instanceof HTMLElement);
+    const centre = () => {
+      const s = scrollRef.current;
+      if (!s || v.isDestroyed) return;
+      const r = s.getBoundingClientRect();
+      try { s.scrollTop += v.coordsAtPos(pos).top - (r.top + r.height * 0.4); } catch { /* not drawn */ }
+    };
+    // (again a frame later: formulas on the way may have been typeset only now)
+    requestAnimationFrame(() => { centre(); requestAnimationFrame(() => {
+      centre();
+      markPlace(() => marked.filter(d => d.isConnected).flatMap(d => { const r = document.createRange(); r.selectNodeContents(d); return [...r.getClientRects()]; }), () => scrollRef.current?.getBoundingClientRect() ?? null);
+    }); });
   };
   const syncFromPdf = async (page: number, x: number, y: number) => {
     try {

@@ -3626,7 +3626,13 @@ blend.
   (`app/jumpback.ts`, `JumpBackChip`; in VS Code, where every file has an editor of its own, the file jumped to shows it — `openDoc.jump` → `navigate.back` → `jumpBack`): it puts the place clicked back where it
   stood on the screen and marks it. It fades out when used (jumps in a row step back one by one), when
   the place comes into view again or Back returned to it, and after 90 s without scrolling or typing;
-  a jump that stays on the screen shows none. Hovering a reference says "⌘+click to go to Figure 1".
+  a jump that stays on the screen shows none. Hovering a reference says "⌘+click to go to Figure 1"
+  (`editor/jumphint.ts` draws it from the element's `title`: browser tooltips come late, in VS Code's webviews often not at all).
+* **Links to a line, in VS Code** (`packages/vscode/src/host/lineLinks.ts`): `main.tex:42` in Claude Code's
+  panel or a terminal opens the OverLyX editor at that line, its paragraph marked, where OverLyX is the file's
+  editor (associated, or open in it). VS Code gives custom editors no line (`customTextEditorNavigation` is a proposed
+  API) and Claude Code calls `showTextDocument`, always the text editor: a text tab just opened whose selection
+  a program sets is replaced. Text tabs open before, "Open as LaTeX Source" and preamble lines stay text. Setting `overlyx.lineLinks`.
 * **Outline operations** (`editor/outline.ts`, buttons ▲ ▼ ◀ ▶ on the hovered / active outline
   row, also *Edit ▸ Paragraph ▸ Move section up/down, Promote, Demote*): LyX's outline-up/down/in/out —
   a section (its heading up to the next heading of the same or a higher level) swaps places with

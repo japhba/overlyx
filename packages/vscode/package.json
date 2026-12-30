@@ -437,6 +437,11 @@
           "default": false,
           "description": "Open .tex files in the OverLyX editor by default: keeps the *.tex entry of workbench.editorAssociations pointing at the OverLyX editor (off: files open in the text editor; use “Reopen Editor With…” or the editor-title button)."
         },
+        "overlyx.lineLinks": {
+          "type": "boolean",
+          "default": true,
+          "description": "Links to a line of a .tex or Markdown file (main.tex:42 in Claude Code's panel, a terminal, …) open in the OverLyX editor at that line, where it is the file's editor. Off: they open in the text editor."
+        },
         "overlyx.updates": {
           "type": "string",
           "enum": [

@@ -32,7 +32,7 @@ export interface ProviderDeps {
   cancelBuild(docId: string): void;
   openPdfPanel(docId: string): void;
   postToPdf(docId: string, msg: unknown): void;
-  openDoc(root: string, rel: string, opts?: { goto?: string; heading?: number; beside?: boolean; back?: { id: string; what: string }; returning?: boolean }): void;
+  openDoc(root: string, rel: string, opts?: { goto?: string; heading?: number; beside?: boolean; back?: { id: string; what: string }; returning?: boolean; line?: number; endLine?: number; column?: vscode.ViewColumn }): void;
 }
 
 /**

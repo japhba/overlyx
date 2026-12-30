@@ -39,7 +39,7 @@ export type HostToEditor =
   | { type: 'externalUpdate'; pmDoc: PmDoc; headerLines: string[]; ack: SyncTag | null; ackForm?: DocumentModel | null }
   /** move the cursor to a document position (outline click) */
   | { type: 'goto'; pos: number }
-  | { type: 'navigate'; label?: string; heading?: number;
+  | { type: 'navigate'; label?: string; heading?: number; /** lines (1-based) of the file: a link to them (host/lineLinks.ts) */ line?: number; endLine?: number;
       /** opened by a click-jump in the editor of `id`: this one shows "↩ Back" to it (client app/jumpback.ts) */
       back?: { id: string; what: string };
       /** that Back was clicked: show the place the jump left from */
