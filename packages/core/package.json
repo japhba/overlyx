@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "markdown-it": "^14.1.0",
-    "parse5": "^7.3.0",
+    "parse5": "^8.1.1",
     "prosemirror-model": "^1.24.0",
     "prosemirror-state": "^1.4.3",
     "prosemirror-transform": "^1.10.0"
