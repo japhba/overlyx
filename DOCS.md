@@ -3637,7 +3637,7 @@ blend.
   panel or a terminal opens the OverLyX editor at that line, its paragraph marked, where OverLyX is the file's
   editor (associated, or open in it). VS Code gives custom editors no line (`customTextEditorNavigation` is a proposed
   API) and Claude Code calls `showTextDocument`, always the text editor: a text tab just opened whose selection
-  a program sets is replaced. Text tabs open before, "Open as LaTeX Source" and preamble lines stay text. Setting `overlyx.lineLinks`.
+  a program sets is replaced. A text tab that was there before and is brought to the front by the link stays, behind the OverLyX editor. "Open as LaTeX Source" (while its tab is open), a text editor already in front and preamble lines stay text. Setting `overlyx.lineLinks`.
 * **Outline operations** (`editor/outline.ts`, buttons ▲ ▼ ◀ ▶ on the hovered / active outline
   row, also *Edit ▸ Paragraph ▸ Move section up/down, Promote, Demote*): LyX's outline-up/down/in/out —
   a section (its heading up to the next heading of the same or a higher level) swaps places with
@@ -6554,6 +6554,13 @@ clientInfo, User-Agent). It exposes these tools:
   needed) asks every window listed in `open/<pid>.json` and returns the newest: the path, the lines,
   their source, the selected text. The instructions and the Codex note tell the agents to call it when
   the user says "this", "here", "the selected text".
+  Since 31 Dec 2026 it also covers part of a formula being edited (kept when the focus goes to the agent's
+  panel), the TeX pane and the PDF pane beside the editor, and references, figures and table cells
+  (`webview/agentSelection.ts`); the PDF in a tab of its own is not covered.
+  **What an update costs the extension host** (31 Dec 2026): each pause in typing writes the whole document
+  (`DocSession.writePmUpdate`). It starts from the parse the last write was checked with (`parsedText`,
+  dropped by `coolParse` when another file of the project changes) and merges only when the file is not
+  what the editor last wrote: 320 → 175 ms on a 75 KB paper, 900 → 640 ms on a 144 KB one.
   **Seeing the editor** (20 Dec 2026, the user: "are you able to see how things render in the
   WYSIWYM … so that we can access rendering and make fixes"): agents cannot see a webview, so the
   tool `render_document` (`agents/render.ts`, read-only, no tracked-changes request needed) opens the

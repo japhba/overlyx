@@ -177,7 +177,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
       });
     };
     let metadataTimer: NodeJS.Timeout | undefined;
-    const metadataChanged = () => { session.coolMeta(); clearTimeout(metadataTimer); metadataTimer = setTimeout(() => post({ type: 'metadataChanged' }), 300); };
+    const metadataChanged = (changed?: vscode.Uri) => { for (const s of [session, ...related.values()]) if (changed?.fsPath !== s.document.uri.fsPath) s.coolParse(); session.coolMeta(); clearTimeout(metadataTimer); metadataTimer = setTimeout(() => post({ type: 'metadataChanged' }), 300); };
     // (an article's stylesheets set its look in the editor: meta's article.vars)
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, article ? '**/*.{tex,bib,sty,cls,lyx,html,htm,css}' : '**/*.{tex,bib,sty,cls,lyx}'));
     const diskChanged = (uri: vscode.Uri) => {
@@ -186,7 +186,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
         for (const target of [session, ...related.values()]) {
           if (target.document.uri.fsPath === uri.fsPath && await target.syncFromDisk()) pushSnapshot(target);
         }
-        metadataChanged();
+        metadataChanged(uri);
       }).catch(e => void vscode.window.showErrorMessage(`OverLyX could not refresh ${uri.fsPath}: ${String(e)}`));
     };
     subs.push(watcher, watcher.onDidChange(diskChanged), watcher.onDidCreate(diskChanged), watcher.onDidDelete(metadataChanged));
@@ -308,7 +308,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
     // re-parse and push as a diff; debounced — typing in a split source view fires per keystroke
     let externalTimer: NodeJS.Timeout | undefined;
     subs.push(vscode.workspace.onDidChangeTextDocument(ev => {
-      if (ev.document.uri.fsPath.startsWith(root + path.sep) && ev.contentChanges.length) metadataChanged();
+      if (ev.document.uri.fsPath.startsWith(root + path.sep) && ev.contentChanges.length) metadataChanged(ev.document.uri);
       for (const [id, child] of related) {
         if (ev.document !== child.document || ev.contentChanges.length === 0) continue;
         clearTimeout(relatedTimers.get(id));

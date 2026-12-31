@@ -82,7 +82,7 @@ export async function handToEditor(endpoint: string, call: { tool: ToolName; arg
 }
 
 /** What the open windows answer for get_selection (host bridge.ts /api/agent/selection, extension.ts agentSelection). */
-interface WindowSelection { file: string; at: number; text: string; startLine?: number; endLine?: number; source?: string; unsaved?: boolean; focused?: boolean }
+interface WindowSelection { file: string; at: number; text: string; startLine?: number; endLine?: number; source?: string; unsaved?: boolean; focused?: boolean; where?: 'formula' | 'source' | 'pdf' }
 
 /** The latest selection among the VS Code windows with OverLyX editors open (null: none, or none answers). */
 export async function latestSelection(agentsDir: string | undefined, timeoutMs = 3000): Promise<WindowSelection | null> {
@@ -106,6 +106,7 @@ export function describeSelection(s: WindowSelection | null, cwd: string, now = 
     path: rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : s.file,
     ...(lines ? { lines } : {}),
     ...(s.text ? { selected_text: s.text } : { caret: 'Nothing is selected: the cursor is on these lines' }),
+    ...(s.where === 'formula' && s.text ? { in: 'part of a formula, as LaTeX' } : s.where === 'pdf' ? { in: "the document's PDF: the words as the PDF has them, find them in the source" } : {}),
     ...(s.source !== undefined ? { source: s.source } : {}),
     selected: secs < 60 ? `${secs} s ago` : `${Math.round(secs / 60)} min ago`,
     ...(s.unsaved ? { note: 'The editor has changes not yet saved to the file: the lines are those of the editor\'s text' } : {}),

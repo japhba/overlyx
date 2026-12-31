@@ -10,7 +10,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { lyxToPm, headerValue, getAuthors, addAuthor, lyxAuthorId, type LyxDocument, type PMJSON } from '@overlyx/core';
-import { documentModel, sameModel, modelDocument, mergeWithFile, type DocumentModel, type SyncTag } from '../shared/documentModel.ts';
+import { documentModel, modelKey, sameModel, modelDocument, mergeWithFile, type DocumentModel, type SyncTag } from '../shared/documentModel.ts';
 import os from 'node:os';
 import { parseDocumentText, writeDocumentText, includeResolver, cachedParseFile, sameDocumentText, markdownAsTex, type TexContext } from './texdoc.ts';
 import { isMarkdownPath } from '@overlyx/core/md/index.ts';
@@ -72,9 +72,10 @@ export class DocSession {
   getHeaderLines(): string[] { return [...this.headerLines]; }
 
   /** Parse the current TextDocument text into the model + PM JSON for the webview. */
-  parseCurrent(): { pmDoc: PMJSON; headerLines: string[]; fragment: boolean; warnings: string[]; doc: LyxDocument } {
+  parseCurrent(written?: ParseTexResult): { pmDoc: PMJSON; headerLines: string[]; fragment: boolean; warnings: string[]; doc: LyxDocument } {
     this.synced = this.document.getText();
-    const r = parseDocumentText(this.synced, this.ctx, this.relPath);
+    const r = written ?? parseDocumentText(this.synced, this.ctx, this.relPath);
+    this.parsedText = { text: this.synced, parsed: r };
     this.isChild = r.fragment;
     this.headerLines = r.doc.header.lines;
     const pmDoc = lyxToPm(r.doc);
@@ -82,6 +83,16 @@ export class DocSession {
     const result = { pmDoc, headerLines: this.headerLines, fragment: r.fragment, warnings: r.warnings, doc: r.doc };
     this.lastParse = { text: this.synced, result };
     return result;
+  }
+
+  /**
+   * The parse of the text the document held after the last update. The next update starts from it
+   * instead of parsing the whole file again (a paper of 150 KB: 100 ms and more per pause in typing);
+   * dropped when a file of the project changes, since a parse reads those too (coolMeta).
+   */
+  private parsedText: { text: string; parsed: ParseTexResult } | null = null;
+  private parseOf(text: string): ParseTexResult {
+    return this.parsedText?.text === text ? this.parsedText.parsed : parseDocumentText(text, this.ctx, this.relPath);
   }
 
   /** the latest parseCurrent and the text it read: the opening and the metadata reuse it while the text is the same */
@@ -117,8 +128,11 @@ export class DocSession {
   /** a file of the project changed (or the document did): metadata worked out before is stale */
   coolMeta(): void { this.warmMeta = null; }
 
+  /** another file of the project changed: what was parsed with it is stale too */
+  coolParse(): void { this.parsedText = null; this.preserveCache = {}; this.coolMeta(); }
+
   private remember(model: DocumentModel, doc: LyxDocument): void {
-    const key = JSON.stringify(model);
+    const key = modelKey(model);
     this.known = this.known.filter(k => k.key !== key);
     this.known.push({ key, doc });
     if (this.known.length > 6) this.known.shift();
@@ -134,7 +148,7 @@ export class DocSession {
    * base this session never saw (a webview restored from an earlier run) is round-tripped instead.
    */
   private baseDocument(base: DocumentModel, current: ParseTexResult): LyxDocument {
-    const key = JSON.stringify(documentModel(base.pmDoc, base.headerLines));
+    const key = modelKey(documentModel(base.pmDoc, base.headerLines));
     const hit = this.known.find(k => k.key === key);
     if (hit) return hit.doc;
     const text = writeDocumentText(modelDocument(base, current.doc), this.ctx, this.relPath, current.fragment, includeResolver(this.ctx, this.relPath)).text;
@@ -178,12 +192,14 @@ export class DocSession {
     const incoming = documentModel(pmDoc, headerLines);
     if (sameModel(incoming, base)) return { push: diskChanged, form: null };
     const currentText = this.document.getText();
-    const current = parseDocumentText(currentText, this.ctx, this.relPath);
+    const current = this.parseOf(currentText);
     primePreserveCache(this.preserveCache, currentText, current);
     const currentModel = documentModel(lyxToPm(current.doc), current.doc.header.lines);
     if (sameModel(incoming, currentModel)) { this.remember(incoming, current.doc); return { push: diskChanged, form: null }; }
     const ours = modelDocument(incoming, current.doc);
-    const { merged, dropped, tracked } = mergeWithFile(this.baseDocument(base, current), ours, current.doc, this.changeAuthor());
+    const known = this.baseDocument(base, current);
+    // (the file is what the editor last wrote — nearly always while one types: nothing to merge)
+    const { merged, dropped, tracked } = known === current.doc ? { merged: { ...ours }, dropped: false, tracked: false } : mergeWithFile(known, ours, current.doc, this.changeAuthor());
     // the webview's authors stay known to the writer when the file's header won (a .tex names an
     // author only in their changes: one whose first change this is is in the webview's header alone)
     merged.header = { ...merged.header, lines: [...merged.header.lines] };
@@ -200,7 +216,9 @@ export class DocSession {
     const { text, files } = writeDocumentText(merged, this.ctx, this.relPath, current.fragment, includeResolver(this.ctx, this.relPath), { base: currentText, cache: this.preserveCache });
     this.writeSidecars(files);
     await this.replaceText(text);
-    const after = this.parseCurrent();
+    // (the writer has read its text back to check it: that parse, when the document holds that very text)
+    const readBack = this.preserveCache.base;
+    const after = this.parseCurrent(readBack?.text === this.document.getText() ? readBack.parsed : undefined);
     // the webview keeps `incoming` as its base unless it is sent the snapshot: its file-side form is this parse
     if (!rebased) this.remember(incoming, after.doc);
     // the update as the file holds it (rebased: without the file's changes merged in), for the

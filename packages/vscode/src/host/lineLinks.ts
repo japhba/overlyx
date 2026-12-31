@@ -4,9 +4,11 @@
  *  - Claude Code's links (`main.tex:42` in its panel), and other extensions', call showTextDocument,
  *    which always opens the *text* editor, and set its selection. Where OverLyX is the file's editor —
  *    by workbench.editorAssociations, or because it is open in it — a text tab that has only just been
- *    opened and is sent to a line by a program is replaced by the OverLyX editor at that line.
+ *    opened or brought to the front and is sent to a line by a program gives way to the OverLyX editor
+ *    at that line: closed when the link opened it, left behind it when it was there before (a tab left
+ *    from an earlier link took every later one).
  *  - in a terminal VS Code's own links open the custom editor and drop the line: ours take their place.
- * A text editor the user opened (Reopen Editor With…, "Open as Text"), or had open before, is left alone;
+ * Text the user asked for ("Open as Text") is left alone while its tab is open;
  * so is a line of the preamble, which only the text shows. `overlyx.lineLinks` turns it off.
  */
 import * as vscode from 'vscode';
@@ -15,7 +17,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { lineInBody, lineLinksIn } from '../shared/lineLinks.ts';
 
-/** a selection set this soon after the tab opened came with the link */
+/** a selection set this soon after the tab opened or came to the front came with the link */
 const FRESH_MS = 2500;
 const DOC = /\.(tex|md|markdown)$/i;
 
@@ -38,21 +40,22 @@ export function setupLineLinks(o: {
     t.input instanceof vscode.TabInputCustom && t.input.viewType === 'overlyx.texEditor' && t.input.uri.fsPath === fsPath))?.viewColumn;
 
   /** when a file's text tab was opened / a program last set the selection of its text editor (either is told first) */
-  const opened = new Map<string, number>(), sent = new Map<string, { at: number; editor: vscode.TextEditor }>(), kept = new Map<string, number>();
+  const opened = new Map<string, number>(), shown = new Map<string, number>(), sent = new Map<string, { at: number; editor: vscode.TextEditor }>(), kept = new Map<string, number>();
   const recent = (t: number | undefined) => t !== undefined && Date.now() - t < FRESH_MS;
 
   const redirect = async (uri: vscode.Uri): Promise<void> => {
     const key = uri.toString(), s = sent.get(key);
-    if (!s || !recent(s.at) || !recent(opened.get(key)) || recent(kept.get(key)) || !on() || !ours(uri)) return;
+    if (!s || !recent(s.at) || !(recent(opened.get(key)) || recent(shown.get(key))) || kept.has(key) || !on() || !ours(uri)) return;
     const { selection, document } = s.editor, line = selection.start.line + 1;
-    opened.delete(key); sent.delete(key);
+    const fresh = recent(opened.get(key));
+    opened.delete(key); shown.delete(key); sent.delete(key);
     if (!lineInBody(document.getText(), line, /\.tex$/i.test(uri.fsPath))) return;
     const endLine = selection.end.line + (selection.end.character === 0 && selection.end.line > selection.start.line ? 0 : 1);
     const isText = (t: vscode.Tab) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key;
     const column = columnOf(uri.fsPath) ?? s.editor.viewColumn;
     await o.open(uri.fsPath, { line, endLine: endLine > line ? endLine : undefined, column });
     // (unsaved changes: both stay, closing one could ask about them)
-    if (!document.isDirty) for (const g of vscode.window.tabGroups.all) for (const t of g.tabs) if (isText(t)) await vscode.window.tabGroups.close(t, true);
+    if (fresh && !document.isDirty) for (const g of vscode.window.tabGroups.all) for (const t of g.tabs) if (isText(t)) await vscode.window.tabGroups.close(t, true);
   };
   const later = (uri: vscode.Uri) => void redirect(uri).catch(e => console.error('overlyx line link', e));
 
@@ -63,6 +66,12 @@ export function setupLineLinks(o: {
         opened.set(t.input.uri.toString(), Date.now());
         later(t.input.uri);
       }
+      for (const t of e.closed) if (t.input instanceof vscode.TabInputText) kept.delete(t.input.uri.toString());
+    }),
+    vscode.window.onDidChangeActiveTextEditor(e => {
+      if (!e || !DOC.test(e.document.uri.path)) return;
+      shown.set(e.document.uri.toString(), Date.now());
+      later(e.document.uri);
     }),
     vscode.window.onDidChangeTextEditorSelection(e => {
       // (Command: set through the API or by a navigation; a restored view state has no kind, the user's own are Mouse and Keyboard)

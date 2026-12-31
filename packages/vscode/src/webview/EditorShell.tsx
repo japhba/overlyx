@@ -51,7 +51,8 @@ import type { EditorView } from 'prosemirror-view';
 import { TextSelection } from 'prosemirror-state';
 import { vscode, applyTheme } from './globals';
 import type { HostToEditor, OutlineEntry } from '../shared/protocol';
-import { SELECTION_MAX, type AgentSelection } from '../shared/agentSelection';
+import type { AgentSelection } from '../shared/agentSelection';
+import { documentSelection, paneSelection } from './agentSelection';
 import { api, type DocMeta } from '@client/api';
 import { getPrefs, setPref, subscribePrefs, type Prefs } from '@client/prefs';
 import { Toolbar } from '@client/app/Toolbar';
@@ -283,18 +284,28 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
     vscode.postMessage({ type: 'selection', pos: v.state.selection.from });
   }, 250), []);
   // what is selected, for the agents on this computer (Claude Code, Codex: shared/agentSelection.ts) — of any document shown here
+  const agentPlace = useRef<AgentSelection['where']>(undefined);   // where the last one sent was
   const postAgentSelection = useMemo(() => debounce((v: EditorView) => {
-    const { from, to, $from, $to } = v.state.selection;
-    const leaf = (n: { type: { name: string }; attrs: Record<string, unknown> }) =>
-      typeof n.attrs.latex !== 'string' ? '' : n.type.name === 'math_display' ? `\n${n.attrs.latex}\n` : `$${n.attrs.latex}$`;
-    const sel: AgentSelection = {
-      text: from === to ? '' : v.state.doc.textBetween(from, to, '\n\n', leaf as never).slice(0, SELECTION_MAX),
-      blocks: v.state.doc.childCount,
-      from: { block: $from.index(0), ctx: cursorContext($from, null, null) },
-      to: { block: $to.index(0), ctx: cursorContext($to, null, null) },
-    };
+    // (the focus gone to the agent's panel closes the formula: what was highlighted in it, or in the TeX or PDF pane, stays the selection)
+    if (v.isDestroyed || (agentPlace.current && !document.hasFocus())) return;
+    const sel = documentSelection(v, activeMathField());
+    agentPlace.current = sel.where;
     vscode.postMessage({ type: 'agentSelection', id: viewDocId(v), sel });
   }, 300), []);
+  useEffect(() => {
+    // moves inside a formula are no selection change of the document
+    const inMath = () => { const v = currentView(); if (v) postAgentSelection(v); };
+    mathCursorListeners.add(inMath);
+    const inPane = debounce(() => {
+      const sel = paneSelection(), v = currentView();
+      if (!sel || !v) return;
+      agentPlace.current = sel.where;
+      vscode.postMessage({ type: 'agentSelection', id: viewDocId(v), sel });
+    }, 300);
+    document.addEventListener('selectionchange', inPane);
+    document.addEventListener('select', inPane, true);
+    return () => { mathCursorListeners.delete(inMath); document.removeEventListener('selectionchange', inPane); document.removeEventListener('select', inPane, true); };
+  }, []);
 
   const onSelection = (v: EditorView) => {
     if (!v.hasFocus() && currentView() && currentView() !== v) return;

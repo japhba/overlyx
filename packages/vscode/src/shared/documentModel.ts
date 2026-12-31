@@ -20,7 +20,19 @@ function withoutEditClocks(node: PMJSON): PMJSON {
   return node;
 }
 
-export function sameModel(a: DocumentModel, b: DocumentModel): boolean { return JSON.stringify(a) === JSON.stringify(b); }
+/** The model of a document the editor holds: its JSON already is what documentModel makes of a parsed one (no second pass through the schema). */
+export function modelOfNode(doc: { toJSON(): unknown }, headerLines: string[]): DocumentModel {
+  return { pmDoc: withoutEditClocks(doc.toJSON() as PMJSON), headerLines: [...headerLines] };
+}
+
+/** A model as one string, kept with it: models are not changed once made, and each is compared several times (the last update is the next one's base). */
+const keys = new WeakMap<DocumentModel, string>();
+export function modelKey(m: DocumentModel): string {
+  let k = keys.get(m);
+  if (k === undefined) keys.set(m, k = JSON.stringify({ pmDoc: m.pmDoc, headerLines: m.headerLines }));
+  return k;
+}
+export function sameModel(a: DocumentModel, b: DocumentModel): boolean { return a === b || modelKey(a) === modelKey(b); }
 
 export function modelDocument(model: DocumentModel, context: LyxDocument): LyxDocument {
   return { ...context, body: pmToLyxBody(model.pmDoc), header: { lines: model.headerLines } };

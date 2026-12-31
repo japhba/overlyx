@@ -60,6 +60,7 @@ html[data-theme="dark"]:not([data-dark-pages]) .ref-preview {
   --ui-hover: #dcdcd8;
   --row-hover: #e8eef7;
   --row-sel: #cfe0f5;
+  --text-sel: rgba(73, 168, 199, 0.45);   /* selected text and formulas in a document: LyX's light blue (#add8e6) on white */
   --sel-overlay: rgba(59, 110, 165, 0.28);   /* selection over text that must stay readable (a transparent textarea above its highlighted copy) */
   --active-bg: #cfd9e6;
   --active-border: #9fb3cc;
@@ -128,6 +129,7 @@ html[data-theme="dark"] {
   --ui-hover: #33333d;
   --row-hover: #2a3345;
   --row-sel: #2f4566;
+  --text-sel: rgba(94, 160, 214, 0.38);
   --sel-overlay: rgba(122, 167, 234, 0.32);
   --active-bg: #34475f;
   --active-border: #5b78a4;
@@ -1176,11 +1178,20 @@ html[data-theme="dark"] { --cm-accent: #f4c03c; --cm-chip-bg: #8a6b12; --cm-chip
 .find-match.current { background: var(--hl-bg2); }
 
 /* prosemirror */
-/* LyX paints everything inside the selection in one colour: the editor's own text selection and
-   the .ol-selatom decoration dragselect.ts puts on formulas/insets covered by it (the browser's
-   native selection cannot reach into those widgets) */
-.lyx-editor ::selection { background: var(--sel-overlay); }
-.lyx-editor .ol-selatom { background: var(--sel-overlay); border-radius: 3px; }
+/* LyX paints everything inside the selection in one flat colour (RowPainter's Color_selection). The browser's own
+   selection paints the words, and the .ol-selatom decoration (dragselect.ts) the formulas and insets lying in it. Each
+   place is painted by one of the two only: the browser also reaches the glyphs inside a formula, which gave every glyph
+   a second, darker box. (The doubled class: over the interface's ::selection, modern.css.) */
+.lyx-editor.lyx-editor ::selection { background: var(--text-sel); }
+.lyx-editor .ol-selatom { background: var(--text-sel); }
+.lyx-editor.lyx-editor .ol-selatom:not(.ol-ref, .lyx-graphics)::selection, .lyx-editor.lyx-editor .ol-selatom:not(.ol-ref, .lyx-graphics) ::selection { background: transparent; }
+/* references set as text and pictures: the browser's paint reaches the row's height / lies over the picture */
+.lyx-editor .ol-selatom:is(.ol-ref, .lyx-graphics) { background: transparent; }
+/* (a reference's 2px of padding at either side are the browser's to skip) */
+.lyx-editor .lyx-command-ref.ol-ref.ol-selatom { padding-block: 0.28em; background: linear-gradient(var(--text-sel), var(--text-sel)) left / 2px 100% no-repeat, linear-gradient(var(--text-sel), var(--text-sel)) right / 2px 100% no-repeat; border-radius: 0; }
+/* an inset's box has a ground of its own: the colour goes over that */
+.lyx-editor .lyx-inset.ol-selatom { background: transparent; }
+.lyx-editor .lyx-inset.ol-selatom:not(.lyx-inset-note-comment) .inset-box { background-image: linear-gradient(var(--text-sel), var(--text-sel)); }
 .ProseMirror-selectednode { outline: 2px solid var(--accent); }
 .ProseMirror-gapcursor { position: relative; display: inline-block; }
 .ProseMirror-gapcursor:after { content: ""; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--editor-fg); animation: ProseMirror-cursor-blink 1.1s steps(2, start) infinite; }
@@ -1383,7 +1394,7 @@ pre.hl .l { position: relative; min-height: 1.45em; min-height: 1lh; }
 .mirror-caret { display: inline-block; width: 0; height: 1.1em; vertical-align: text-bottom; border-left: 2px solid var(--accent); margin-left: -1px; animation: mirror-blink 1.1s steps(2, start) infinite; pointer-events: none; }
 .ProseMirror:focus .mirror-caret { display: none; }
 /* the source's selection mirrored into the document (mirrorcaret.ts): tinted like a selection until the editor has the focus again */
-.mirror-selection { background: var(--sel-overlay); border-radius: 2px; }
+.mirror-selection { background: var(--text-sel); }
 .ProseMirror:focus .mirror-selection { background: transparent; }
 /* the document's selection mirrored into the source: a third layer with the same metrics as the textarea, everything transparent but the range */
 .source-pane .code pre.hl.selhl { color: transparent; background: transparent; z-index: 1; }

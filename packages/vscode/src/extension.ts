@@ -423,11 +423,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
         const latest = registry.all().map(e => e.agentSelection).filter(s => !!s).sort((a, b) => b!.at - a!.at)[0];
         const session = latest && registry.sessionByDocId(latest.id);
         if (!latest || !session) return null;
-        let placed: ReturnType<typeof placeSelection> | null = null;
-        try { const map = session.toTextMap(); placed = placeSelection(map.text, map.spans, latest.sel); } catch { /* unparsable just now: the text alone */ }
+        let placed = latest.sel.placed ?? null;
+        if (!placed && latest.sel.where !== 'pdf') try { const map = session.toTextMap(); placed = placeSelection(map.text, map.spans, latest.sel); } catch { /* unparsable just now: the text alone */ }
         return {
           file: session.document.uri.fsPath, at: latest.at, focused: vscode.window.state.focused,
-          unsaved: session.document.isDirty, text: latest.sel.text.slice(0, SELECTION_MAX), ...placed,
+          unsaved: session.document.isDirty, text: latest.sel.text.slice(0, SELECTION_MAX), where: latest.sel.where, ...placed,
         };
       },
     };

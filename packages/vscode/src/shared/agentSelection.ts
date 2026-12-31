@@ -20,6 +20,20 @@ export interface AgentSelection {
   blocks: number;
   from: SelectionEnd;
   to: SelectionEnd;
+  /** selected in the TeX source pane: the lines are known */
+  placed?: PlacedSelection;
+  /** where, when not in the text: 'formula' (`text` is part of the formula), 'source' (the TeX pane), 'pdf' (`text` is the PDF's; no place in the file) */
+  where?: 'formula' | 'source' | 'pdf';
+}
+
+/** The lines of `text` that the characters start–end lie on. */
+export function linesOf(text: string, start: number, end: number): PlacedSelection {
+  const from = lineStart(text, start);
+  // (a selection ending at a line's start ends on the line before)
+  const nl = text.indexOf('\n', end > start ? end - 1 : end);
+  const to = nl < 0 ? text.length : nl;
+  const startLine = lineOfOffset(text, from) + 1;
+  return { startLine, endLine: Math.max(startLine, lineOfOffset(text, to) + 1), source: text.slice(from, Math.min(to, from + SELECTION_MAX)) };
 }
 
 /** a selection placed in the file */
@@ -44,10 +58,5 @@ export function placeSelection(text: string, spans: Span[] | null, sel: AgentSel
   let start = offsetOf(sel.from, false);
   let end = sel.text ? offsetOf(sel.to, true) : start;
   if (end < start) [start, end] = [end, start];
-  const from = lineStart(text, start);
-  // (a selection ending at a line's start ends on the line before)
-  const nl = text.indexOf('\n', end > start ? end - 1 : end);
-  const to = nl < 0 ? text.length : nl;
-  const startLine = lineOfOffset(text, from) + 1;
-  return { startLine, endLine: Math.max(startLine, lineOfOffset(text, to) + 1), source: text.slice(from, Math.min(to, from + SELECTION_MAX)) };
+  return linesOf(text, start, end);
 }

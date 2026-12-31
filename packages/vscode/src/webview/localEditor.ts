@@ -14,7 +14,7 @@ import { allChanges } from '@client/editor/plugins/changes';
 import { editorContext } from '@client/editor/context';
 import { getPrefs, subscribePrefs } from '@client/prefs';
 import { editorSessions } from './editorSession';
-import { documentModel, mergeModels, sameModel, SyncLedger, type DocumentModel, type SyncTag } from '../shared/documentModel';
+import { documentModel, modelOfNode, mergeModels, sameModel, SyncLedger, type DocumentModel, type SyncTag } from '../shared/documentModel';
 
 export interface LocalEditorHandle {
   view: EditorView;
@@ -97,7 +97,7 @@ export function createLocalEditor(opts: LocalEditorOptions): LocalEditorHandle {
     view, ydoc,
     applyExternal(pmDoc: unknown, headerLines: string[], ack?: SyncTag | null, ackForm?: DocumentModel | null) {
       const incoming = documentModel(pmDoc, headerLines);
-      const local = documentModel(view.state.doc.toJSON(), session!.headerLines!);
+      const local = modelOfNode(view.state.doc, session!.headerLines!);
       const id = editorContext.changeAuthorId, name = editorContext.user?.name;
       const merged = mergeModels(session!.ledger.baseFor(ack, ackForm ? documentModel(ackForm.pmDoc, ackForm.headerLines) : null), local, incoming, id !== undefined && name ? { id, name } : null);
       session!.ledger.applied(incoming);
@@ -106,7 +106,7 @@ export function createLocalEditor(opts: LocalEditorOptions): LocalEditorHandle {
       return merged.headerLines;
     },
     takeUpdate(headerLines: string[]) {
-      const next = documentModel(view.state.doc.toJSON(), withOwnAuthor(view.state.doc, headerLines));
+      const next = modelOfNode(view.state.doc, withOwnAuthor(view.state.doc, headerLines));
       const base = session!.ledger.base;
       if (sameModel(next, base)) return null;
       const sync = session!.ledger.send(next);
