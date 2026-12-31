@@ -72,6 +72,7 @@ GraphicsDialog,TableDialog,LabelDialog,RefDialog,CiteDialog,HrefDialog,SettingsD
 TexDialog,MacrosDialog,ParagraphDialog,TableSettingsDialog,DelimiterDialog,MatrixDialog,commandParams,ChildDocDialog
 } from '@client/app/Dialogs';
 import { createLocalEditor, type LocalEditorHandle } from './localEditor';
+import { warmFonts } from '@client/editor/fontwarm';
 import { editorSessions } from './editorSession';
 import { RelatedEditor, type RelatedHandle } from './RelatedEditor';
 import { documentOrder } from './documentOrder';
@@ -349,6 +350,7 @@ export function EditorShell({ init }: { init: Extract<HostToEditor, { type: 'ini
       let m: DocMeta | null = null;
       try { m = await api.meta(docId); } catch (e) { notify('Could not load document metadata: ' + (e as Error).message, 'error'); }
       performance.mark('ol:meta');
+      await warmFonts();   // (asked for at the start: hardly ever still on their way)
       if (cancelled || !containerRef.current) return;
       if (m) { setMeta(m); editorContext.meta = m; }
       const cached = editorSessions.has(docId);

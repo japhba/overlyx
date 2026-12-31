@@ -17,8 +17,8 @@ export type KeyProvider = Exclude<AgentProvider, 'chatgpt'>;
 export type PickerProvider = AgentProvider | 'overlyx';
 export type PickerModel = Omit<AgentModel, 'provider'> & { provider?: PickerProvider };
 
-/** the picker's order: the sign-in first, then the keys */
-export const PROVIDER_ORDER: AgentProvider[] = ['chatgpt', 'anthropic', 'openai', 'openrouter'];
+/** the picker's order, and the one a default is looked for in */
+export const PROVIDER_ORDER: AgentProvider[] = ['anthropic', 'chatgpt', 'openai', 'openrouter'];
 export const PROVIDER_LABEL: Record<PickerProvider, string> = { overlyx: 'OverLyX', chatgpt: 'ChatGPT', openai: 'OpenAI API', openrouter: 'OpenRouter', anthropic: 'Anthropic API' };
 /** what the agent runs as on each provider (shown under the provider in the menu) */
 const ENGINE: Record<PickerProvider, string> = { overlyx: 'included', chatgpt: 'Codex', openai: 'Codex', openrouter: 'Codex', anthropic: 'Claude Code' };
@@ -43,13 +43,62 @@ export function parseModelKey(s: string | null, bare: PickerProvider = 'chatgpt'
   return i > 0 && (PROVIDER_ORDER as string[]).concat('overlyx').includes(p) ? { provider: p, id: s.slice(i + 1) } : { provider: bare, id: s };
 }
 
-/** The model a new choice starts from: the first connected provider's default (the sign-in's first). */
-export function defaultModel<M extends PickerModel>(models: M[]): M | undefined {
-  for (const p of PROVIDER_ORDER) {
-    const list = models.filter(m => providerOf(m) === p);
-    if (list.length) return list.find(m => m.isDefault) ?? list[0];
+/** a provider's default: its latest model (the server marks it) */
+const latestOf = <M extends PickerModel>(models: M[], p: PickerProvider): M | undefined => {
+  const list = models.filter(m => providerOf(m) === p);
+  return list.find(m => m.isDefault) ?? list[0];
+};
+/** The model a new choice starts from: the first connected provider's latest — of the account's own connections, else of a key lent to the project (its owner pays: never by itself while there is one's own). */
+export function defaultModel<M extends PickerModel>(models: M[], status?: AgentStatus | null): M | undefined {
+  const lent = (p: AgentProvider) => !!status?.providers?.[p]?.sharedBy;
+  for (const p of [...PROVIDER_ORDER.filter(p => !lent(p)), ...PROVIDER_ORDER.filter(lent)]) {
+    const m = latestOf(models, p);
+    if (m) return m;
   }
   return undefined;
+}
+
+/* ---- the agent's stored choice (the panel's, the ask bubble's): `provider:model`, or `provider:@latest` */
+const LATEST = '@latest';
+const AGENT_MODEL = 'ol.agent.model', AGENT_EFFORT = 'ol.agent.effort';
+const readKey = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const writeKey = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* this session only */ } };
+
+/** Keep the agent's model: a provider's latest as "the latest", so it moves on when a newer one is out; any other stays. */
+export function storeAgentModel(m: PickerModel): void { writeKey(AGENT_MODEL, m.isDefault ? `${providerOf(m)}:${LATEST}` : modelKey(m)); }
+
+/** The agent's model: the stored choice while it is offered, the latest of its provider when that model is gone, else the default. */
+export function agentModel<M extends PickerModel>(models: M[], status?: AgentStatus | null): M | undefined {
+  let s = readKey(AGENT_MODEL);
+  // the default until 31 Dec 2026, stored by name whenever the menu was used: once, it becomes "the latest"
+  if (!readKey(AGENT_MODEL + '.v2') && models.length) { writeKey(AGENT_MODEL + '.v2', '1'); if (s === 'anthropic:claude-opus-5-5') writeKey(AGENT_MODEL, s = `anthropic:${LATEST}`); }
+  const want = parseModelKey(s);
+  return (want && (models.find(m => providerOf(m) === want.provider && m.id === want.id) ?? latestOf(models, want.provider))) || defaultModel(models, status);
+}
+
+/** The effort a model runs at: the level last set for its provider, else the model's own default. */
+export function effortOf(m: PickerModel | undefined): string {
+  if (!m?.efforts.length) return '';
+  const s = readKey(`${AGENT_EFFORT}.${providerOf(m)}`);
+  return s && m.efforts.includes(s) ? s : m.defaultEffort ?? '';
+}
+export function storeEffort(m: PickerModel, effort: string): void { writeKey(`${AGENT_EFFORT}.${providerOf(m)}`, effort); }
+
+const EFFORT_LABEL: Record<string, string> = { minimal: 'min', medium: 'med', xhigh: 'x-high' };
+/** Reasoning effort: a slider that stops at the model's levels. */
+function EffortSlider({ model, value, onChange }: { model: PickerModel; value: string; onChange: (v: string) => void }) {
+  const levels = model.efforts, i = Math.max(0, levels.indexOf(value)), n = levels.length - 1;
+  return (
+    <div class="agent-effort">
+      <div class="agent-effort-head"><span class="name">Effort</span><span class="who">{levels[i]}{levels[i] === model.defaultEffort ? ' · default' : ''}</span></div>
+      <input type="range" min={0} max={n} step={1} value={i} data-agent-effort={levels[i]} aria-label="Reasoning effort" aria-valuetext={levels[i]}
+        title="How long the model thinks before and between its steps: more is more thorough, slower and dearer"
+        onInput={e => onChange(levels[Number((e.target as HTMLInputElement).value)])} onKeyDown={e => { if (e.key !== 'Escape') e.stopPropagation(); }} />
+      <div class="agent-effort-rungs">
+        {levels.map((l, k) => <button key={l} type="button" tabIndex={-1} class={k === i ? 'on' : ''} style={{ left: `${k / n * 100}%` }} onClick={() => onChange(l)}>{EFFORT_LABEL[l] ?? l}</button>)}
+      </div>
+    </div>
+  );
 }
 
 export const connectedProviders = (status: AgentStatus | null): AgentProvider[] =>
@@ -85,7 +134,7 @@ export function ConnectRows({ providers, onConnect, buttons }: { providers: Agen
   );
 }
 
-export function ModelPicker({ models, status, value, onChange, onConnect, onDisconnect, placement = 'up', keysOnly = false }: {
+export function ModelPicker({ models, status, value, onChange, onConnect, onDisconnect, placement = 'up', keysOnly = false, effort, onEffort }: {
   models: PickerModel[];
   status: AgentStatus | null;
   /** the chosen model's key (modelKey) */
@@ -97,6 +146,9 @@ export function ModelPicker({ models, status, value, onChange, onConnect, onDisc
   placement?: 'up' | 'down';
   /** API keys only, not the ChatGPT sign-in (autocomplete) */
   keysOnly?: boolean;
+  /** the chosen model's reasoning effort, with a slider for it in the menu (the agent's pickers) */
+  effort?: string;
+  onEffort?: (v: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -113,6 +165,7 @@ export function ModelPicker({ models, status, value, onChange, onConnect, onDisc
   const connected: PickerProvider[] = [...(models.some(m => providerOf(m) === 'overlyx') ? ['overlyx' as const] : []), ...connectedProviders(status)].filter(p => !keysOnly || p !== 'chatgpt');
   const missing = status?.enabled ? missingProviders(status).filter(p => !keysOnly || p !== 'chatgpt') : [];
   const cur = models.find(m => modelKey(m) === value);
+  const level = onEffort && cur && cur.efforts.length > 1 ? effort || cur.defaultEffort || cur.efforts[0] : '';
   const several = new Set(models.map(providerOf)).size > 1;
   const pick = (m: PickerModel) => { setOpen(false); onChange(m); };
   const act = (f: () => void) => { setOpen(false); f(); };
@@ -130,11 +183,13 @@ export function ModelPicker({ models, status, value, onChange, onConnect, onDisc
         title={cur ? `${cur.label} — ${PROVIDER_LABEL[providerOf(cur)]}${cur.description ? `\n${cur.description}` : ''}` : 'Choose a model'}
         onClick={() => setOpen(o => !o)}>
         <span class="label">{cur?.label ?? 'Choose a model'}</span>
+        {level && <span class="prov" data-agent-effort-shown>{level}</span>}
         {cur && several && <span class="prov">{PROVIDER_LABEL[providerOf(cur)]}</span>}
         <span class="chev" aria-hidden="true">▾</span>
       </button>
       {open && (
         <div class={`agent-mp-menu${placement === 'down' ? ' down' : ''}`} role="menu" onKeyDown={onMenuKey}>
+          {level && <EffortSlider model={cur!} value={level} onChange={onEffort!} />}
           {connected.map(p => {
             const list = models.filter(m => providerOf(m) === p);
             const who = providerWho(p, status);
@@ -151,6 +206,7 @@ export function ModelPicker({ models, status, value, onChange, onConnect, onDisc
                     data-agent-model-option={modelKey(m)} title={m.description || m.id} onClick={() => pick(m)}>
                     <span class="tick" aria-hidden="true">{modelKey(m) === value ? '✓' : ''}</span>
                     <span class="label">{m.label}</span>
+                    {m.isDefault && p !== 'overlyx' && list.length > 1 && <span class="note" title={onEffort ? 'Chosen, it moves on by itself when a newer one is out' : undefined}>latest</span>}
                   </button>
                 ))}
                 {!list.length && <div class="agent-mp-none">No models listed right now</div>}
@@ -264,6 +320,7 @@ export const inlineModelLabel = (key: string): string | undefined => lastLabels.
 export function InlineModelPicker({ server, value, onChange, placement = 'down', agent, keysOnly = false }: { agent?: string; keysOnly?: boolean; server: ServerModels | null; value: string; onChange: (key: string) => void; placement?: 'up' | 'down' }) {
   const [own, setOwn] = useState<{ status: AgentStatus | null; models: PickerModel[] }>({ status: null, models: [] });
   const [dialog, setDialog] = useState<AgentProvider | null>(null);
+  const [, redraw] = useState(0);
   const refresh = (fresh = false) => { void loadOwn(fresh, agent).then(setOwn); };
   useEffect(() => refresh(), [agent]);
   const serverList: PickerModel[] = (server?.models ?? []).map(m => ({
@@ -273,8 +330,9 @@ export function InlineModelPicker({ server, value, onChange, placement = 'down',
   const models = [...serverList, ...own.models.filter(m => !keysOnly || providerOf(m) !== 'chatgpt')];
   const parsed = parseModelKey(value || (server?.model ? `overlyx:${server.model}` : ''), 'overlyx');
   let key = parsed ? `${parsed.provider}:${parsed.id}` : '';
-  // (the agent: as its panel chooses — the stored model while it is offered, else the first connection's default)
-  if (agent !== undefined && !models.some(m => modelKey(m) === key)) { const d = defaultModel(models); key = d ? modelKey(d) : ''; }
+  // (the agent: as its panel chooses, `value` aside)
+  const forAgent = agent !== undefined ? agentModel(models, own.status) : undefined;
+  if (agent !== undefined) key = forAgent ? modelKey(forAgent) : '';
   // a choice that is no longer listed (a removed key, a typed-in OpenRouter id) stays visible as it is
   if (agent === undefined && parsed && !models.some(m => modelKey(m) === key)) models.push({ id: parsed.id, label: parsed.id, description: '', efforts: [], defaultEffort: null, isDefault: false, provider: parsed.provider });
   lastLabels = new Map([...(keysOnly ? lastLabels : []), ...models.map(m => [modelKey(m), m.label] as const)]);
@@ -286,7 +344,9 @@ export function InlineModelPicker({ server, value, onChange, placement = 'down',
   const done = () => { setDialog(null); refresh(true); };
   return (
     <>
-      <ModelPicker keysOnly={keysOnly} models={models} status={own.status} value={key} placement={placement} onChange={m => onChange(modelKey(m))} onConnect={p => setDialog(p)} onDisconnect={p => void disconnect(p)} />
+      <ModelPicker keysOnly={keysOnly} models={models} status={own.status} value={key} placement={placement} onChange={m => { if (agent !== undefined) storeAgentModel(m); onChange(modelKey(m)); }}
+        {...(forAgent ? { effort: effortOf(forAgent), onEffort: (v: string) => { storeEffort(forAgent, v); redraw(n => n + 1); } } : {})}
+        onConnect={p => setDialog(p)} onDisconnect={p => void disconnect(p)} />
       {dialog && createPortal(dialog === 'chatgpt'
         ? <ChatGptLoginDialog onDone={done} onClose={() => setDialog(null)} />
         : <KeyDialog provider={dialog} onDone={done} onClose={() => setDialog(null)} />, document.body)}

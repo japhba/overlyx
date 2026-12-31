@@ -10,6 +10,7 @@
 import { Plugin } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { subscribePrefs } from '../../prefs';
+import { setRootVar, startRootVars } from '../rootvars';
 
 const inks = new Map<string, Ink>();
 let ctx: CanvasRenderingContext2D | null | undefined;
@@ -81,13 +82,15 @@ function applySizes(view: EditorView): void {
     const ink = of(label), x = mark.disc ? null : of('x');
     if (!ink || (!mark.disc && !x)) continue;
     const value = mark.disc ? String(Math.round(Math.sqrt(ink.w * ink.h) * 1000) / 1000) : `${Math.round((ink.mid - x!.mid) * 1000) / 1000}em`;
-    if (box.style.getPropertyValue(mark.name) !== value) box.style.setProperty(mark.name, value);
+    if (box === root) setRootVar(root, mark.name, value);
+    else if (box.style.getPropertyValue(mark.name) !== value) box.style.setProperty(mark.name, value);
   }
 }
 
 export function bulletsPlugin(): Plugin {
   return new Plugin({
     view(view) {
+      startRootVars(view.dom as HTMLElement, Object.values(MARKS).map(m => m.name));
       let frame = 0;
       const schedule = () => {
         if (frame || typeof requestAnimationFrame === 'undefined') return;

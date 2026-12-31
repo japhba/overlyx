@@ -5,7 +5,9 @@
  * (none `.pending` — queued for background typesetting, nodeviews/math.ts) and stay put, or nothing
  * changed for 10 s. It prints a timeline (editor mounted, metadata there, formulas typeset, how many
  * still untypeset on screen) and the webview's slowest requests. PROFILE=1 writes a CPU profile of
- * the webview per opening, TRACE=1 a Chrome trace of every process (chrome://tracing, Perfetto).
+ * the webview per opening, TRACE=1 a Chrome trace of every process (chrome://tracing, Perfetto; TRACE=2: with the scripts that forced styles and layout).
+ * UNTIL=view ends an opening once the formulas on screen are typeset (a long document's others take a minute).
+ * HOSTPROFILE=1 writes a CPU profile of the extension host per opening as well (host-<run>.cpuprofile).
  * STARTUP=1 measures the first opening from VS Code's start instead (the file on its command line, as
  * a restored editor: activation is part of it); the timeline then counts from the spawn.
  *
@@ -55,11 +57,20 @@ const spawnedAt = Date.now();
 const child = spawn(exe, [
   '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-workspace-trust', '--disable-updates', '--disable-crash-reporter',
   '--skip-welcome', '--skip-release-notes', '--disable-extensions', '--extensionDevelopmentPath=' + pkg,
-  '--user-data-dir=' + udd, '--extensions-dir=' + extDir, '--remote-debugging-port=' + PORT, ws,
+  '--user-data-dir=' + udd, '--extensions-dir=' + extDir, '--remote-debugging-port=' + PORT, ...(process.env.HOSTPROFILE ? ['--inspect-extensions=' + (PORT + 1)] : []), ws,
   ...(STARTUP ? [path.resolve(ws, file)] : []),
 ], { detached: true, env: { ...process.env, DONT_PROMPT_WSL_INSTALL: '1', OVERLYX_TIMING_LOG: hostLog } });
 const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } };
 process.on('exit', kill);
+
+/** the extension host's debugger: one command at a time */
+async function hostDebugger() {
+  const [t] = await (await fetch(`http://127.0.0.1:${PORT + 1}/json`)).json();
+  const sock = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((r, j) => { sock.onopen = r; sock.onerror = j; });
+  let n = 0;
+  return { close: () => sock.close(), send: (method, params = {}) => new Promise(r => { const id = ++n; const on = e => { const m = JSON.parse(e.data); if (m.id === id) { sock.removeEventListener('message', on); r(m.result); } }; sock.addEventListener('message', on); sock.send(JSON.stringify({ id, method, params })); }) };
+}
 
 /** the webview frame holding the editor, if one is there */
 async function editorFrame(page) {
@@ -85,8 +96,10 @@ try {
     // TRACE=1: a Chrome trace of the whole opening (every process), summarised per renderer below
     const startup = STARTUP && run === 0;
     const tracer = process.env.TRACE && !startup ? await browser.newBrowserCDPSession() : null;
-    if (tracer) await tracer.send('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline,blink.user_timing', transferMode: 'ReturnAsStream' });
+    if (tracer) await tracer.send('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline,blink.user_timing' + (process.env.TRACE === '2' ? ',disabled-by-default-devtools.timeline.stack' : ''), transferMode: 'ReturnAsStream' });
     let t0 = spawnedAt;
+    const host = process.env.HOSTPROFILE && !startup ? await hostDebugger() : null;
+    if (host) { await host.send('Profiler.enable'); await host.send('Profiler.start'); }
     if (!startup) {
       await page.keyboard.press('Control+P');
       await page.waitForSelector('.quick-input-widget input');
@@ -134,11 +147,13 @@ try {
       if (!s) { await sleep(100); continue; }
       if (s.meta && metaAt === null) { metaAt = Date.now() - t0; mark('metadata'); }
       const key = JSON.stringify(s);
+      if (process.env.UNTIL === 'view' && s.meta && s.formulas && !s.onScreen) { mark('in view', s); stableSince = Date.now(); break; }
       if (key !== last) { mark('state', s); last = key; stableSince = Date.now(); }
       else if (s.meta && ((s.pending === 0 && s.queued === 0 && Date.now() - stableSince > 1500) || Date.now() - stableSince > 10000)) break;
       await sleep(100);
     }
     const settled = stableSince - t0;
+    if (host) { fs.writeFileSync(path.join(out, `host-${run}.cpuprofile`), JSON.stringify((await host.send('Profiler.stop')).profile)); host.close(); }
     log(`run ${run}: settled at ${(settled / 1000).toFixed(2)} s`);
     const perf = await frame.evaluate(() => {
       const nav = performance.getEntriesByType('navigation')[0];

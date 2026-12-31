@@ -57,12 +57,24 @@ export function readerFor(ctx: TexContext, absDocPath: string): (name: string) =
 }
 
 const parseCache = new Map<string, { key: string; result: ParseTexResult }>();
+const openParses = new Map<string, { text: string; depth: number; result: ParseTexResult }>();
+/** A file of a project changed: what the open documents' parses read from it is stale. */
+export function forgetOpenParses(): void { openParses.clear(); }
 
 /** Parse a .tex file that is not open (child documents, masters), cached by mtime + size. */
 export function cachedParseFile(ctx: TexContext, relPath: string, depth = 0): ParseTexResult {
   const abs = resolveInside(ctx.root, relPath);
   const open = ctx.readText?.(abs);
-  if (open !== undefined) return parseDocumentText(open, ctx, relPath, depth);
+  if (open !== undefined) {
+    // open in the window (its text may be unsaved): kept by its text — an open master was read again
+    // for its macros, its labels and its citations, each time anew
+    const hit = openParses.get(abs);
+    if (hit && hit.text === open && hit.depth === depth) return hit.result;
+    const result = parseDocumentText(open, ctx, relPath, depth);
+    if (openParses.size > 20) openParses.clear();
+    openParses.set(abs, { text: open, depth, result });
+    return result;
+  }
   const st = fs.statSync(abs);
   const key = `${st.mtimeMs}:${st.size}:${depth}`;
   const hit = parseCache.get(abs);
@@ -102,6 +114,12 @@ export function parseDocumentText(text: string, ctx: TexContext, relPath: string
   if (isHtmlPath(relPath)) { loadMathML(); const r = parseArticle(text); return { doc: r.doc, warnings: r.warnings, fragment: true, sources: r.parSpans, bodyRange: null }; }
   const abs = resolveInside(ctx.root, relPath);
   const opts = { layoutDir: ctx.layoutDir, localDirs: [ctx.root, path.dirname(abs)], readFile: readerFor(ctx, abs) };
+  // (without \begin{document} it is a child: its master's header is looked up first, not after a parse without it)
+  if (!text.includes('\\begin{document}')) {
+    const masterHeader = masterHeaderFor(ctx, relPath, depth);
+    if (masterHeader) { const r = parseTex(text, { ...opts, masterHeader }); if (r.fragment) return r; }
+    return parseTex(text, opts);
+  }
   const first = parseTex(text, opts);
   if (!first.fragment) return first;
   const masterHeader = masterHeaderFor(ctx, relPath, depth);

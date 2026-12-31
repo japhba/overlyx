@@ -60,10 +60,10 @@ import { projectOfDoc, type PMJSON } from '@overlyx/core';
 import { agentAuthorName } from '@overlyx/core/agentname.ts';
 import { sessionOf, type SessionUser } from './auth.ts';
 import {
-  keyHints, keyOf, setKey, removeKey, forgetKeys, keyProviderModels, isAgentProvider, isKeyProvider, KeyError, PROVIDER_NAMES,
+  keyHints, keyOf, setKey, removeKey, forgetKeys, keyProviderModels, latestGpt, isAgentProvider, isKeyProvider, KeyError, PROVIDER_NAMES,
   type AgentProvider, type ProviderModel,
 } from './agentkeys.ts';
-import { codexSignedIn, sharedKeys, sharedKey, keyShares, setKeyShare } from './agentshare.ts';
+import { codexSignedIn, isSignInOver, signInOver, SIGN_IN_OVER, sharedKeys, sharedKey, keyShares, setKeyShare } from './agentshare.ts';
 import { mintInternalToken, forgetInternalTokens, agentNetSocket } from './agentnet.ts';
 import { sandboxParts, sandboxAvailable, scopesAvailable } from './sandbox.ts';
 import { agentUid, giveTo, privateTo, passDir, agentRuntime, migrateAgentData } from './agentusers.ts';
@@ -609,7 +609,11 @@ class AgentHost {
   /** The keeper's own control lines: the hello on connect, codex stderr, codex exit. */
   private onKeeper(msg: { keeper: string; [k: string]: unknown }): void {
     if (msg.keeper === 'hello' && this.helloResolve) { const r = this.helloResolve; this.helloResolve = null; r(msg as { initialized?: boolean }); }
-    else if (msg.keeper === 'stderr' && msg.line) console.error(this.tag, String(msg.line).slice(0, 500));
+    else if (msg.keeper === 'stderr' && msg.line) {
+      const line = String(msg.line);
+      console.error(this.tag, line.slice(0, 500));
+      if (this.engine === 'codex' && SIGN_IN_OVER.test(line)) signInOver(this.userId);
+    }
     else if (msg.keeper === 'exit') {
       console.error(`${this.tag} ${this.engine === 'claude' ? 'the Claude engine' : 'codex'} exited${msg.code ? ` (${msg.code})` : ''}`);
       this.conn?.destroy();   // onClose does the bookkeeping
@@ -1055,7 +1059,7 @@ export function agentRoutes(): express.Router {
         const h = host(userId); await h.ensure();
         const [auth, acct] = await Promise.all([h.request('getAuthStatus', {}), h.request('account/read', {}).catch(() => null)]);
         const account = acct?.account && acct.account.type === 'chatgpt' ? { email: acct.account.email ?? null, plan: acct.account.planType ?? null } : null;
-        chatgpt = { connected: !!auth?.authMethod && auth.authMethod !== null, account, method: auth?.authMethod ?? null };
+        chatgpt = { connected: !!auth?.authMethod && !isSignInOver(userId), account, method: auth?.authMethod ?? null };
       }
       const keys = keyHints(userId);
       const providers = {
@@ -1064,9 +1068,9 @@ export function agentRoutes(): express.Router {
         openrouter: { connected: !!keys.openrouter, hint: keys.openrouter?.hint ?? null },
         anthropic: { connected: !!keys.anthropic && claudeAvailable(), hint: keys.anthropic?.hint ?? null, available: claudeAvailable() },
       };
-      // without a connection of one's own: the keys lent to the project the panel is open in
+      // of the providers without a key of one's own: the keys lent to the project the panel is open in
       const project = canonicalProject(String(req.query.project ?? ''));
-      if (project && !Object.values(providers).some(p => p.connected) && !isE2eProject(project)) {
+      if (project && !isE2eProject(project)) {
         for (const s of sharedKeys(req.user!, project)) if (s.provider !== 'anthropic' || claudeAvailable()) Object.assign(providers[s.provider], { connected: true, sharedBy: s.name });
       }
       const authenticated = Object.values(providers).some(p => p.connected);
@@ -1147,6 +1151,8 @@ export function agentRoutes(): express.Router {
           defaultEffort: m.defaultReasoningEffort ?? null,
           isDefault: !!m.isDefault,
         }));
+        const latest = latestGpt(listed);
+        for (const m of listed) m.isDefault = m.id === latest;
         if (chatgpt) for (const m of listed) models.push({ ...m, provider: 'chatgpt' });
         if (openai) for (const m of listed) models.push({ ...m, provider: 'openai' });
       } catch (e) { console.error(`[agent ${userId}] codex's model list:`, (e as Error).message); }

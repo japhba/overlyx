@@ -134,6 +134,7 @@ function copyNode(view: EditorView, pos: number, after: (() => void)[]): HTMLEle
   });
   // a figure held to the card's height narrows with it (no paper left beside it, white in the dark theme)
   for (const img of el.querySelectorAll('img')) {
+    if (!img.getAttribute('src') && img.dataset.src) img.src = img.dataset.src;   // (far from the screen: not loaded yet, figureload.ts)
     const fit = () => { const w = img.naturalWidth, h = img.naturalHeight; if (w && h && img.clientWidth * h > IMG_MAX * w) img.style.width = `${IMG_MAX * w / h}px`; };
     after.push(fit); img.addEventListener('load', fit);
   }

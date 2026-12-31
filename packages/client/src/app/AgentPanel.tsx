@@ -100,7 +100,6 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
   }
 
   const curModel = models.find(m => modelKey(m) === model);
-  const efforts = curModel?.efforts?.length ? curModel.efforts : ['low', 'medium', 'high'];
   // the next message goes to another provider than the open thread's: it starts a new thread
   const switching = !!(sel && mine && curModel && threadAt && providerOf(curModel) !== threadAt.provider);
   const headWho = (() => {
@@ -154,13 +153,7 @@ function CodexPanel({ project, notify, pinned, onUnpin }: { project: string; not
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
           />
           <div class="row">
-            <ModelPicker models={models} status={status} value={model} onChange={m => s.choose(m)} onConnect={connect} onDisconnect={p => void disconnect(p)} />
-            {curModel && (
-              <select class="agent-select" data-agent-effort title="Reasoning effort" value={s.effort}
-                onChange={e => s.setEffort((e.target as HTMLSelectElement).value)}>
-                {efforts.map(ef => <option key={ef} value={ef}>{ef}</option>)}
-              </select>
-            )}
+            <ModelPicker models={models} status={status} value={model} onChange={m => s.choose(m)} onConnect={connect} onDisconnect={p => void disconnect(p)} effort={s.effort} onEffort={s.setEffort} />
             <label data-agent-scope-label title={s.lentBy ? `This conversation runs on the key ${s.lentBy} shares with this project, so the agent reads only this project` : s.scope === 'project'
                 ? 'The agent reads only this project: its overlyx tools refuse every other one, and its commands only ever see this project’s files. The project’s other editors can read such a thread'
                 : 'The agent may read all your projects, and those shared with you, through its overlyx tools (to look something up in another paper, say); its commands only ever see this project’s files. Projects you cannot open are never within its reach. Such a thread is yours alone: the project’s other editors see only that it exists — also after you limit it to this project'}>

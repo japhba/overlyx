@@ -14,6 +14,7 @@ import { initUsage } from '@client/usage';
 import { relayAppearance } from './appearance';
 import { followAccountPrefs } from './accountPrefs';
 import type { HostToEditor } from '../shared/protocol';
+import { warmFonts } from '@client/editor/fontwarm';
 import '@client/styles.css';
 import 'prosemirror-view/style/prosemirror.css';
 import 'prosemirror-gapcursor/style/gapcursor.css';
@@ -21,6 +22,7 @@ import 'prosemirror-tables/style/tables.css';
 
 // the opening's steps on the webview's timeline (performance marks `ol:*`: test/probeOpenTiming.mjs reads them)
 performance.mark('ol:scripts');
+void warmFonts();
 useHostTheme();
 applyTheme(G.dark);
 initUsage();

@@ -2734,6 +2734,17 @@ html .dialog .settings-page h2.settings-title { margin: 0 0 4px; padding: 0; fon
 .agent-mp-item.on .label { font-weight: 600; }
 .agent-mp-item.connect { font-style: italic; flex-direction: column; gap: 1px; padding-left: 28px; }
 .agent-mp-item.connect .note, .agent-connect .note { font-style: normal; font-size: 11px; color: var(--ui-muted); }
+.agent-mp-item .note { margin-left: auto; font-size: 11px; color: var(--ui-muted); }
+.agent-mp-item.connect .note { margin-left: 0; }
+/* the reasoning effort's slider, on top of the agent's model menu: it stays while the list scrolls */
+.agent-effort { position: sticky; top: -4px; z-index: 1; background: var(--surface); border-bottom: 1px solid var(--ui-border); margin: -4px 0 4px; padding: 8px 12px 6px; font-size: 11.5px; }
+.agent-effort-head { display: flex; justify-content: space-between; }
+.agent-effort-head .name { font-weight: 600; }
+.agent-effort-head .who { color: var(--ui-muted); }
+.agent-effort input[type=range] { display: block; width: 100%; margin: 4px 0 0; accent-color: var(--accent); }
+.agent-effort-rungs { position: relative; height: 18px; margin: 0 8px; }
+.agent-effort-rungs button { position: absolute; transform: translateX(-50%); font: inherit; font-size: 11px; background: none; border: none; padding: 1px 3px; color: var(--ui-muted); cursor: pointer; }
+.agent-effort-rungs button.on { color: var(--accent); font-weight: 600; }
 .agent-mp-none { color: var(--ui-muted); font-size: 12px; padding: 3px 10px 3px 28px; }
 .agent-connects { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .agent-connect { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; }

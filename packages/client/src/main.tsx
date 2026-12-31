@@ -8,6 +8,7 @@ import { isBenignBrowserError, STORAGE_CLOSED } from './error-reporting';
 import { initUsage, recordUsage, noticeTemplate } from './usage';
 import { initGlitchWatch } from './glitches';
 import { initZoomLock } from './zoomlock';
+import { warmFonts } from './editor/fontwarm';
 import { watchPenStrokes } from './app/promotion';
 import { currentMathFont, onMathRendererChange } from './editor/lyxmath/mathjax';
 import { warmOfflineResponses } from './offline-warm';
@@ -20,6 +21,7 @@ import 'prosemirror-tables/style/tables.css';
 render(<App />, document.getElementById('app')!);
 // the pen lab straight away (an address with ?penlab: a link to send, or to keep on an iPad's home screen)
 if (new URLSearchParams(location.search).has('penlab')) void import('./deliverable/PenLab').then(m => m.openPenLab());
+if (location.hash.length > 2) void warmFonts();   // a document is opening: the fonts of the last one, before its text asks for them
 initUsage();   // anonymous usage statistics (usage.ts): the session, screen changes, flushing on leave
 initZoomLock();   // the page never zooms, its views do (zoomlock.ts)
 initGlitchWatch();   // on a touch screen: the interface scrolled out of place, strokes that jump (glitches.ts)

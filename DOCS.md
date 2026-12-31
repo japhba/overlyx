@@ -4013,13 +4013,21 @@ blend.
   this* (the panel's pin, above) is there only while an agent from elsewhere is connected.
   **Shared API keys** (server `agentshare.ts`, table `agent_key_shares`; Settings ▸ Project ▸ AI
   assistance): an account lends its Anthropic, OpenAI or OpenRouter key to a project. An editor of that
-  project — signed in, not a guest — with no connection at all of their own (no key, no ChatGPT sign-in)
-  then has the agent there, "shared with this project by …"; the inline rewrite and completion do not
-  use it. The key stays on the server: both engines name the thread on each model request
+  project — signed in, not a guest — with no key of their own for that provider then has it there,
+  "shared with this project by …": chosen by itself when they have no other connection, else in the
+  model menu beside theirs (until 31 Dec 2026 any connection hid it — also a ChatGPT sign-in OpenAI no
+  longer renewed, which now counts as none: `codexSignedIn`, `signInOver`); the inline rewrite and
+  completion do not use it. The key stays on the server: both engines name the thread on each model request
   (`X-OverLyX-Thread`), and the proxy (`agentnet.ts`) decides from it, request by request, whether the
   lent key may be used — the share, the lender's own edit access and the asker's are read each time.
   Such threads read their project only. Removing the key ends its shares; turning one on or off is in
   the project's activity. ChatGPT sign-ins cannot be lent.
+  **Models and effort** (`agentkeys.ts`, `app/AgentModelPicker.tsx`): each provider's default is its
+  latest — Anthropic the newest Opus its models API lists, at effort *high*; ChatGPT and OpenAI the
+  newest full-size GPT of codex's list (`latestGpt`); OpenRouter the newest Claude Opus — marked
+  *latest* in the menu, Anthropic first. Choosing it is kept as `provider:@latest` and moves on with
+  the next release; any other model is kept by name. The slider on top of the menu sets the reasoning
+  effort, kept per provider. A new Claude model needs a Claude Agent SDK that knows it.
 * **AI assistance** (`editor/ai/`, server `ai.ts`; ⌘J and the pen on by default since 27 Dec 2026, a stored off stays off,
   autocomplete off and only on the account's own API key; the
   privacy notice says what is sent; Tools ▸ AI assistance or Preferences — the switches are menu items, so the command palette finds them): needs
@@ -4558,6 +4566,16 @@ created (`esbuild.mjs`), which halved `dist/extension.cjs`. Measuring: `test/pro
 part of it) prints the extension's own steps (`host/timing.ts`, written only when
 `OVERLYX_TIMING_LOG` names a file) and the webview's `ol:*` performance marks (scripts evaluated,
 init received, metadata, editor made) on one timeline.
+
+What the first view waited for after that (31 Dec 2026, a 250 KB appendix with 2040 formulas and 41
+figures: 7 s to its formulas, 4.8 s now from the second opening on) was the whole page laid out again
+and again. `editor/fontwarm.ts` loads the fonts of the last opening before there is a document (each
+one arriving later styles and lays out all of it); `editor/rootvars.ts` puts the last measured bullet
+sizes and column width on the root before its first layout; `editor/figureload.ts` loads the figures
+far from the screen after it, two at a time, and reads their pixels (smart invert) only in the dark
+theme. In the host an opening lists the project's files once (`sharingFileList`) and parses an open
+file once per text (`cachedParseFile`). `UNTIL=view` stops the probe when the first view is typeset;
+`TRACE=1`/`2`, `PROFILE=1` and `HOSTPROFILE=1` record where the time goes.
 
 tests/            vitest: .tex parse/write stability (tex.test.ts: features + a corpus of real
                   papers and LyX's example documents), LyX round trips (import path), PM/Yjs

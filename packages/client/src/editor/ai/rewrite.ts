@@ -39,9 +39,6 @@ import { renderStaticHtml } from '../lyxmath/field';
 type Where = { inline: boolean; side: boolean };
 /** one message of the conversation and what came back */
 interface Turn { instruction: string; tex?: string; answer?: string }
-const AGENT_MODEL_KEY = 'ol.agent.model';
-const readLocal = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-const writeLocal = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 interface RewriteState { preview: { from: number; to: number; deco: DecorationSet } | null }
 export const aiRewriteKey = new PluginKey<RewriteState>('ai-rewrite');
@@ -132,7 +129,7 @@ class RewritePanel {
     this.picker = this.dom.querySelector('.ai-model') as HTMLElement;
     const project = target.kind === 'source' ? '' : (view && viewProject(view)) || editorContext.project || '';
     const pick = () => render(this.side
-      ? h(InlineModelPicker, { key: 'ask', agent: project, server: null, value: readLocal(AGENT_MODEL_KEY) ?? '', placement: 'down', onChange: (k: string) => { writeLocal(AGENT_MODEL_KEY, k); pick(); } })
+      ? h(InlineModelPicker, { key: 'ask', agent: project, server: null, value: '', placement: 'down', onChange: pick })   // (kept by the picker: storeAgentModel)
       : h(InlineModelPicker, { key: 'rewrite', server: editorContext.ai ?? null, value: usableModel(getPrefs().aiModel, editorContext.ai).model ?? '', placement: 'down', onChange: (k: string) => { setPref('aiModel', k); pick(); } }), this.picker);
     this.pick = pick;
     this.status = this.dom.querySelector('.ai-status')!;

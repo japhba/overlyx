@@ -128,14 +128,14 @@ interface PageState { ready: boolean; blocks: number; formulas: number; pending:
 /** in the page: the editor's state while it opens */
 const STATE_JS = `(() => {
   const view = window.overlyx && window.overlyx.activeView;
-  const imgs = [...document.querySelectorAll('.lyx-graphics img')].filter(i => i.getAttribute('src'));
+  const imgs = [...document.querySelectorAll('.lyx-graphics img')].filter(i => i.getAttribute('src') || i.dataset.src);
   return {
     ready: !!(view && view.dom.isConnected && document.querySelector('.lyx-editor')),
     blocks: view ? view.state.doc.childCount : 0,
     formulas: document.querySelectorAll('mjx-container').length,
     pending: document.querySelectorAll('.lyx-math-static.pending, .lm-pending').length,
     images: imgs.length,
-    loading: imgs.filter(i => !i.complete).length,
+    loading: imgs.filter(i => !i.getAttribute('src') || !i.complete).length,
   };
 })()`;
 

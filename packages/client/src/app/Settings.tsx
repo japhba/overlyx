@@ -694,7 +694,7 @@ function ProjectKeys({ project, name }: { project: string; name: string }) {
   const set = (p: KeyProvider, on: boolean) => { setErr(''); api.agentShareKey(project, p, on).then(setShares).catch(e => setErr((e as Error).message)); };
   const addable = missingProviders(status).filter((p): p is KeyProvider => p !== 'chatgpt');
   return <>
-    <p class="set-desc">The agent (the Agent panel, and side conversations beside the text) runs on an AI each person connects. Share an API key of yours here and everyone who can edit <b>{name}</b> can use the agent without one: in this project only, and only while they have no connection of their own.</p>
+    <p class="set-desc">The agent (the Agent panel, and side conversations beside the text) runs on an AI each person connects. Share an API key of yours here and everyone who can edit <b>{name}</b> (signed in, not through a guest link) can use the agent on it, in this project only. It is chosen by itself for those with no connection of their own; the others find it in the agent’s model menu, unless they have a key of their own for the same provider.</p>
     {err && <div class="err">{err}</div>}
     <h3 class="set-group">Your keys</h3>
     {shares?.mine.map(k => (

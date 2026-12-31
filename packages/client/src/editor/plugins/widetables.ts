@@ -14,6 +14,7 @@
  * editor root gets `--ol-column`, the text column's width, which the p{…} columns given relative to
  * the text width use (core schema.ts lyxLengthCss).
  */
+import { setRootVar, startRootVars } from '../rootvars';
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
 import { documentViewScale } from '../viewscale';
 import { wideRoom, onWideWidth } from '../widecontent';
@@ -123,6 +124,7 @@ export function wideTablesPlugin(): Plugin<DecorationSet> {
     },
     props: { decorations(state) { return wideTablesKey.getState(state) ?? null; } },
     view(view) {
+      startRootVars(view.dom as HTMLElement, ['--ol-column']);
       let raf = 0;
       const observed = new Set<Element>();
       const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => schedule());
@@ -173,7 +175,7 @@ function measure(view: EditorView): void {
   if (view.isDestroyed) return;
   const root = view.dom as HTMLElement;
   const column = Math.round(root.clientWidth);
-  if (column && root.style.getPropertyValue('--ol-column') !== column + 'px') root.style.setProperty('--ol-column', column + 'px');
+  if (column) setRootVar(root, '--ol-column', column + 'px');
   const scroll = root.closest('.editor-scroll') as HTMLElement | null;
   const pageLeft = scroll ? scroll.getBoundingClientRect().left - scroll.scrollLeft + 6 : 6 - window.scrollX;
   const changes: SpillMeta = [];

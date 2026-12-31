@@ -12,11 +12,11 @@ import crypto from 'node:crypto';
 import { lyxToPm, headerValue, getAuthors, addAuthor, lyxAuthorId, type LyxDocument, type PMJSON } from '@overlyx/core';
 import { documentModel, modelKey, sameModel, modelDocument, mergeWithFile, type DocumentModel, type SyncTag } from '../shared/documentModel.ts';
 import os from 'node:os';
-import { parseDocumentText, writeDocumentText, includeResolver, cachedParseFile, sameDocumentText, markdownAsTex, type TexContext } from './texdoc.ts';
+import { parseDocumentText, writeDocumentText, includeResolver, cachedParseFile, sameDocumentText, markdownAsTex, forgetOpenParses, type TexContext } from './texdoc.ts';
 import { isMarkdownPath } from '@overlyx/core/md/index.ts';
 import { primePreserveCache, type ParseTexResult, type PreserveCache } from '@overlyx/core/tex/index.ts';
 import { buildMeta } from './meta.ts';
-import { findMaster } from './project.ts';
+import { findMaster, sharingFileList } from './project.ts';
 import { WindowUnreachable, PROBE_MS } from '../agents/handover.ts';
 import { markEditedSettings } from '@overlyx/core/tex/preamble.ts';
 import { timing } from './timing.ts';
@@ -74,7 +74,7 @@ export class DocSession {
   /** Parse the current TextDocument text into the model + PM JSON for the webview. */
   parseCurrent(written?: ParseTexResult): { pmDoc: PMJSON; headerLines: string[]; fragment: boolean; warnings: string[]; doc: LyxDocument } {
     this.synced = this.document.getText();
-    const r = written ?? parseDocumentText(this.synced, this.ctx, this.relPath);
+    const r = written ?? sharingFileList(() => parseDocumentText(this.synced, this.ctx, this.relPath));
     this.parsedText = { text: this.synced, parsed: r };
     this.isChild = r.fragment;
     this.headerLines = r.doc.header.lines;
@@ -129,7 +129,7 @@ export class DocSession {
   coolMeta(): void { this.warmMeta = null; }
 
   /** another file of the project changed: what was parsed with it is stale too */
-  coolParse(): void { this.parsedText = null; this.preserveCache = {}; this.coolMeta(); }
+  coolParse(): void { forgetOpenParses(); this.parsedText = null; this.preserveCache = {}; this.coolMeta(); }
 
   private remember(model: DocumentModel, doc: LyxDocument): void {
     const key = modelKey(model);
@@ -493,7 +493,7 @@ export class DocSession {
   }
 
   private buildMetaFor(text: string, lyx: LyxDocument): Record<string, unknown> {
-    return buildMeta({ ctx: this.ctx, project: this.project, relPath: this.relPath, lyx, isChild: this.isChild, fileText: text });
+    return sharingFileList(() => buildMeta({ ctx: this.ctx, project: this.project, relPath: this.relPath, lyx, isChild: this.isChild, fileText: text }));
   }
 
   /**

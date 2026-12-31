@@ -63,7 +63,26 @@ export function texInfo(abs: string, st: fs.Stats): { hasDocument: boolean; auth
   return info;
 }
 
-export function collectFiles(root: string, dir = root, out: ProjectFile[] = [], depth = 0): ProjectFile[] {
+/** the listings made inside sharingFileList */
+let shared: Map<string, ProjectFile[]> | null = null;
+/**
+ * Run `f` (synchronous) with each project listed once: an opening asks for the files five times over —
+ * the master's header, the metadata's master, bibliography and file list —, a hundred ms each time in
+ * a project with a few thousand files.
+ */
+export function sharingFileList<T>(f: () => T): T {
+  if (shared) return f();
+  shared = new Map();
+  try { return f(); } finally { shared = null; }
+}
+
+export function collectFiles(root: string): ProjectFile[] {
+  let files = shared?.get(root);
+  if (!files) { files = scanFiles(root); shared?.set(root, files); }
+  return files;
+}
+
+function scanFiles(root: string, dir = root, out: ProjectFile[] = [], depth = 0): ProjectFile[] {
   if (depth > 6) return out;
   let entries: fs.Dirent[];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
@@ -72,7 +91,7 @@ export function collectFiles(root: string, dir = root, out: ProjectFile[] = [], 
     const full = path.join(dir, e.name);
     if (e.isDirectory()) {
       try { out.push({ path: path.relative(root, full), name: e.name, size: 0, mtime: fs.statSync(full).mtimeMs, kind: 'dir' }); } catch { /* ignore */ }
-      collectFiles(root, full, out, depth + 1);
+      scanFiles(root, full, out, depth + 1);
       continue;
     }
     let st: fs.Stats;

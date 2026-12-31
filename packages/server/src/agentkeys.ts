@@ -114,12 +114,15 @@ export interface ProviderModel { id: string; label: string; description: string;
 
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** Anthropic's models API unreachable: the current models (the list is refreshed from it otherwise) */
-const CLAUDE_FALLBACK: [string, string][] = [['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5'], ['claude-fable-5-1', 'Claude Fable 5.1']];
-const CLAUDE_DEFAULT = 'claude-opus-5-5';
+const CLAUDE_FALLBACK: [string, string][] = [['claude-opus-5-6', 'Claude Opus 5.6'], ['claude-sonnet-5-6', 'Claude Sonnet 5.6'], ['claude-haiku-5-5', 'Claude Haiku 5.5'], ['claude-fable-5-2', 'Claude Fable 5.2']];
+/** the families of the picker, in its order: the newest of each is listed, and the newest of the first is the default */
+const CLAUDE_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
+const CLAUDE_LISTED = 8;
 
 const claudeModel = (id: string, label: string, isDefault: boolean): ProviderModel => ({
   id, label, description: id.includes('fable') ? 'Anthropic’s most capable model, at a higher price' : id.includes('haiku') ? 'Fast and inexpensive' : '',
-  efforts: CLAUDE_EFFORTS, defaultEffort: 'high', isDefault, provider: 'anthropic',
+  // (Haiku 4.5 takes no effort)
+  ...(/haiku-4/.test(id) ? { efforts: [], defaultEffort: null } : { efforts: CLAUDE_EFFORTS, defaultEffort: 'high' }), isDefault, provider: 'anthropic',
 });
 
 const modelCache = new Map<string, { at: number; models: ProviderModel[] }>();
@@ -131,16 +134,19 @@ async function anthropicModels(key: string): Promise<ProviderModel[]> {
     const page = await new Anthropic({ apiKey: key, baseURL: upstreamOf('anthropic'), maxRetries: 1, timeout: TIMEOUT_MS }).models.list({ limit: 50 });
     listed = page.data.map(m => ({ id: m.id, display_name: m.display_name, created_at: m.created_at }));
   } catch { /* the fallback below */ }
-  // the newest models first; older generations stay out of the picker (they are still there via the API)
-  const current = listed.filter(m => m.id.startsWith('claude-') && !/claude-(3|2|instant)/.test(m.id)).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
+  // the newest of each family, then the newest of the rest; older generations stay out of the picker (they are still there via the API)
+  const newest = listed.filter(m => m.id.startsWith('claude-') && !/claude-(3|2|instant)/.test(m.id))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id, 'en', { numeric: true }));
+  const heads = CLAUDE_FAMILIES.flatMap(f => newest.find(m => m.id.startsWith(`claude-${f}-`)) ?? []);
+  const current = [...heads, ...newest.filter(m => !heads.includes(m))].slice(0, CLAUDE_LISTED);
   const pairs: [string, string][] = current.length ? current.map(m => [m.id, m.display_name]) : CLAUDE_FALLBACK;
-  const def = pairs.some(([id]) => id === CLAUDE_DEFAULT) ? CLAUDE_DEFAULT : pairs[0][0];
-  return pairs.map(([id, label]) => claudeModel(id, label, id === def));
+  return pairs.map(([id, label], i) => claudeModel(id, label, i === 0));
 }
 
 /** OpenRouter's makers whose newest models the picker offers, and how many of each */
 const OPENROUTER_MAKERS: [string, number][] = [['anthropic/', 3], ['openai/', 3], ['google/', 2], ['x-ai/', 1], ['deepseek/', 2], ['moonshotai/', 1], ['qwen/', 2], ['z-ai/', 1], ['mistralai/', 1]];
-const OPENROUTER_DEFAULT = /^anthropic\/claude-sonnet/;
+/** its default: the newest of the first of these it has */
+const OPENROUTER_DEFAULTS = [/^anthropic\/claude-opus/, /^anthropic\/claude-sonnet/];
 let openrouterCatalogue: { at: number; models: ProviderModel[] } | null = null;
 
 async function openrouterModels(): Promise<ProviderModel[]> {
@@ -157,14 +163,34 @@ async function openrouterModels(): Promise<ProviderModel[]> {
     .sort((a, b) => b.created - a.created);
   const models: ProviderModel[] = [];
   for (const [maker, n] of OPENROUTER_MAKERS) {
-    for (const m of fit.filter(x => x.id.startsWith(maker)).slice(0, n)) {
-      models.push({ id: m.id, label: m.name.replace(/^[^:]+:\s*/, ''), description: m.name, efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', isDefault: false, provider: 'openrouter' });
+    const of = fit.filter(x => x.id.startsWith(maker));
+    // (the newest Opus is listed even when three others are newer)
+    const lead = of.find(m => OPENROUTER_DEFAULTS[0].test(m.id));
+    for (const m of [...(lead ? [lead] : []), ...of.filter(m => m !== lead)].slice(0, n)) {
+      models.push({ id: m.id, label: m.name.replace(/^[^:]+:\s*/, ''), description: m.name, efforts: ['low', 'medium', 'high'], defaultEffort: maker === 'anthropic/' ? 'high' : 'medium', isDefault: false, provider: 'openrouter' });
     }
   }
-  const def = models.find(m => OPENROUTER_DEFAULT.test(m.id)) ?? models[0];
+  const def = OPENROUTER_DEFAULTS.map(r => models.find(m => r.test(m.id))).find(Boolean) ?? models[0];
   if (def) def.isDefault = true;
   openrouterCatalogue = { at: Date.now(), models };
   return models;
+}
+
+/**
+ * The default among codex's models: the newest full-size GPT (codex's own `isDefault` stays on a model
+ * for a while after a newer one is listed), codex's choice between two of one version, or where the
+ * names say no version.
+ */
+export function latestGpt(models: { id: string; isDefault: boolean }[]): string | null {
+  const own = models.find(m => m.isDefault) ?? models[0];
+  let best: { id: string; v: number; own: boolean } | null = null;
+  for (const m of models) {
+    const n = /^gpt-(\d+)(?:\.(\d+))?(?![\d.])(.*)$/.exec(m.id);
+    if (!n || /mini|nano|spark|oss|lite/.test(n[3])) continue;
+    const v = Number(n[1]) * 1000 + Number(n[2] ?? 0);
+    if (!best || v > best.v || (v === best.v && !best.own && m === own)) best = { id: m.id, v, own: m === own };
+  }
+  return best?.id ?? own?.id ?? null;
 }
 
 /** The picker's models of a key provider for this account (OpenAI's come from codex: agent.ts). */

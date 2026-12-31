@@ -5,7 +5,7 @@
  * runs a real turn on a lent key (Claude Code against a stand-in Anthropic API).
  */
 import { describe, it, expect, afterAll } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -78,6 +78,7 @@ const { createUser } = await import('../packages/server/src/auth.ts');
 const { registerProject } = await import('../packages/server/src/access.ts');
 const { db } = await import('../packages/server/src/db.ts');
 const { addMember } = await import('../packages/server/src/access.ts');
+const { codexSignedIn, signInOver, SIGN_IN_OVER } = await import('../packages/server/src/agentshare.ts');
 const { setKey, removeKey } = await import('../packages/server/src/agentkeys.ts');
 
 const owner = createUser('owner', 'Owner', 'pw');
@@ -167,16 +168,31 @@ describe('a key lent to a project', () => {
     expect(await ask(stranger.id, thread)).toBe(401);   // someone else's thread
   });
 
-  it('gives way to a connection of one\'s own', async () => {
+  it('gives way to a key of one\'s own for that provider', async () => {
     await setKey(other.id, 'openrouter', 'sk-or-good-olga');
     expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-olga');
     expect((await call('GET', '/agent/status?project=owner%2Fp', undefined, 'olga')).body.providers.openrouter.sharedBy).toBeUndefined();
     removeKey(other.id, 'openrouter');
-    await setKey(other.id, 'openai', 'sk-good-olga');   // on another provider too
-    expect(await ask(other.id, thread)).toBe(401);
-    expect((await call('GET', '/agent/status?project=owner%2Fp', undefined, 'olga')).body.providers.openrouter.connected).toBe(false);
+    await setKey(other.id, 'openai', 'sk-good-olga');   // on another provider
+    // … the lent one stays on offer beside it (the client's default is one's own)
+    expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-owner');
+    expect((await call('GET', '/agent/status?project=owner%2Fp', undefined, 'olga')).body.providers).toMatchObject({ openai: { connected: true }, openrouter: { connected: true, sharedBy: 'Owner' } });
     removeKey(other.id, 'openai');
     expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-owner');
+  });
+
+  it('a ChatGPT sign-in OpenAI no longer renews is no connection, until the next sign-in', () => {
+    const file = join(ROOT, 'data', 'agent-home', String(other.id), 'auth.json');
+    const had = existsSync(file);
+    if (!had) writeFileSync(file, '{}');
+    expect(codexSignedIn(other.id)).toBe(true);
+    expect(SIGN_IN_OVER.test('ERROR codex_login::auth::manager: Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again.')).toBe(true);
+    expect(SIGN_IN_OVER.test('Failed to refresh token: connection reset')).toBe(false);
+    signInOver(other.id);
+    expect(codexSignedIn(other.id)).toBe(false);
+    utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    expect(codexSignedIn(other.id)).toBe(true);
+    if (!had) rmSync(file);
   });
 
   it('ends for a viewer, when it is taken back, and with the key', async () => {

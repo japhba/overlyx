@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { api, type AgentStatus, type AgentLogin, type AgentThreadInfo, type AgentItem, type AgentEventMsg, type AgentTurnContext, type AgentModel, type AgentCheckpoint, type AgentScope, type AgentProvider } from '../api';
-import { KeyDialog, PROVIDER_LABEL, connectedProviders, defaultModel, providerOf, providerWho, modelKey, parseModelKey, type KeyProvider, type PickerModel } from './AgentModelPicker';
+import { KeyDialog, PROVIDER_LABEL, connectedProviders, agentModel, storeAgentModel, effortOf, storeEffort, providerOf, providerWho, modelKey, type KeyProvider, type PickerModel } from './AgentModelPicker';
 import { liveStream, type LiveStream } from '../eventstream';
 import { uiConfirm } from './Dialogs';
 import { newThreadScope, scopeKey } from './agentscope';
@@ -60,12 +60,12 @@ export function useAgentSession(project: string, notify: Notify, { remember, con
   const setLiveCp = (cp: AgentCheckpoint | null) => { liveCpRef.current = cp; setLiveCpState(cp); };
   const [models, setModels] = useState<AgentModel[]>([]);
   /** the chosen model, as `provider:id` (AgentModelPicker modelKey) */
-  const [model, setModel] = useState(stored('ol.agent.model') ?? '');
+  const [model, setModel] = useState('');
   /** the open thread's provider and model: a conversation stays with the provider it started on */
   const [threadAt, setThreadAt] = useState<{ provider: AgentProvider; model: string | null } | null>(null);
   /** an API key being added (KeyDialog) */
   const [keyFor, setKeyFor] = useState<KeyProvider | null>(null);
-  const [effort, setEffort] = useState(stored('ol.agent.effort') ?? '');
+  const [effort, setEffort] = useState('');
   /** the agent's document edits as tracked changes (the default) or straight into the text */
   const [tracked, setTracked] = useState(stored('ol.agent.tracked') !== '0');
   /** others read this project's threads (the thread list's `shared`): new threads default to this project only (agentscope.ts) */
@@ -109,12 +109,10 @@ export function useAgentSession(project: string, notify: Notify, { remember, con
     if (!status?.authenticated) { setModels([]); return; }
     api.agentModels(project).then(r => {
       setModels(r.models);
-      const want = parseModelKey(stored('ol.agent.model'));
-      const cur = (want && r.models.find(m => providerOf(m) === want.provider && m.id === want.id)) ?? defaultModel(r.models);
+      const cur = agentModel(r.models, status);
       if (cur) {
         setModel(modelKey(cur));
-        const ef = stored('ol.agent.effort');
-        setEffort(ef && cur.efforts.includes(ef) ? ef : (cur.defaultEffort ?? ''));
+        setEffort(effortOf(cur));
       }
     }).catch(() => { /* the picker stays empty */ }).finally(() => setModelled(true));
   }, [project, connectedKey]);
@@ -317,11 +315,9 @@ export function useAgentSession(project: string, notify: Notify, { remember, con
 
   /** Pick a model (the picker, or the thread just opened): its effort list follows. */
   function choose(m: PickerModel, remember = true) {
-    const k = modelKey(m);
-    setModel(k);
-    const ef = m.defaultEffort ?? '';
-    setEffort(e => (m.efforts.includes(e) ? e : ef));
-    if (remember) { store('ol.agent.model', k); store('ol.agent.effort', m.efforts.includes(effort) ? effort : ef); }
+    setModel(modelKey(m));
+    setEffort(effortOf(m));
+    if (remember) storeAgentModel(m);
   }
 
   /** A provider not connected yet, chosen in the picker or on the first screen: the ChatGPT device code, or a key. */
@@ -354,7 +350,7 @@ export function useAgentSession(project: string, notify: Notify, { remember, con
   const lentBy = (at && status?.providers?.[at]?.sharedBy) || null;
 
   return {
-    status, models, model, choose, effort, setEffort: (v: string) => { setEffort(v); store('ol.agent.effort', v); }, connect, disconnect,
+    status, models, model, choose, effort, setEffort: (v: string) => { setEffort(v); if (chosenNow) storeEffort(chosenNow, v); }, connect, disconnect,
     loginBox: loginBox as ComponentChildren, keyDialog: keyDialog as ComponentChildren,
     threads, refreshThreads, sel, mine, items, approvals, busyTurn, liveCp, threadAt, openThread, leave,
     lentBy, scope: lentBy ? 'project' as AgentScope : scope, setScope: (v: AgentScope) => {

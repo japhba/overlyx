@@ -1,8 +1,10 @@
 /**
  * API keys shared with a project (Settings ▸ Project ▸ AI assistance): someone who can edit a project
  * lets its other editors' built-in agent run on one of their own keys (agentkeys.ts), in that project
- * only. It stands in for a missing connection: an account with a ChatGPT sign-in or any key of its own
- * uses that and never the shared one.
+ * only. It stands in for a missing key: someone with a key of their own for that provider uses that and
+ * never the shared one. With another connection of their own (a ChatGPT sign-in, another provider's key)
+ * the lent one is in the model menu beside it, never the default (client AgentModelPicker defaultModel) —
+ * until 31 Dec 2026 any connection hid it, a ChatGPT sign-in that had run out included.
  *
  * The key stays where it is — sealed, with its owner's account; the others see whose it is, nothing of
  * it. agentnet.ts's proxy decides at every model request (sharedKey), from the thread the request names:
@@ -20,13 +22,23 @@ import { KEY_PROVIDERS, keyHints, isKeyProvider, type KeyProvider } from './agen
 
 // (the table: db.ts — namespaces.ts, access.ts and accounts.ts move and empty it with its project)
 
+const authFile = (userId: number) => path.join(config.agentDir, 'agent-home', String(userId), 'auth.json');
+const changedAt = (file: string): number | null => { try { return fs.statSync(file).mtimeMs; } catch { return null; } };
+
+/**
+ * What codex says (on stderr) when OpenAI no longer renews a ChatGPT sign-in. It goes on calling the
+ * account signed in, and every request of it fails: such a sign-in counts as none, until the file is
+ * written again (a new sign-in).
+ */
+export const SIGN_IN_OVER = /failed to refresh.*(refresh token|log ?out and sign in)/i;
+const over = new Map<number, number>();
+export function signInOver(userId: number): void { const at = changedAt(authFile(userId)); if (at !== null) over.set(userId, at); }
+export const isSignInOver = (userId: number): boolean => over.has(userId) && over.get(userId) === changedAt(authFile(userId));
+
 /** The user signed in to the Agent panel with their ChatGPT account (the sign-in file exists; asking codex would start it). */
 export function codexSignedIn(userId: number): boolean {
-  return config.agent.enabled && fs.existsSync(path.join(config.agentDir, 'agent-home', String(userId), 'auth.json'));
+  return config.agent.enabled && fs.existsSync(authFile(userId)) && !isSignInOver(userId);
 }
-
-/** The account has a connection of its own for the built-in agent: the ChatGPT sign-in or a key. */
-export const hasOwnConnection = (userId: number): boolean => codexSignedIn(userId) || Object.keys(keyHints(userId)).length > 0;
 
 const userById = (id: number): SessionUser | null => {
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as Parameters<typeof toSessionUser>[0] | undefined;
@@ -47,11 +59,12 @@ function standing(project: string): SharedKey[] {
   return out.sort((a, b) => Number(b.userId === owner) - Number(a.userId === owner));
 }
 
-/** The shared keys `user`'s agent runs on in `project`, one per provider — none when they have a connection of their own. */
+/** The shared keys `user`'s agent can run on in `project`, one per provider they have no key of their own for. */
 export function sharedKeys(user: SessionUser, project: string): SharedKey[] {
-  if (user.guest || !atLeast(roleFor(user, project), 'edit') || hasOwnConnection(user.id)) return [];
+  if (user.guest || !atLeast(roleFor(user, project), 'edit')) return [];
+  const own = keyHints(user.id);
   const all = standing(project).filter(s => s.userId !== user.id);
-  return KEY_PROVIDERS.flatMap(p => all.find(s => s.provider === p) ?? []);
+  return KEY_PROVIDERS.filter(p => !own[p]).flatMap(p => all.find(s => s.provider === p) ?? []);
 }
 
 export const sharedKey = (user: SessionUser, project: string, provider: KeyProvider): SharedKey | null =>

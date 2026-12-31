@@ -13,6 +13,7 @@ import { linkTooltip, LINK_CLICK } from '../links';
 import { registerRef } from '../refpreview';
 import { applyChangeAttrs } from '../plugins/changes';
 import { classifyImage, type FigureKind } from '../figureinvert';
+import { dropFigure, loadFigure, whenDark } from '../figureload';
 import { editSvgFile } from '../svgEditorEvents';
 import { canMakePlaceholder, draftOfFigure, finalOf, isFigureDraft } from '@overlyx/core';
 import { drawDraft, showFigureVersion } from '../figuredraft';
@@ -46,7 +47,7 @@ export class GraphicsView implements NodeView {
     // the pixels are read back for the dark-theme classification: ask for CORS so a canvas copy is
     // allowed when the images come from another origin (the VS Code extension's local bridge)
     this.img.crossOrigin = 'anonymous';
-    this.img.addEventListener('load', () => { this.showMissing(null); this.kind = classifyImage(this.img); this.applyInvert(); });
+    this.img.addEventListener('load', () => { this.showMissing(null); this.kind = null; this.applyInvert(); whenDark(this.img, () => { this.kind = classifyImage(this.img); this.applyInvert(); }); });
     this.img.addEventListener('error', () => void this.checkMissing());
     this.caption = document.createElement('span');
     this.caption.className = 'graphics-caption';
@@ -182,10 +183,11 @@ export class GraphicsView implements NodeView {
     this.renderVersions(unquote(file), draft);
     if (project && file) {
       const url = figureUrl(project, file, viewDocDir(this.view), 1600);
-      if (this.img.dataset.src !== url) { this.img.dataset.src = url; this.img.src = url; this.showMissing(null); }
+      if (this.img.dataset.src !== url) { this.img.dataset.src = url; loadFigure(this.img, url); this.showMissing(null); }
       this.caption.textContent = '';
     } else {
       this.showMissing(null);
+      dropFigure(this.img);
       this.img.removeAttribute('src');
       delete this.img.dataset.src;
       this.img.style.display = 'none';
@@ -244,6 +246,7 @@ export class GraphicsView implements NodeView {
   deselectNode() { this.dom.classList.remove('ProseMirror-selectednode'); }
   ignoreMutation() { return true; }
   destroy() {
+    dropFigure(this.img);
     window.removeEventListener('ol:svg-saved', this.svgSaved);
     this.unsubscribeEvents?.(); this.unsubscribeEvents = null;
     this.unsubscribePrefs?.(); this.unsubscribePrefs = null;

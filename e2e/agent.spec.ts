@@ -46,8 +46,8 @@ test('sign in, ask, let it write, limit what it reads, find the thread again', a
   await page.locator('[data-agent-model]').click();
   await expect(page.locator('[data-agent-model-option]', { hasText: 'Stub Model' })).toHaveCount(1);
   await expect(page.locator('.agent-mp-item.connect[data-agent-connect="anthropic"]')).toBeVisible();
+  await expect(page.locator('input[data-agent-effort]')).toHaveAttribute('data-agent-effort', 'medium');
   await page.keyboard.press('Escape');
-  await expect(page.locator('select[data-agent-effort]')).toHaveValue('medium');
 
   // a first message starts a thread; the stubbed reply streams in
   await page.locator('.agent-compose textarea').fill('hello agent');
