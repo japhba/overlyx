@@ -4579,6 +4579,19 @@ theme. In the host an opening lists the project's files once (`sharingFileList`)
 file once per text (`cachedParseFile`). `UNTIL=view` stops the probe when the first view is typeset;
 `TRACE=1`/`2`, `PROFILE=1` and `HOSTPROFILE=1` record where the time goes.
 
+**The document worker** (31 Dec 2026). VS Code runs all extensions of a window in one thread, and every
+pause in typing parses, merges and writes the whole document: 0.2 s for a 75 KB paper, 0.7 s for a
+144 KB one, in which Claude Code, git and everything else stood still. That work is in a worker thread
+now (`host/docWorker.ts` → `dist/doc-worker.cjs`, one per window; the extension host is held up 4–16 ms
+instead). `host/docEngine.ts` is what it runs — parse, plan an update, merge with the disk, source map,
+metadata, bibliography, pasted LaTeX — with no VS Code API; `host/docClient.ts` sends it steps, with the
+unsaved texts of other open files that changed since the last one. `host/session.ts` keeps everything
+that touches the TextDocument and the file: it names the text each step is for and writes a result only
+while the document still holds that text (`settled`; else the step is done again, the fifth time in the
+host's own thread). What the engine remembers only saves work, so a worker that dies or hangs (2 min) is
+replaced and asked again; where none starts, the engine runs in the host as before.
+`tests/vscode-docworker.test.ts` runs the real bundle through these.
+
 tests/            vitest: .tex parse/write stability (tex.test.ts: features + a corpus of real
                   papers and LyX's example documents), LyX round trips (import path), PM/Yjs
                   conversions, LaTeX writer unit tests, latexmk compile tests

@@ -31,7 +31,7 @@ let doc: { text: string; version: number; isDirty: boolean; isClosed: boolean; u
 let session: DocSession;
 const model = (text: string) => { const parsed = parseDocumentText(text, ctx, 'appendix.tex'); return documentModel(lyxToPm(parsed.doc), parsed.doc.header.lines); };
 
-beforeEach(() => {
+beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'overlyx-sync-test-'));
   ctx = { root, layoutDir: LYX_LAYOUTS };
   fs.writeFileSync(path.join(root, 'main.tex'), '\\documentclass{article}\n\\begin{document}\n\\input{appendix}\n\\end{document}\n');
@@ -39,7 +39,7 @@ beforeEach(() => {
   doc = { text: initial, version: 1, isDirty: true, isClosed: false, uri: { fsPath: path.join(root, 'appendix.tex') }, getText() { return this.text; }, get lineCount() { return this.text.split('\n').length; } };
   state.documents.set(doc.uri.fsPath, doc);
   session = new DocSession(doc as never, ctx, 'paper', 'appendix.tex', path.join(root, 'recovery'));
-  session.parseCurrent();
+  await session.parseCurrent();
 });
 
 describe('VS Code external source synchronization', () => {
@@ -50,7 +50,7 @@ describe('VS Code external source synchronization', () => {
     (incoming.pmDoc as any).content[0].content.unshift({ type: 'sketch', attrs: { src: 'figures/sketch.svg', data } });
     await session.applyPmUpdate(incoming.pmDoc, incoming.headerLines, base);
     expect(fs.readFileSync(path.join(root, 'figures/sketch.svg'), 'utf8')).toBe(inkSvg(data));
-    const current = session.parseCurrent();
+    const current = (await session.parseCurrent());
     expect(JSON.stringify(current.pmDoc)).toContain('figures/sketch.svg');
     const nextBase = documentModel(current.pmDoc, current.headerLines);
     const next = structuredClone(nextBase);
@@ -60,7 +60,7 @@ describe('VS Code external source synchronization', () => {
     await session.applyPmUpdate(next.pmDoc, next.headerLines, nextBase);
     expect(doc.text).toBe(before);
     expect(fs.readFileSync(path.join(root, 'figures/sketch.svg'), 'utf8')).toBe(inkSvg(edited));
-    expect(JSON.stringify(session.parseCurrent().pmDoc)).toContain('30,40');
+    expect(JSON.stringify((await session.parseCurrent()).pmDoc)).toContain('30,40');
   });
 
   it('reopens a child buffer released when its separate editor tab closes', async () => {
@@ -71,7 +71,7 @@ describe('VS Code external source synchronization', () => {
     state.documents.set(doc.uri.fsPath, reopened);
     expect(await session.syncFromDisk()).toBe(true);
     expect(session.document).toBe(reopened);
-    expect(JSON.stringify(session.parseCurrent().pmDoc)).toContain('MSRJD derivation');
+    expect(JSON.stringify((await session.parseCurrent()).pmDoc)).toContain('MSRJD derivation');
     expect(reopened.isDirty).toBe(false);
   });
 
@@ -82,7 +82,7 @@ describe('VS Code external source synchronization', () => {
     state.documents.set(doc.uri.fsPath, reopened);
     expect(await session.syncFromDisk()).toBe(true);
     expect(session.document).toBe(reopened);
-    expect(JSON.stringify(session.parseCurrent().pmDoc)).toContain('MSRJD derivation');
+    expect(JSON.stringify((await session.parseCurrent()).pmDoc)).toContain('MSRJD derivation');
     expect(fs.readFileSync(doc.uri.fsPath, 'utf8')).toBe(initial);
   });
 
@@ -146,7 +146,7 @@ describe('VS Code external source synchronization', () => {
     const queued = model(initial.replace('Local notes.', 'Queued local notes.'));
     fs.writeFileSync(doc.uri.fsPath, revised);
     await session.syncFromDisk();
-    session.parseCurrent();
+    await session.parseCurrent();
     await session.applyPmUpdate(queued.pmDoc, queued.headerLines, base);
     expect(doc.text).toContain('MSRJD derivation');
     expect(doc.text).toContain('Queued local notes.');
@@ -156,7 +156,7 @@ describe('VS Code external source synchronization', () => {
   it('does not let a second stale editor put a deleted section back', async () => {
     const second = new DocSession(doc as never, ctx, 'paper', 'appendix.tex', path.join(root, 'recovery'));
     const stale = model(initial);
-    second.parseCurrent();
+    await second.parseCurrent();
     fs.writeFileSync(doc.uri.fsPath, revised);
     await session.syncFromDisk();
     await second.applyPmUpdate(stale.pmDoc, stale.headerLines, stale);
@@ -200,7 +200,7 @@ describe('VS Code host: its own write-and-reparse is not a change on disk', () =
     const first = edit(base, 'Local notes.', 'Local ');
     expect(await session.applyPmUpdate(first.pmDoc, first.headerLines, base, { epoch: 'e', seq: 1 })).toBe(false);
     expect(doc.text).toContain('\nLocal \n');
-    const snapshot = documentModel(session.parseCurrent().pmDoc, session.parseCurrent().headerLines);
+    const snapshot = documentModel((await session.parseCurrent()).pmDoc, (await session.parseCurrent()).headerLines);
     expect(JSON.stringify(snapshot)).not.toBe(JSON.stringify(first));   // the file dropped the space
     // the webview deletes on from its own model: this used to count as a conflict with the disk
     // (which wins) — the second update was dropped and "notes." came back in the editor
@@ -217,7 +217,7 @@ describe('VS Code host: its own write-and-reparse is not a change on disk', () =
     doc.text = text;
     fs.writeFileSync(doc.uri.fsPath, text);
     session = new DocSession(doc as never, ctx, 'paper', 'appendix.tex', path.join(root, 'recovery'));
-    session.parseCurrent();
+    await session.parseCurrent();
     const base = model(text);
     const first = edit(base, 'Some text here.', 'Some new text here.');
     expect(await session.applyPmUpdate(first.pmDoc, first.headerLines, base, { epoch: 'e', seq: 1 })).toBe(false);
@@ -251,7 +251,7 @@ describe('VS Code host: its own write-and-reparse is not a change on disk', () =
     doc.uri = { fsPath: path.join(root, 'notes.md') };
     state.documents.set(doc.uri.fsPath, doc);
     session = new DocSession(doc as never, ctx, 'paper', 'notes.md', path.join(root, 'recovery'));
-    session.parseCurrent();
+    await session.parseCurrent();
     const mdModel = (t: string) => { const parsed = parseDocumentText(t, ctx, 'notes.md'); return documentModel(lyxToPm(parsed.doc), parsed.doc.header.lines); };
     const typed = (m: ReturnType<typeof model>, latex: string, clock: number) => {
       const json = structuredClone(m.pmDoc) as any;
@@ -272,19 +272,19 @@ describe('VS Code host: its own write-and-reparse is not a change on disk', () =
   it('an opening reuses the parse and the metadata the host prepared while the webview loaded, and nothing stale', async () => {
     session.prewarm();
     await session.syncFromDisk();   // (the opening's own step, queued behind prewarm's parse)
-    const opened = session.openingParse();
-    expect(session.openingParse()).toBe(opened);   // the same text: no second parse
+    const opened = (await session.openingParse());
+    expect((await session.openingParse())).toBe(opened);   // the same text: no second parse
     await new Promise(r => setTimeout(r, 20));      // prewarm's metadata (after its parse)
-    const first = session.meta();
+    const first = (await session.meta());
     expect(first.path).toBe('appendix.tex');
-    expect(session.meta()).not.toBe(first);          // answered once from the prewarm, then worked out anew
+    expect((await session.meta())).not.toBe(first);          // answered once from the prewarm, then worked out anew
     session.prewarm();
     await new Promise(r => setTimeout(r, 20));
     session.coolMeta();                               // a project file changed meanwhile
-    const fresh = session.meta();
+    const fresh = (await session.meta());
     expect(fresh.labels).toEqual(first.labels);
     doc.text = doc.text.replace('Local notes.', 'Local notes, typed.');
-    const reparsed = session.openingParse();         // the text changed since: parsed again
+    const reparsed = (await session.openingParse());         // the text changed since: parsed again
     expect(reparsed).not.toBe(opened);
     expect(JSON.stringify(reparsed.pmDoc)).toContain('Local notes, typed.');
   });

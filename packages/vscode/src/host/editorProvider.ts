@@ -27,7 +27,7 @@ export interface ProviderDeps {
   layoutDir(): string;
   /** register a project root; returns its project name */
   registerRoot(root: string): string;
-  startBuild(e: OpenEditor, opts?: { open?: boolean }): void;
+  startBuild(e: OpenEditor, opts?: { open?: boolean }): Promise<void>;
   reportError(error: unknown, area: string): void;
   cancelBuild(docId: string): void;
   openPdfPanel(docId: string): void;
@@ -45,6 +45,9 @@ function setArticlePanel(panel: vscode.WebviewPanel | undefined): void {
   articlePanel = panel;
   void vscode.commands.executeCommand('setContext', 'overlyx.articleActive', !!panel);
 }
+
+/** the window's open files, for the documents' worker thread (docClient.ts) */
+const openTexts = () => vscode.workspace.textDocuments.filter(d => !d.isClosed && d.uri.scheme === 'file').map(d => ({ path: d.uri.fsPath, doc: d, version: d.version, text: () => d.getText() }));
 
 const isDark = () => [vscode.ColorThemeKind.Dark, vscode.ColorThemeKind.HighContrast].includes(vscode.window.activeColorTheme.kind);
 
@@ -94,7 +97,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
     let ctx: TexContext;
     try {
       const readRoot = folder?.uri.scheme === 'file' && (root + path.sep).startsWith(folder.uri.fsPath + path.sep) ? folder.uri.fsPath : undefined;
-      ctx = { root, layoutDir: this.deps.layoutDir(), readText: abs => vscode.workspace.textDocuments.find(d => !d.isClosed && d.uri.fsPath === abs)?.getText(), readRoot };
+      ctx = { root, layoutDir: this.deps.layoutDir(), readText: abs => vscode.workspace.textDocuments.find(d => !d.isClosed && d.uri.fsPath === abs)?.getText(), openTexts, readRoot };
     } catch (e) {
       panel.webview.html = `<!doctype html><body style="font-family:sans-serif;padding:2em">${String(e)}</body>`;
       return;
@@ -124,8 +127,8 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
       if (!abs.startsWith(root + path.sep) || !abs.endsWith('.tex')) throw new Error('Related document must be a .tex file inside this project');
       return { abs, rel };
     };
-    const pushSnapshot = (target: DocSession) => {
-      const parsed = target.parseCurrent();
+    const pushSnapshot = async (target: DocSession): Promise<void> => {
+      const parsed = await target.parseCurrent();
       if (target === session) post({ type: 'externalUpdate', pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, ack: target.applied, ackForm: target.appliedForm });
       else post({ type: 'relatedExternalUpdate', id: target.docId, pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, ack: target.applied, ackForm: target.appliedForm });
       post({ type: 'metadataChanged' });
@@ -138,12 +141,12 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
       // in turn with the webview's updates: the edit applies to the text as the user has it, unsaved typing included
       const job = this.applyChain.then(async () => {
         abandoned();
-        if (await target.syncFromDisk()) pushSnapshot(target);
+        if (await target.syncFromDisk()) await pushSnapshot(target);
         abandoned();
         const before = target.document.getText();
         const result = await run({ read: () => target.document.getText(), write: text => { handOver.begin(); return target.writeAgentText(text); } });
         if (target.document.getText() !== before) {
-          pushSnapshot(target);
+          await pushSnapshot(target);
           // on disk at once: the agent reads, builds and edits on from the file
           await target.save();
         }
@@ -159,7 +162,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
       this.deps.track?.('extension-save', 'attempt');
       this.applyChain = this.applyChain.then(async () => {
         for (const target of [session, ...related.values()]) {
-          if (await target.syncFromDisk()) pushSnapshot(target);
+          if (await target.syncFromDisk()) await pushSnapshot(target);
           const how = await target.save().catch((e: unknown) => { throw Object.assign(new Error(String((e as Error)?.message ?? e)), { target }); });
           const name = path.basename(target.relPath);
           if (how === 'merged') vscode.window.setStatusBarMessage(`OverLyX: saved ${name} — merged with the change made to the file outside VS Code`, 8000);
@@ -184,7 +187,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
       if (path.relative(root, uri.fsPath).split(path.sep).some(part => part === '_build' || part === '.git')) return;
       this.applyChain = this.applyChain.then(async () => {
         for (const target of [session, ...related.values()]) {
-          if (target.document.uri.fsPath === uri.fsPath && await target.syncFromDisk()) pushSnapshot(target);
+          if (target.document.uri.fsPath === uri.fsPath && await target.syncFromDisk()) await pushSnapshot(target);
         }
         metadataChanged(uri);
       }).catch(e => void vscode.window.showErrorMessage(`OverLyX could not refresh ${uri.fsPath}: ${String(e)}`));
@@ -215,14 +218,14 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
             const child = related.get(msg.id)!;
             child.author = await named;
             await child.syncFromDisk();
-            const parsed = child.parseCurrent();
-            post({ type: 'relatedInit', id: msg.id, pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, meta: child.meta() as never, ack: child.applied, ackForm: child.appliedForm });
+            const parsed = await child.parseCurrent();
+            post({ type: 'relatedInit', id: msg.id, pmDoc: parsed.pmDoc as never, headerLines: parsed.headerLines, meta: await child.meta() as never, ack: child.applied, ackForm: child.appliedForm });
           }).catch(e => post({ type: 'relatedError', id: msg.id, error: String(e) }));
           break;
         case 'updateRelated':
           this.applyChain = this.applyChain.then(async () => {
             const child = related.get(msg.id)!;
-            if (await child.applyPmUpdate(msg.pmDoc as never, msg.headerLines, msg.base, msg.sync)) pushSnapshot(child);
+            if (await child.applyPmUpdate(msg.pmDoc as never, msg.headerLines, msg.base, msg.sync)) await pushSnapshot(child);
           }).catch(e => {
             post({ type: 'relatedError', id: msg.id, error: String(e) });
             void vscode.window.showErrorMessage(`OverLyX could not update ${msg.id}: ${String(e)}`);
@@ -235,7 +238,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
             const author = await named;
             session.author = author;
             await session.syncFromDisk();
-            const r = session.openingParse();
+            const r = await session.openingParse();
             timing('init sent');
             post({ type: 'init', docId: session.docId, base, pmDoc: r.pmDoc as never, headerLines: r.headerLines, fragment: r.fragment, dark: isDark(), ack: session.applied, ackForm: session.appliedForm, author });
             sendWeb();
@@ -247,7 +250,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
         }
         case 'update':
           this.applyChain = this.applyChain.then(async () => {
-            if (await session.applyPmUpdate(msg.pmDoc as never, msg.headerLines, msg.base, msg.sync)) pushSnapshot(session);
+            if (await session.applyPmUpdate(msg.pmDoc as never, msg.headerLines, msg.base, msg.sync)) await pushSnapshot(session);
             this.deps.track?.('extension-edit', 'success');
           }).catch(e => {
             this.deps.track?.('extension-edit', 'failed');
@@ -313,8 +316,8 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
         if (ev.document !== child.document || ev.contentChanges.length === 0) continue;
         clearTimeout(relatedTimers.get(id));
         relatedTimers.set(id, setTimeout(() => {
-          this.applyChain = this.applyChain.then(() => {
-            const ext = child.externalChange();
+          this.applyChain = this.applyChain.then(async () => {
+            const ext = await child.externalChange();
             if (ext) post({ type: 'relatedExternalUpdate', id, pmDoc: ext.pmDoc as never, headerLines: ext.headerLines, ack: child.applied, ackForm: child.appliedForm });
           }).catch(e => console.error('overlyx child refresh failed', e));
         }, 400));
@@ -329,8 +332,8 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
       }
       clearTimeout(externalTimer);
       externalTimer = setTimeout(() => {
-        this.applyChain = this.applyChain.then(() => {
-          const ext = session.externalChange();
+        this.applyChain = this.applyChain.then(async () => {
+          const ext = await session.externalChange();
           if (ext) post({ type: 'externalUpdate', pmDoc: ext.pmDoc as never, headerLines: ext.headerLines, ack: session.applied, ackForm: session.appliedForm });
           this.registry.touch();
         }).catch(e => console.error('overlyx external change failed', e));
@@ -344,7 +347,7 @@ export class OverlyxEditorProvider implements vscode.CustomTextEditorProvider {
     const refreshDocuments = () => {
       this.applyChain = this.applyChain.then(async () => {
         for (const target of [session, ...related.values()]) {
-          if (await target.syncFromDisk()) pushSnapshot(target);
+          if (await target.syncFromDisk()) await pushSnapshot(target);
         }
         metadataChanged();
       }).catch(e => void vscode.window.showErrorMessage(`OverLyX could not refresh open documents: ${String(e)}`));

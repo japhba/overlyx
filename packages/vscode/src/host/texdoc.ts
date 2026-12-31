@@ -30,6 +30,8 @@ export interface TexContext {
   root: string; layoutDir: string;
   /** Unsaved text in an open VS Code document. */
   readText?: (absolutePath: string) => string | undefined;
+  /** The same documents, all of them, for the worker thread (docClient.ts), which cannot ask: `version` changes with the text of `doc`. */
+  openTexts?: () => { path: string; doc: object; version: number; text(): string }[];
   /** The folder \\input files and .bib files may be read from (the workspace folder): a note in a subfolder reads `../macros.tex`. Default: `root`. */
   readRoot?: string;
 }

@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { texHeadings, lyxToPm, splitDocId, projectOfDoc, layoutCheck } from '@overlyx/core';
+import { texHeadings, splitDocId, projectOfDoc, layoutCheck } from '@overlyx/core';
 import { Bridge, type BridgeDelegate } from './host/bridge.ts';
 import { connectWebviewBridge, externalAddress } from './host/webviewBridge.ts';
 import { Registry, type OpenEditor } from './host/registry.ts';
@@ -21,12 +21,12 @@ import { resolveLayoutDir } from './host/lyxlib.ts';
 import { Updater, type CheckResult } from './host/updater.ts';
 import { registerTexSymbols } from './host/symbols.ts';
 import { collectFiles, projectDirFor, readTextFile } from './host/project.ts';
-import { cachedParseFile, parseFragmentText, masterHeaderFor, type TexContext } from './host/texdoc.ts';
+import { cachedParseFile, type TexContext } from './host/texdoc.ts';
+import { EngineClient, useDocWorker } from './host/docClient.ts';
 import { frontMatterEnd, frontMatterVars, setFrontMatter, MD_FONTS, isMarkdownPath } from '@overlyx/core/md/index.ts';
 import { withTypesetting, type FMSet } from '@overlyx/core/md/typesetting.ts';
 /** the front matter's lines at the top of a markdown text (none: []) */
 const frontMatterLines = (text: string) => { const end = frontMatterEnd(text); return end ? text.slice(0, end).replace(/\r?\n$/, '').split(/\r?\n/) : []; };
-import { buildMeta, bibEntriesFor } from './host/meta.ts';
 import { OverlyxTelemetry } from './host/telemetry.ts';
 import { setupAgents } from './host/agents.ts';
 import { setupSync, overlyxCloneOf } from './host/sync.ts';
@@ -52,7 +52,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
   timing('activate');
   initAppearance(context);
   const telemetry = new OverlyxTelemetry(context);
-  context.subscriptions.push(telemetry);
+  context.subscriptions.push(telemetry, useDocWorker(path.join(context.extensionPath, 'dist', 'doc-worker.cjs')));
   telemetry.track('extension-activate', 'success');
   const registerCommand = (id: string, run: (...args: any[]) => unknown): vscode.Disposable => {
     const action: InteractionAction = /build/i.test(id) ? 'extension-build' : /open/i.test(id) ? 'extension-open' : /update/i.test(id) ? 'extension-update' : 'extension-command';
@@ -93,6 +93,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
       layoutDirCache = resolveLayoutDir(vscode.workspace.getConfiguration('overlyx').get<string>('layoutDir'), context.extensionPath);
     }
     return layoutDirCache;
+  };
+
+  /** a step on a file no editor has open */
+  const closedDocument = async <T>(ctx: TexContext, docId: string, relPath: string, step: (e: EngineClient) => Promise<T>): Promise<T> => {
+    const e = new EngineClient(ctx, projectOfDoc(docId), relPath);
+    try { return await step(e); } finally { e.dispose(); }
   };
 
   const locate = (docId: string): { ctx: TexContext; root: string; relPath: string; session?: import('./host/session.ts').DocSession } => {
@@ -178,12 +184,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
     const now = cfg.get<string[]>('build.sandboxAllowRead') ?? [];
     await cfg.update('build.sandboxAllowRead', [...new Set([...now, ...add.map(tildify)])], vscode.ConfigurationTarget.Global);
     const e = registry.byDocId(docId);
-    if (e) startBuild(e, { open: false });
+    if (e) void startBuild(e, { open: false });
   };
 
-  const startBuild = (e: OpenEditor, opts?: { open?: boolean }): void => {
+  const startBuild = async (e: OpenEditor, opts?: { open?: boolean }): Promise<void> => {
     const { session } = e;
-    const target = session.buildTarget();
+    const target = await session.buildTarget();
     const latexmk = vscode.workspace.getConfiguration('overlyx').get<string>('latexmk') || 'latexmk';
     build.requestBuild({
       docId: session.docId, absPath: target.absPath, header: target.header, latexmk, texInputs: target.texInputs,
@@ -202,7 +208,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
     const known = build.lastBuild(docId);
     if (known) return known;
     const l = locate(docId);
-    const texPath = /\.tex$/i.test(l.relPath) ? l.session?.buildTarget().absPath ?? path.join(l.root, l.relPath) : undefined;
+    const texPath = /\.tex$/i.test(l.relPath) ? l.session?.buildPath() ?? path.join(l.root, l.relPath) : undefined;
     return build.lastBuild(docId, texPath);
   };
 
@@ -255,9 +261,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
       projects: () => [...projectRoots.entries()].map(([name, root]) => ({ name, files: collectFiles(root) })),
       meta: async (docId) => {
         const l = locate(docId);
-        if (l.session) { timing('meta asked'); try { return l.session.meta(); } finally { timing('meta answered'); } }
-        const r = cachedParseFile(l.ctx, l.relPath);
-        return buildMeta({ ctx: l.ctx, project: projectOfDoc(docId), relPath: l.relPath, lyx: r.doc, isChild: r.fragment, fileText: readTextFile(path.join(l.root, l.relPath)) });
+        if (l.session) { timing('meta asked'); try { return await l.session.meta(); } finally { timing('meta answered'); } }
+        return closedDocument(l.ctx, docId, l.relPath, e => e.ask('meta', null));
       },
       texText: async (docId) => {
         const l = locate(docId);
@@ -279,10 +284,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
       },
       clip: async (docId, latex) => {
         const l = locate(docId);
-        const header = l.session ? l.session.getHeaderLines() : cachedParseFile(l.ctx, l.relPath).doc.header.lines;
-        const masterHeader = header.length ? header : masterHeaderFor(l.ctx, l.relPath) ?? [];
-        const r = parseFragmentText(latex, l.ctx, l.relPath, masterHeader);
-        return { blocks: (lyxToPm(r.doc) as { content?: unknown[] }).content ?? [], warnings: r.warnings };
+        return l.session ? l.session.clip(latex) : closedDocument(l.ctx, docId, l.relPath, e => e.ask('clip', latex, null));
       },
       headerGet: async (docId) => {
         const l = locate(docId);
@@ -297,7 +299,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
           if (!owner) throw new Error('No open editor for this project');
           const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(l.root, l.relPath)));
           session = new DocSession(document, l.ctx, project, l.relPath, path.join(context.globalStorageUri.fsPath, 'recovery'));
-          session.parseCurrent();
+          await session.parseCurrent();
           registry.relatedSessions(owner).set(docId, session);
         }
         return { ok: true, headerLines: await session.setHeader(body) };
@@ -333,8 +335,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
       },
       bibSearch: async (docId, q, keys, limit) => {
         const l = locate(docId);
-        const lyx = l.session ? l.session.toLyxDocument() : cachedParseFile(l.ctx, l.relPath).doc;
-        const entries = bibEntriesFor({ ctx: l.ctx, relPath: l.relPath, lyx });
+        const entries = l.session ? await l.session.bibliography() : await closedDocument(l.ctx, docId, l.relPath, e => e.ask('bibliography', null));
         if (keys.length) return { entries: entries.filter(e => keys.includes(e.key)), total: entries.length };
         const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
         const hits = terms.length
@@ -344,9 +345,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
       },
       exportDoc: async (docId, format) => {
         const l = locate(docId);
-        if (format === 'tex') return { ok: true, tex: l.session ? l.session.toText() : readTextFile(path.join(l.root, l.relPath)), warnings: [] };
+        if (format === 'tex') return { ok: true, tex: l.session ? await l.session.toText() : readTextFile(path.join(l.root, l.relPath)), warnings: [] };
         const e = registry.byDocId(docId);
-        if (e) { startBuild(e); return { ok: true, job: build.publicJob(build.currentJob(docId)!) }; }
+        if (e) { await startBuild(e); return { ok: true, job: build.publicJob(build.currentJob(docId)!) }; }
         const latexmk = vscode.workspace.getConfiguration('overlyx').get<string>('latexmk') || 'latexmk';
         const absPath = path.join(l.root, l.relPath);
         const job = build.requestBuild({ docId, absPath, header: cachedParseFile(l.ctx, l.relPath).doc.header, latexmk, sandbox: sandboxFor(absPath, absPath, undefined, latexmk) });
@@ -364,13 +365,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
           now: Date.now(),
         };
       },
-      layoutCheck: (docId) => {
+      layoutCheck: async (docId) => {
         const b = build.lastBuild(docId);
         const olx = b?.tex_path ? b.tex_path.replace(/\.tex$/, '.olx') : null;
         if (!b?.source || !olx || !fs.existsSync(olx)) return { params: null, boxes: [] };
         try {
           const l = locate(docId);
-          return layoutCheck(fs.readFileSync(olx, 'utf8'), b.source, l.session ? l.session.toText() : readTextFile(path.join(l.root, l.relPath)));
+          return layoutCheck(fs.readFileSync(olx, 'utf8'), b.source, l.session ? await l.session.toText() : readTextFile(path.join(l.root, l.relPath)));
         } catch { return { params: null, boxes: [] }; }
       },
       cancelBuild: (docId) => build.cancelBuild(docId),
@@ -418,13 +419,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Overly
         telemetry.track('extension-agent', answer.gone ? 'offline' : answer.error ? 'failed' : 'success');
         return answer;
       },
-      agentSelection: () => {
+      agentSelection: async () => {
         // the latest selection among this window's editors, in its file's source as the editor holds it now
         const latest = registry.all().map(e => e.agentSelection).filter(s => !!s).sort((a, b) => b!.at - a!.at)[0];
         const session = latest && registry.sessionByDocId(latest.id);
         if (!latest || !session) return null;
         let placed = latest.sel.placed ?? null;
-        if (!placed && latest.sel.where !== 'pdf') try { const map = session.toTextMap(); placed = placeSelection(map.text, map.spans, latest.sel); } catch { /* unparsable just now: the text alone */ }
+        if (!placed && latest.sel.where !== 'pdf') try { const map = await session.toTextMap(); placed = placeSelection(map.text, map.spans, latest.sel); } catch { /* unparsable just now: the text alone */ }
         return {
           file: session.document.uri.fsPath, at: latest.at, focused: vscode.window.state.focused,
           unsaved: session.document.isDirty, text: latest.sel.text.slice(0, SELECTION_MAX), where: latest.sel.where, ...placed,

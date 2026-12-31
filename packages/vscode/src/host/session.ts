@@ -4,21 +4,24 @@
  * serialize it with the core writer and replace the TextDocument's text (VS Code then owns dirty
  * state, save, undo at file level, git). A TextDocument change we did not cause (git checkout,
  * another editor, VS Code undo) is parsed and pushed back to the webview as a diff.
+ *
+ * The parsing, writing and merging happen in a worker thread (docEngine.ts); here is what touches the
+ * TextDocument and the file. The document can change while the worker works (typing in a split source
+ * view, git): a result is written only while the document still holds the text it was made from (settled).
  */
 import * as vscode from 'vscode';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { lyxToPm, headerValue, getAuthors, addAuthor, lyxAuthorId, type LyxDocument, type PMJSON } from '@overlyx/core';
-import { documentModel, modelKey, sameModel, modelDocument, mergeWithFile, type DocumentModel, type SyncTag } from '../shared/documentModel.ts';
+import { headerValue, lyxAuthorId, type LyxDocument, type PMJSON } from '@overlyx/core';
+import type { DocumentModel, SyncTag } from '../shared/documentModel.ts';
 import os from 'node:os';
-import { parseDocumentText, writeDocumentText, includeResolver, cachedParseFile, sameDocumentText, markdownAsTex, forgetOpenParses, type TexContext } from './texdoc.ts';
+import type { TexContext } from './texdoc.ts';
+import { EngineClient, type Asked } from './docClient.ts';
+import type { HeaderChange, Parsed, Plan } from './docEngine.ts';
 import { isMarkdownPath } from '@overlyx/core/md/index.ts';
-import { primePreserveCache, type ParseTexResult, type PreserveCache } from '@overlyx/core/tex/index.ts';
-import { buildMeta } from './meta.ts';
-import { findMaster, sharingFileList } from './project.ts';
+import { findMaster } from './project.ts';
 import { WindowUnreachable, PROBE_MS } from '../agents/handover.ts';
-import { markEditedSettings } from '@overlyx/core/tex/preamble.ts';
 import { timing } from './timing.ts';
 
 export class DocSession {
@@ -40,8 +43,7 @@ export class DocSession {
   private unsaved: string[] = [];
   /** the TextDocument text the webview's model was last derived from (parseCurrent) */
   private synced = '';
-  /** file-side forms of the models the webview may name as its base (see baseDocument) */
-  private known: { key: string; doc: LyxDocument }[] = [];
+  private readonly engine: EngineClient;
   private writes: Promise<unknown> = Promise.resolve();
   /**
    * VS Code's record of the file is older than the file: it changed on disk while the document had
@@ -49,8 +51,6 @@ export class DocSession {
    * refuse its own save of the document as a conflict (see saveOver).
    */
   private behind = false;
-  /** the TextDocument text's parse and writer output: writing into it keeps its unchanged LaTeX (core tex/preserve.ts) */
-  private preserveCache: PreserveCache = {};
 
   /** Source, visual edits, settings and saves share one ordered write queue. */
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -65,40 +65,40 @@ export class DocSession {
     public readonly project: string,
     public readonly relPath: string,
     private readonly recoveryDir: string,
-  ) { this.diskText = this.readFile(); }
+  ) { this.diskText = this.readFile(); this.engine = new EngineClient(ctx, project, relPath); }
 
   get docId(): string { return `${this.project}/${this.relPath}`; }
 
   getHeaderLines(): string[] { return [...this.headerLines]; }
 
   /** Parse the current TextDocument text into the model + PM JSON for the webview. */
-  parseCurrent(written?: ParseTexResult): { pmDoc: PMJSON; headerLines: string[]; fragment: boolean; warnings: string[]; doc: LyxDocument } {
-    this.synced = this.document.getText();
-    const r = written ?? sharingFileList(() => parseDocumentText(this.synced, this.ctx, this.relPath));
-    this.parsedText = { text: this.synced, parsed: r };
+  parseCurrent(): Promise<Parsed> { return this.enqueue(() => this.reparse()); }
+
+  /** `open`: an earlier parse of the same text will do */
+  private async reparse(open = false): Promise<Parsed> {
+    const text = this.document.getText();
+    const r = await (open ? this.engine.ask('open', text) : this.engine.ask('parse', text));
+    this.synced = text;
     this.isChild = r.fragment;
-    this.headerLines = r.doc.header.lines;
-    const pmDoc = lyxToPm(r.doc);
-    this.remember(documentModel(pmDoc, this.headerLines), r.doc);
-    const result = { pmDoc, headerLines: this.headerLines, fragment: r.fragment, warnings: r.warnings, doc: r.doc };
-    this.lastParse = { text: this.synced, result };
-    return result;
+    this.headerLines = r.headerLines;
+    return r;
   }
 
   /**
-   * The parse of the text the document held after the last update. The next update starts from it
-   * instead of parsing the whole file again (a paper of 150 KB: 100 ms and more per pause in typing);
-   * dropped when a file of the project changes, since a parse reads those too (coolMeta).
+   * `work` on the document's text, again when the document changed meanwhile: what it answers is then
+   * for the text the document holds. (Typed into all the while, in a source view beside: the fifth
+   * time it is done in this thread, where nothing can change meanwhile.)
    */
-  private parsedText: { text: string; parsed: ParseTexResult } | null = null;
-  private parseOf(text: string): ParseTexResult {
-    return this.parsedText?.text === text ? this.parsedText.parsed : parseDocumentText(text, this.ctx, this.relPath);
+  private async settled<T>(work: (text: string, engine: Asked) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      const text = this.document.getText();
+      const r = await work(text, attempt < 5 ? this.engine : this.engine.inThisThread());
+      if (this.document.getText() === text) return r;
+    }
   }
 
-  /** the latest parseCurrent and the text it read: the opening and the metadata reuse it while the text is the same */
-  private lastParse: { text: string; result: ReturnType<DocSession['parseCurrent']> } | null = null;
   /** the metadata worked out ahead of the editor's first request (prewarm), for the text it was read from */
-  private warmMeta: { text: string; at: number; value: Record<string, unknown> } | null = null;
+  private warmMeta: { text: string; at: number; value: Promise<Record<string, unknown>> } | null = null;
   /** the text the last metadata answered was read from */
   private metaAnswered: string | null = null;
 
@@ -109,70 +109,40 @@ export class DocSession {
    * after the other.
    */
   prewarm(): void {
-    void this.enqueue(async () => { if (!this.disposed) this.parseCurrent(); timing('prewarm: parsed'); }).then(() => new Promise(r => setImmediate(r))).then(() => {
+    void this.enqueue(async () => { if (!this.disposed) await this.reparse(); timing('prewarm: parsed'); }).then(async () => {
       if (this.disposed) return;
       const text = this.document.getText();
       // (not when the editor asked first: meta() answered it already)
-      if (this.lastParse?.text !== text || this.metaAnswered === text) return;
-      this.warmMeta = { text, at: Date.now(), value: this.buildMetaFor(text, this.lastParse.result.doc) };
+      if (this.synced !== text || this.metaAnswered === text) return;
+      const value = this.engine.ask('meta', text);
+      this.warmMeta = { text, at: Date.now(), value };
+      await value;
       timing('prewarm: metadata');
-    }).catch(() => { /* the opening parses and reports itself */ });
+    }).catch(() => { this.warmMeta = null; /* the opening parses and reports itself */ });
   }
 
   /** The opening's parse: prewarm's while the document's text is still what it read. */
-  openingParse(): ReturnType<DocSession['parseCurrent']> {
-    const text = this.document.getText();
-    return this.lastParse && this.lastParse.text === text && this.synced === text ? this.lastParse.result : this.parseCurrent();
-  }
+  openingParse(): Promise<Parsed> { return this.enqueue(() => this.reparse(true)); }
 
   /** a file of the project changed (or the document did): metadata worked out before is stale */
   coolMeta(): void { this.warmMeta = null; }
 
   /** another file of the project changed: what was parsed with it is stale too */
-  coolParse(): void { forgetOpenParses(); this.parsedText = null; this.preserveCache = {}; this.coolMeta(); }
-
-  private remember(model: DocumentModel, doc: LyxDocument): void {
-    const key = modelKey(model);
-    this.known = this.known.filter(k => k.key !== key);
-    this.known.push({ key, doc });
-    if (this.known.length > 6) this.known.shift();
-  }
-
-  /**
-   * The webview's base as the file holds it. The webview's model and the file's parse of the same
-   * state differ wherever the LaTeX cannot carry the model exactly — a space at the end of a
-   * paragraph, a macro definition in the writer's spelling, an empty change-tracked paragraph.
-   * Merged against the raw model, every such spot counted as a change on disk, and the disk wins:
-   * deleting the last word of a paragraph (leaving its space), then deleting on, brought the word
-   * back. So the merge base is the parse of the text that model was read from or written to; a
-   * base this session never saw (a webview restored from an earlier run) is round-tripped instead.
-   */
-  private baseDocument(base: DocumentModel, current: ParseTexResult): LyxDocument {
-    const key = modelKey(documentModel(base.pmDoc, base.headerLines));
-    const hit = this.known.find(k => k.key === key);
-    if (hit) return hit.doc;
-    const text = writeDocumentText(modelDocument(base, current.doc), this.ctx, this.relPath, current.fragment, includeResolver(this.ctx, this.relPath)).text;
-    return parseDocumentText(text, this.ctx, this.relPath).doc;
-  }
-
-  /** The TextDocument is authoritative; webview snapshots are changes against a supplied base. */
-  toLyxDocument(): LyxDocument { return parseDocumentText(this.document.getText(), this.ctx, this.relPath).doc; }
+  coolParse(): void { this.engine.cool(); this.coolMeta(); }
 
   header(): LyxDocument['header'] { return { lines: this.headerLines } as LyxDocument['header']; }
 
   /** Serialize the current model to .tex text. */
-  toText(): string {
-    return this.toTextMap().text;
-  }
+  async toText(): Promise<string> { return (await this.toTextMap()).text; }
 
   /** The .tex text with its source map (the character range of every top-level paragraph: the source pane's cursor / scroll sync). */
-  toTextMap(): { text: string; spans: ({ start: number; end: number } | null)[] } {
-    const text = this.document.getText();
-    const parsed = parseDocumentText(text, this.ctx, this.relPath);
-    primePreserveCache(this.preserveCache, text, parsed);
-    const r = writeDocumentText(parsed.doc, this.ctx, this.relPath, this.isChild, includeResolver(this.ctx, this.relPath), { base: text, cache: this.preserveCache });
-    return { text: r.text, spans: r.spans };
-  }
+  toTextMap(): Promise<{ text: string; spans: ({ start: number; end: number } | null)[] }> { return this.engine.ask('textMap', this.document.getText()); }
+
+  /** The bibliography the document cites from. */
+  bibliography() { return this.engine.ask('bibliography', this.document.getText()); }
+
+  /** Pasted LaTeX as blocks of this document. */
+  clip(latex: string) { return this.engine.ask('clip', latex, this.headerLines); }
 
   /**
    * The webview sent an updated PM doc: write it into the TextDocument. Resolves to whether the
@@ -187,45 +157,30 @@ export class DocSession {
   }
 
   private async writePmUpdate(pmDoc: PMJSON, headerLines: string[], base: DocumentModel): Promise<{ push: boolean; form: DocumentModel | null }> {
-    if (this.disposed) return { push: false, form: null };
+    // (an update that came in before the editor was closed is written still, while the worker had the one before it)
     const diskChanged = await this.readDisk();
-    const incoming = documentModel(pmDoc, headerLines);
-    if (sameModel(incoming, base)) return { push: diskChanged, form: null };
-    const currentText = this.document.getText();
-    const current = this.parseOf(currentText);
-    primePreserveCache(this.preserveCache, currentText, current);
-    const currentModel = documentModel(lyxToPm(current.doc), current.doc.header.lines);
-    if (sameModel(incoming, currentModel)) { this.remember(incoming, current.doc); return { push: diskChanged, form: null }; }
-    const ours = modelDocument(incoming, current.doc);
-    const known = this.baseDocument(base, current);
-    // (the file is what the editor last wrote — nearly always while one types: nothing to merge)
-    const { merged, dropped, tracked } = known === current.doc ? { merged: { ...ours }, dropped: false, tracked: false } : mergeWithFile(known, ours, current.doc, this.changeAuthor());
-    // the webview's authors stay known to the writer when the file's header won (a .tex names an
-    // author only in their changes: one whose first change this is is in the webview's header alone)
-    merged.header = { ...merged.header, lines: [...merged.header.lines] };
-    for (const a of getAuthors(ours.header)) addAuthor(merged.header, a.id, a.name, a.email ?? '');
-    const mergedModel = documentModel(lyxToPm(merged), merged.header.lines);
-    const rebased = !sameModel(incoming, mergedModel);
-    if (rebased) {
-      const draft = this.preserveDraft(writeDocumentText(ours, this.ctx, this.relPath, current.fragment, includeResolver(this.ctx, this.relPath)).text);
+    const { push, form } = await this.writePlan(await this.settled((text, engine) => engine.ask('plan', text, pmDoc, headerLines, base, this.changeAuthor())));
+    return { push: diskChanged || push, form };
+  }
+
+  private async writePlan(plan: Plan): Promise<{ push: boolean; form: DocumentModel | null }> {
+    if (!plan) return { push: false, form: null };
+    if (plan.draft !== null) {
+      const draft = this.preserveDraft(plan.draft);
       // the file's side replaced a paragraph the editor had changed (both changed it): the user is told where theirs is
-      if (dropped) this.onDropped?.(draft);
-      else if (tracked) this.onTracked?.();
+      if (plan.dropped) this.onDropped?.(draft);
+      else if (plan.tracked) this.onTracked?.();
     }
-    // written into the TextDocument's text: what nobody changed keeps its LaTeX
-    const { text, files } = writeDocumentText(merged, this.ctx, this.relPath, current.fragment, includeResolver(this.ctx, this.relPath), { base: currentText, cache: this.preserveCache });
-    this.writeSidecars(files);
-    await this.replaceText(text);
-    // (the writer has read its text back to check it: that parse, when the document holds that very text)
-    const readBack = this.preserveCache.base;
-    const after = this.parseCurrent(readBack?.text === this.document.getText() ? readBack.parsed : undefined);
-    // the webview keeps `incoming` as its base unless it is sent the snapshot: its file-side form is this parse
-    if (!rebased) this.remember(incoming, after.doc);
-    // the update as the file holds it (rebased: without the file's changes merged in), for the
-    // editor's merge of the next snapshot (SyncLedger.baseFor) — sent only where it differs
-    const form = rebased ? this.baseDocument(incoming, current) : after.doc;
-    const formModel = documentModel(lyxToPm(form), form.header.lines);
-    return { push: diskChanged || rebased, form: sameModel(formModel, incoming) ? null : formModel };
+    this.writeSidecars(plan.files);
+    await this.replaceText(plan.text);
+    const text = this.document.getText();
+    const after = await this.engine.ask('written', text);
+    // (its worker was replaced in between: the editor gets the document as it is)
+    if (!after) { await this.reparse(); return { push: true, form: null }; }
+    this.synced = text;
+    this.isChild = after.fragment;
+    this.headerLines = after.headerLines;
+    return { push: after.rebased, form: after.form };
   }
 
   /** VS Code does not reload a dirty TextDocument when another process changes its file. */
@@ -241,7 +196,14 @@ export class DocSession {
     // Our own save arriving late: merged as an outside change, what was typed since became tracked
     // changes (both "sides" had changed the paragraph). Unsaved typing goes on from it.
     if (this.document.isDirty && !this.behind) {
-      const at = this.unsaved.findLastIndex(t => t === disk || sameDocumentText(disk, t, this.ctx, this.relPath));
+      let at = this.unsaved.lastIndexOf(disk);
+      if (at < 0 && this.unsaved.length) {
+        // (the texts are nearly the same and most differ in more than whitespace: only those that do not go to the engine)
+        const bare = disk.replace(/\s+/g, '');
+        const near = this.unsaved.map((t, i) => ({ t, i })).filter(x => x.t.replace(/\s+/g, '') === bare);
+        const hit = near.length ? await this.engine.ask('lastSame', disk, near.map(x => x.t)) : -1;
+        if (hit >= 0) at = near[hit].i;
+      }
       if (at >= 0) { this.diskText = disk; this.unsaved.splice(0, at); return reopened; }
       // (half written: VS Code empties the file, then fills it)
       if (this.unsaved.some(t => t.startsWith(disk))) return reopened;
@@ -252,25 +214,21 @@ export class DocSession {
     let missed = false;
     if (!dirty && this.document.getText() !== disk) { if (await this.reloaded()) disk = this.readFile(); else missed = true; }
     this.behind = dirty || missed;
-    const local = this.document.getText();
-    let text = disk;
     // (a clean document VS Code did not reload has nothing unsaved: it takes the file's text)
-    if (this.document.isDirty && local !== this.diskText && local !== disk) {
-      const base = parseDocumentText(this.diskText, this.ctx, this.relPath);
-      const ours = parseDocumentText(local, this.ctx, this.relPath);
-      const theirs = parseDocumentText(disk, this.ctx, this.relPath);
-      const draft = this.preserveDraft(local);
-      const { merged, dropped, tracked } = mergeWithFile(base.doc, ours.doc, theirs.doc, this.changeAuthor());
-      if (dropped) this.onDropped?.(draft);
-      else if (tracked) this.onTracked?.();
-      text = writeDocumentText(merged, this.ctx, this.relPath, theirs.fragment, includeResolver(this.ctx, this.relPath), { base: disk, cache: this.preserveCache }).text;
+    const merge = await this.settled(async (local, engine) => this.document.isDirty && local !== this.diskText && local !== disk
+      ? { local, ...await engine.ask('mergeDisk', this.diskText, local, disk, this.changeAuthor()) } : null);
+    if (merge) {
+      const draft = this.preserveDraft(merge.local);
+      if (merge.dropped) this.onDropped?.(draft);
+      else if (merge.tracked) this.onTracked?.();
     }
+    const text = merge ? merge.text : disk;
     await this.replaceText(text);
     this.diskText = disk;
     this.unsaved = text === disk ? [] : [text];
     // a save of our own text (auto save, Ctrl+S) changes the disk but not the document: nothing to push
     const changed = reopened || this.document.getText() !== this.synced;
-    if (changed) this.parseCurrent();
+    if (changed) await this.reparse();
     return changed;
   }
 
@@ -354,14 +312,16 @@ export class DocSession {
    * The TextDocument changed. Returns null when it was our own write (nothing to do), else the
    * re-parsed content to push to the webview.
    */
-  externalChange(): { pmDoc: PMJSON; headerLines: string[] } | null {
-    const text = this.document.getText();
-    if (text === this.lastWritten) return null;
-    // VS Code changed our own write cosmetically (whitespace trimmed / final newline on save): the
-    // document is the same — re-parsing and pushing it would undo what was typed since
-    if (this.lastWritten !== null && sameDocumentText(text, this.lastWritten, this.ctx, this.relPath)) { this.lastWritten = text; return null; }
-    const r = this.parseCurrent();
-    return { pmDoc: r.pmDoc, headerLines: r.headerLines };
+  externalChange(): Promise<{ pmDoc: PMJSON; headerLines: string[] } | null> {
+    return this.enqueue(async () => {
+      const text = this.document.getText();
+      if (this.disposed || text === this.lastWritten) return null;
+      // VS Code changed our own write cosmetically (whitespace trimmed / final newline on save): the
+      // document is the same — re-parsing and pushing it would undo what was typed since
+      if (this.lastWritten !== null && await this.engine.ask('lastSame', text, [this.lastWritten]) === 0) { this.lastWritten = text; return null; }
+      const { pmDoc, headerLines } = await this.reparse();
+      return { pmDoc, headerLines };
+    });
   }
 
   /**
@@ -382,53 +342,39 @@ export class DocSession {
   writeAgentText(text: string): Promise<void> {
     return this.enqueue(async () => {
       if (this.disposed) throw new Error('The document has closed');
-      parseDocumentText(text, this.ctx, this.relPath);
+      const before = this.document.getText();
+      await this.engine.ask('validate', text);
+      // (computed from the text the document held: typed into meanwhile, it would be overwritten)
+      if (this.document.getText() !== before) throw new Error('The document changed while the edit was made: read it again');
       await this.replaceText(text);
     });
   }
 
   /** Source view edits use the same TextDocument and parsing path as external edits. */
-  applySource(text: string): Promise<ReturnType<DocSession['parseCurrent']>> {
+  applySource(text: string): Promise<Parsed> {
     return this.enqueue(() => this.writeSource(text));
   }
 
-  private async writeSource(text: string): Promise<ReturnType<DocSession['parseCurrent']>> {
+  private async writeSource(text: string): Promise<Parsed> {
     if (this.disposed) throw new Error('The document has closed');
     // Validate before replacing the TextDocument, retaining the original on a parser failure.
-    parseDocumentText(text, this.ctx, this.relPath);
+    await this.engine.ask('validate', text);
     const edit = new vscode.WorkspaceEdit();
     edit.replace(this.document.uri, new vscode.Range(0, 0, this.document.lineCount, 0), text);
     if (!await vscode.workspace.applyEdit(edit)) throw new Error('VS Code could not apply the source edit');
     this.lastWritten = text;
     this.unsaved.push(text);
-    return this.parseCurrent();
+    return this.reparse();
   }
 
   /** Update header lines (document settings / tracking switches) and re-serialize. */
-  setHeader(body: { headerLines?: string[]; preamble?: string; set?: Record<string, string> }): Promise<string[]> {
+  setHeader(body: HeaderChange): Promise<string[]> {
     return this.enqueue(() => this.writeHeader(body));
   }
 
-  private async writeHeader(body: { headerLines?: string[]; preamble?: string; set?: Record<string, string> }): Promise<string[]> {
+  private async writeHeader(body: HeaderChange): Promise<string[]> {
     await this.readDisk();
-    const before = this.toLyxDocument();
-    const base = documentModel(lyxToPm(before), before.header.lines);
-    let lines = [...this.headerLines];
-    if (Array.isArray(body.headerLines)) lines = body.headerLines.map(String);
-    if (typeof body.preamble === 'string') {
-      const start = lines.indexOf('\\begin_preamble');
-      const content = body.preamble.replace(/\r\n/g, '\n').split('\n');
-      if (start >= 0) { const end = lines.indexOf('\\end_preamble', start); lines.splice(start + 1, end - start - 1, ...content); }
-      else { const idx = lines.findIndex(l => l.startsWith('\\textclass')); lines.splice(idx + 1, 0, '\\begin_preamble', ...content, '\\end_preamble'); }
-    }
-    if (body.set && typeof body.set === 'object') {
-      for (const [k, v] of Object.entries(body.set)) {
-        const i = lines.findIndex(l => l === '\\' + k || l.startsWith('\\' + k + ' '));
-        if (i >= 0) lines[i] = `\\${k} ${v}`; else lines.push(`\\${k} ${v}`);
-      }
-    }
-    lines = markEditedSettings(this.headerLines, lines, Object.keys(body.set ?? {}));
-    await this.writePmUpdate(base.pmDoc, lines, base);
+    await this.writePlan(await this.settled((text, engine) => engine.ask('planHeader', text, this.headerLines, body, this.changeAuthor())));
     return this.getHeaderLines();
   }
 
@@ -482,18 +428,14 @@ export class DocSession {
     finally { try { if (fs.statSync(file).mtimeMs < 1000) fs.utimesSync(file, stat.atime, stat.mtime); } catch { /* ignore */ } }
   }
 
-  meta(): Record<string, unknown> {
+  meta(): Promise<Record<string, unknown>> {
     const text = this.document.getText();
     this.metaAnswered = text;
     // prewarm's, once (the editor's first request comes within seconds of the opening)
     const warm = this.warmMeta;
     this.warmMeta = null;
     if (warm && warm.text === text && Date.now() - warm.at < 30000) return warm.value;
-    return this.buildMetaFor(text, this.lastParse?.text === text ? this.lastParse.result.doc : parseDocumentText(text, this.ctx, this.relPath).doc);
-  }
-
-  private buildMetaFor(text: string, lyx: LyxDocument): Record<string, unknown> {
-    return sharingFileList(() => buildMeta({ ctx: this.ctx, project: this.project, relPath: this.relPath, lyx, isChild: this.isChild, fileText: text }));
+    return this.engine.ask('meta', text);
   }
 
   /**
@@ -501,25 +443,27 @@ export class DocSession {
    * markdown document is built from its LaTeX, written to a scratch directory (`texInputs`: where
    * its images are found) and set with LuaLaTeX.
    */
-  buildTarget(): { absPath: string; header: LyxDocument['header'] | null; texInputs?: string } {
+  async buildTarget(): Promise<{ absPath: string; header: LyxDocument['header'] | null; texInputs?: string }> {
     if (isMarkdownPath(this.relPath)) {
       const dir = path.join(os.tmpdir(), 'overlyx-markdown', crypto.createHash('sha1').update(this.ctx.root + '/' + this.relPath).digest('hex').slice(0, 12));
       fs.mkdirSync(dir, { recursive: true });
       const absPath = path.join(dir, path.basename(this.relPath).replace(/\.[^.]+$/, '') + '.tex');
-      fs.writeFileSync(absPath, markdownAsTex(this.toLyxDocument(), this.ctx, this.relPath));
+      fs.writeFileSync(absPath, await this.engine.ask('markdownTex', this.document.getText()));
       const lines = [...this.header().lines.filter(l => !l.startsWith('\\default_output_format ')), '\\default_output_format pdf5'];
       return { absPath, header: { lines }, texInputs: path.dirname(path.join(this.ctx.root, this.relPath)) };
     }
     const masterRel = this.isChild ? findMaster(this.ctx.root, this.relPath) : null;
     if (masterRel) {
-      let header: LyxDocument['header'] | null = null;
-      try { header = cachedParseFile(this.ctx, masterRel).doc.header; } catch { /* master unreadable */ }
-      return { absPath: path.join(this.ctx.root, masterRel), header };
+      const lines = await this.engine.ask('headerOf', masterRel);
+      return { absPath: path.join(this.ctx.root, masterRel), header: lines && { lines } };
     }
     return { absPath: path.join(this.ctx.root, this.relPath), header: this.header() };
   }
 
-  dispose(): void { this.disposed = true; }
+  /** The .tex file a build of this (LaTeX) document compiles: its own, or its master's. */
+  buildPath(): string { return path.join(this.ctx.root, (this.isChild && findMaster(this.ctx.root, this.relPath)) || this.relPath); }
+
+  dispose(): void { this.disposed = true; this.engine.dispose(); }
 }
 
 export function headerBool(header: LyxDocument['header'] | null, key: string): boolean {

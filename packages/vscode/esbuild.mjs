@@ -26,6 +26,8 @@ const contexts = await Promise.all([
   // the sync engine is the CLI's (packages/cli/bin/overlyx.js): bundled as a library, its command line off
   esbuild.context({ ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.cjs', external: ['vscode'], define: { 'process.env.OVERLYX_CLI_LIBRARY': '"1"' }, plugins: [lazyTemplateFonts] }),
   esbuild.context({ ...common, entryPoints: ['src/agents/entry.ts'], outfile: 'dist/agents.cjs', plugins: [lazyTemplateFonts] }),
+  // the extension host's worker thread: parsing and writing documents (src/host/docClient.ts)
+  esbuild.context({ ...common, entryPoints: ['src/host/docWorker.ts'], outfile: 'dist/doc-worker.cjs', plugins: [lazyTemplateFonts] }),
   esbuild.context({ ...common, sourcemap: false, entryPoints: ['../core/src/html/scientific-fonts.ts'], outfile: 'dist/template-fonts.cjs' }),
 ]);
 if (watch) await Promise.all(contexts.map(c => c.watch()));

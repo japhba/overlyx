@@ -160,7 +160,7 @@ export class Bridge {
     if (api === '/client-error') { send(res, 200, { url: null }); return; }
     if (api === '/client-typeset' && req.method === 'POST') { d.typesetReport?.(await body(req, 16 * 1024)); res.statusCode = 204; res.end(); return; }
     if (api === '/projects' && req.method === 'GET') { send(res, 200, { projects: d.projects() }); return; }
-    if (api === '/agent/selection' && req.method === 'GET') { send(res, 200, { selection: d.agentSelection() ?? null }); return; }
+    if (api === '/agent/selection' && req.method === 'GET') { send(res, 200, { selection: await d.agentSelection() ?? null }); return; }
     if (api === '/agent/tool' && req.method === 'POST') {
       const b = await body(req);
       if (typeof b?.tool !== 'string' || !b.args || typeof b.args !== 'object' || typeof b.cwd !== 'string') { send(res, 400, { error: 'tool, args and cwd required' }); return; }
@@ -202,7 +202,7 @@ export class Bridge {
       if (kind === 'export' && req.method === 'POST') { send(res, 200, await d.exportDoc(docId, String((await body(req))?.format ?? 'pdf'))); return; }
       if (kind === 'export/cancel' && req.method === 'POST') { send(res, 200, { ok: d.cancelBuild(docId) }); return; }
       if (kind === 'build') { send(res, 200, d.buildStatus(docId, url.searchParams.get('tex') === '1')); return; }
-      if (kind === 'layoutcheck') { send(res, 200, d.layoutCheck(docId)); return; }
+      if (kind === 'layoutcheck') { send(res, 200, await d.layoutCheck(docId)); return; }
       if (kind === 'pdf') {
         const file = d.pdfPath(docId);
         if (!file || !fs.existsSync(file)) { send(res, 404, { error: 'no pdf built yet' }); return; }

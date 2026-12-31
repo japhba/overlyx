@@ -113,7 +113,7 @@ export function createAssetSnapshot(distRoot) {
 }
 
 /** Check cache-busted served bytes against the immutable pre-browser proof. */
-export async function verifyReleaseAssets(distRoot, baseURL, { snapshot, fetcher = fetch, timeoutMs = 10000, concurrency = 4 } = {}) {
+export async function verifyReleaseAssets(distRoot, baseURL, { snapshot, fetcher = fetch, timeoutMs = 10000, concurrency = 4, attempts = 3 } = {}) {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw failure('invalid verification limits');
   const current = createAssetSnapshot(distRoot);
   if (!snapshot || JSON.stringify(snapshot) !== JSON.stringify(current)) throw failure('candidate bytes changed after validation');
@@ -129,10 +129,19 @@ export async function verifyReleaseAssets(distRoot, baseURL, { snapshot, fetcher
       const target = targets[next++], url = new URL(target.path, base);
       url.searchParams.set('__ol_release_check', nonce);
       try {
-        const response = await fetcher(url, { headers: { 'cache-control': 'no-cache', pragma: 'no-cache' }, signal: AbortSignal.any([aborted.signal, AbortSignal.timeout(timeoutMs)]) });
-        if (!response.ok) throw failure(`${target.path} returned HTTP ${response.status}`);
-        if (target.path === bootstrap && response.headers.get('content-security-policy') !== bootstrapCsp) throw failure(`invalid opaque Content-Security-Policy for ${bootstrap}`);
-        if (sha(Buffer.from(await response.arrayBuffer())) !== target.sha256) throw failure(`served bytes differ for ${target.path}`);
+        // (a server that has just restarted may be slow over the 7 MB main script: a fetch that does not
+        // get through is made again; an answer that is wrong is not)
+        for (let attempt = 1; ; attempt++) {
+          let response, bytes;
+          try {
+            response = await fetcher(url, { headers: { 'cache-control': 'no-cache', pragma: 'no-cache' }, signal: AbortSignal.any([aborted.signal, AbortSignal.timeout(timeoutMs)]) });
+            if (response.ok) bytes = Buffer.from(await response.arrayBuffer());
+          } catch (error) { if (attempt < attempts && !aborted.signal.aborted) continue; throw error; }
+          if (!response.ok) throw failure(`${target.path} returned HTTP ${response.status}`);
+          if (target.path === bootstrap && response.headers.get('content-security-policy') !== bootstrapCsp) throw failure(`invalid opaque Content-Security-Policy for ${bootstrap}`);
+          if (sha(bytes) !== target.sha256) throw failure(`served bytes differ for ${target.path}`);
+          break;
+        }
       } catch (error) {
         firstFailure ??= error?.message?.startsWith('Release asset verification:') ? error : failure(`could not fetch ${target.path}`);
         aborted.abort();

@@ -52,14 +52,14 @@ let session: DocSession;
 const model = (text: string) => { const parsed = parseDocumentText(text, ctx, 'main.tex'); return documentModel(lyxToPm(parsed.doc), parsed.doc.header.lines); };
 const textOf = (m: ReturnType<typeof model>) => JSON.stringify(m.pmDoc);
 
-beforeEach(() => {
+beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'overlyx-neighbours-'));
   ctx = { root, layoutDir: LYX_LAYOUTS };
   fs.writeFileSync(path.join(root, 'main.tex'), initial);
   doc = { text: initial, version: 1, isDirty: false, isClosed: false, eol: 1, uri: { fsPath: path.join(root, 'main.tex') }, getText() { return this.text; }, get lineCount() { return this.text.split('\n').length; } };
   state.documents.set(doc.uri.fsPath, doc);
   session = new DocSession(doc as never, ctx, 'paper', 'main.tex', path.join(root, 'recovery'));
-  session.parseCurrent();
+  await session.parseCurrent();
 });
 
 describe('neighbouring paragraphs changed in the editor and in the file', () => {
@@ -204,13 +204,13 @@ describe('a snapshot arriving while one types at the end of a paragraph', () => 
   // then changes another paragraph and the host pushes the file's content, acknowledging that update
   const afterSpace = async () => {
     session.author = 'Ada Lovelace';
-    const opened = session.parseCurrent();
+    const opened = (await session.parseCurrent());
     const ledger = new SyncLedger(documentModel(opened.pmDoc, opened.headerLines));
     const sent = typedAt(ledger.base, 1, ' ');
     const base = ledger.base, sync = ledger.send(sent);
     await session.applyPmUpdate(sent.pmDoc, sent.headerLines, base, sync);
     doc.text = doc.text.replace('Fourth paragraph.', 'Fourth paragraph, changed by an agent.'); doc.version++;
-    const pushed = session.externalChange()!;
+    const pushed = (await session.externalChange())!;
     return { ledger, sent, incoming: documentModel(pushed.pmDoc, pushed.headerLines) };
   };
 
