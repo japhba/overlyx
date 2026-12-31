@@ -151,9 +151,11 @@ export type AgentProvider = 'chatgpt' | 'openai' | 'openrouter' | 'anthropic';
 /** one provider of the account: signed in / a key kept (its last characters); `available`: offered on this server */
 export interface AgentProviderStatus { connected: boolean; account?: { email: string | null; plan: string | null } | null; hint?: string | null; available?: boolean; /** no connection of one's own: this key is lent to the project by this person (server agentshare.ts) */ sharedBy?: string }
 /** the account's keys and whether each is lent to the project; whose others are (Settings ▸ Project ▸ AI assistance) */
-export interface AgentKeyShares { mine: { provider: Exclude<AgentProvider, 'chatgpt'>; hint: string; shared: boolean }[]; others: { provider: Exclude<AgentProvider, 'chatgpt'>; name: string }[] }
+export interface AgentKeyShares { mine: { provider: Exclude<AgentProvider, 'chatgpt'>; hint: string; shared: boolean; /** people without an account, in through an edit link, too */ guests: boolean }[]; others: { provider: Exclude<AgentProvider, 'chatgpt'>; name: string }[] }
 export interface AgentStatus {
   enabled: boolean;
+  /** no account: only keys lent to the project, nothing to connect */
+  guest?: boolean;
   /** any provider connected */
   authenticated: boolean; method?: string | null;
   /** the ChatGPT sign-in's account */
@@ -513,7 +515,7 @@ export const api = {
   /** `project`: with the keys lent to it, for an account without a connection of its own */
   agentStatus: (project = '') => req<AgentStatus>('GET', '/api/agent/status' + (project ? `?project=${encodeURIComponent(project)}` : '')),
   agentKeyShares: (project: string) => req<AgentKeyShares>('GET', `/api/projects/${encodeURIComponent(project)}/agent/key-shares`),
-  agentShareKey: (project: string, provider: Exclude<AgentProvider, 'chatgpt'>, shared: boolean) => req<AgentKeyShares>('PUT', `/api/projects/${encodeURIComponent(project)}/agent/key-shares/${provider}`, { shared }),
+  agentShareKey: (project: string, provider: Exclude<AgentProvider, 'chatgpt'>, shared: boolean, guests = true) => req<AgentKeyShares>('PUT', `/api/projects/${encodeURIComponent(project)}/agent/key-shares/${provider}`, { shared, guests }),
   /** administrators: the off-site backup's and its restore check's last runs (scripts/backup-offsite.sh, backup-check.sh) */
   adminBackups: () => req<{ configured: boolean; backup: BackupRun | null; check: BackupRun | null }>('GET', '/api/admin/backups'),
   agentLogin: () => req<AgentLogin>('POST', '/api/agent/login'),

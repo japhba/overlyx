@@ -198,6 +198,7 @@ const loginAttempts = new Map<string, { n: number; until: number }>();
 
 export interface AuthHooks {
   /** a guest signed in: these projects were re-attributed to the account, the guest's connections must reconnect */
+  onGuestLeaving?: (guestId: number) => void;
   onGuestAdopted?: (projects: string[], guestId: number) => void;
 }
 
@@ -206,6 +207,7 @@ export function authRouter(hooks: AuthHooks = {}): Router {
   /** the signed-in visitor was a guest until now: the account takes over what the guest had */
   const adopt = (req: Request, row: UserRow) => {
     if (!req.user?.guest) return;
+    hooks.onGuestLeaving?.(req.user.id);
     const moved = adoptGuest(req.user, row.id);
     if (moved.length) hooks.onGuestAdopted?.(moved, req.user.id);
   };

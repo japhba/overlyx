@@ -748,8 +748,17 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
   // per-browser preferences (spell checking, AI assistance) and whether the server can answer AI requests
   const [prefs, setPrefsState] = useState<Prefs>(getPrefs);
   useEffect(() => subscribePrefs(setPrefsState), []);
-  /** The Agent panel is there unless every AI switch in the settings is off (guests: the server's AI is for accounts). */
-  const aiActivated = !user.guest && (prefs.aiButton || prefs.aiRewrite || prefs.aiCompleteText || prefs.aiCompleteMath);
+  /** a guest's project lends its guests a key for the agent (server agentshare.ts) */
+  const [guestAgent, setGuestAgent] = useState(false);
+  const guestProject = user.guest && docId ? projectOfDoc(docId) : '';
+  useEffect(() => {
+    if (!guestProject) { setGuestAgent(false); return; }
+    let current = true;
+    api.agentStatus(guestProject).then(s => { if (current) setGuestAgent(!!s.authenticated); }).catch(() => { if (current) setGuestAgent(false); });
+    return () => { current = false; };
+  }, [guestProject]);
+  /** The Agent panel is there unless every AI switch in the settings is off (guests: only on a key lent to them — the server's AI is for accounts). */
+  const aiActivated = (!user.guest || guestAgent) && (prefs.aiButton || prefs.aiRewrite || prefs.aiCompleteText || prefs.aiCompleteMath);
   /** the account has agents connected from elsewhere over MCP (Claude Code, Codex …): the Agent panel talks to them too */
   const [hasExternalAgents, setHasExternalAgents] = useState(false);
   useEffect(() => {
@@ -2409,7 +2418,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
             </div>
             {rightTab === 'comments' && <div class="panel-body"><Comments views={[masterView, ...[...childRefs.current.values()].map(h => h.view)].filter((v): v is EditorView => !!v)} tick={docTick} /></div>}
             {rightTab === 'versions' && <div class="panel-body"><HistoryPanel docId={docId} refreshKey={selVersion} notify={notify} onOpen={id => openInTab(id)} focus={historyFocus?.doc === docId ? historyFocus : null} /></div>}
-            {rightTab === 'agent' && <AgentPanel project={projectOfDoc(docId)} notify={notify} codex={aiActivated} />}
+            {rightTab === 'agent' && <AgentPanel project={projectOfDoc(docId)} notify={notify} codex={aiActivated} guest={!!user.guest} />}
           </div>
         )}
       </div>
@@ -2425,7 +2434,7 @@ function Workspace({ user, google, onSignIn, onLogout, signedOut }: { user: User
         [inkMode && !getInk().folded, 'ink', <Toolbar id="ink" label="Draw" groups={inkGroups} />],
       ])} />}
       {/* the quick menu over selected words (toolbars.tsx `quick`) */}
-      {aiActivated && !user?.guest && !viewOnly && docId && !isE2eDocId(docId) && <AskBubbles notify={notify} onShowThread={(p, tid) => { setRightTab('agent'); showAgentThread(p, tid); }} />}
+      {aiActivated && !viewOnly && docId && !isE2eDocId(docId) && <AskBubbles notify={notify} onShowThread={(p, tid) => { setRightTab('agent'); showAgentThread(p, tid); }} />}
       {isLyxDoc && <SelectionBar view={view} groups={tb.quick} />}
       <StatusBar layout={layout} markdown={isMarkdownDoc(docId) || isArticle} status={status} chord={chord} message={message} save={save} tracking={tracking} trackingAs={user.name} change={changeInfo}
         docLabel={view && masterView && view !== masterView ? viewDocId(view).split('/').pop() ?? null : null}

@@ -34,7 +34,7 @@
 import { UiChoice } from './Tour';
 import { ZoteroConnect } from './ZoteroConnect';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { ComponentChildren } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import type { EditorView } from 'prosemirror-view';
 import { api, type AiStatus, type User, type UserSettings, type AdminUser, type DeletionPreview, type AdminReport, type BackupRun, type GdocsStatus, type LessWrongStatus, type AgentKeyShares, type AgentStatus } from '../api';
 import { clearLocalData } from './localData';
@@ -691,17 +691,20 @@ function ProjectKeys({ project, name }: { project: string; name: string }) {
     api.agentStatus().then(setStatus).catch(() => { /* no Add buttons */ });
   };
   useEffect(load, [project]);
-  const set = (p: KeyProvider, on: boolean) => { setErr(''); api.agentShareKey(project, p, on).then(setShares).catch(e => setErr((e as Error).message)); };
+  const set = (p: KeyProvider, on: boolean, guests = true) => { setErr(''); api.agentShareKey(project, p, on, guests).then(setShares).catch(e => setErr((e as Error).message)); };
   const addable = missingProviders(status).filter((p): p is KeyProvider => p !== 'chatgpt');
   return <>
-    <p class="set-desc">The agent (the Agent panel, and side conversations beside the text) runs on an AI each person connects. Share an API key of yours here and everyone who can edit <b>{name}</b> (signed in, not through a guest link) can use the agent on it, in this project only. It is chosen by itself for those with no connection of their own; the others find it in the agent’s model menu, unless they have a key of their own for the same provider.</p>
+    <p class="set-desc">The agent (the Agent panel, and side conversations beside the text) runs on an AI each person connects. Share an API key of yours here and everyone who can edit <b>{name}</b> can use the agent on it, in this project only. It is chosen by itself for those with no connection of their own; the others find it in the agent’s model menu, unless they have a key of their own for the same provider.</p>
     {err && <div class="err">{err}</div>}
     <h3 class="set-group">Your keys</h3>
-    {shares?.mine.map(k => (
+    {shares?.mine.map(k => <Fragment key={k.provider}>
       <Setting key={k.provider} id={`shareKey-${k.provider}`} label={PROVIDER_LABEL[k.provider]} hint={k.shared ? `Key ${k.hint} — shared with this project; what others ask is billed to you.` : `Key ${k.hint} — only you use it.`}>
         <Switch checked={k.shared} data={{ 'data-share-key': k.provider }} onChange={v => set(k.provider, v)} />
       </Setting>
-    ))}
+      {k.shared && <Setting id={`shareKeyGuests-${k.provider}`} label="Also without an account" hint="Anyone who opens a share link that can edit may use the key too, without signing in. Off: only people who are signed in.">
+        <Switch checked={k.guests} data={{ 'data-share-key-guests': k.provider }} onChange={v => set(k.provider, true, v)} />
+      </Setting>}
+    </Fragment>)}
     {shares && !shares.mine.length && <p class="set-desc" data-share-none>You have no API key on your account yet.</p>}
     {shares && addable.length > 0 && <div class="set-buttons">{addable.map(p => <button key={p} type="button" class="btn small" data-share-add={p} onClick={() => setAdding(p)}>Add {p === 'openrouter' ? 'an OpenRouter' : p === 'openai' ? 'an OpenAI' : 'an Anthropic'} key…</button>)}</div>}
     <p class="set-desc">Nobody else sees the key: OverLyX adds it to the agent’s requests on the server. An agent on a shared key reads this project only. Your ChatGPT sign-in cannot be shared. To cap what can be spent, set a limit on the key with its provider.</p>

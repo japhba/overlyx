@@ -22,6 +22,7 @@ const API_FILES = ['index.ts', 'feedback.ts', 'googlefonts.ts', 'myfonts.ts', 'u
 const GUEST_OTHER = new Set([
   'GET /projects', 'GET /resolve', 'POST /resolve', 'GET /search',
   'GET /settings', 'GET /keys', 'GET /prefs', 'GET /ai/status', 'GET /ai/linked', 'GET /bib/sources', 'GET /gdocs/status', 'GET /lesswrong/status',
+  'GET /agent/status', 'GET /agent/models',   // (a key lent to guests: agentshare.ts)
   'GET /feedback/info', 'GET /vscode-extension', 'GET /users/:id/avatar', 'GET /snippets/:key.svg',
   'GET /fonts/catalog', 'GET /fonts/google.css', 'GET /fonts/google/:slug/:file', 'GET /fonts/info', 'GET /fonts/sample', 'GET /fonts/mine',
   'POST /client-error', 'POST /client-glitch', 'POST /client-typeset', 'POST /usage',
@@ -38,9 +39,11 @@ function sample(route: string): string {
     .replace(/:key\.svg/, 'k.svg')
     .replace(/:\w+/g, 'x');
 }
+/** the built-in agent's threads and events, on a key lent to the project and its guests — not lending, keys or sign-ins */
+const GUEST_AGENT = /^\/projects\/:project\/agent\/(threads(\/|$)|events$)/;
 const expected = (method: string, route: string) =>
   /^\/docs\//.test(route) ? !/\/(ai\/[a-z]+|ai-repair(\/apply)?)$/.test(route)
-    : /^\/projects\/:project(\/|$)/.test(route) ? !/^\/projects\/:project\/agent(\/|$)/.test(route)
+    : /^\/projects\/:project(\/|$)/.test(route) ? !/^\/projects\/:project\/agent(\/|$)/.test(route) || GUEST_AGENT.test(route)
       : /^\/e2e\//.test(route) ? true
         : GUEST_OTHER.has(`${method} ${route}`);
 
@@ -74,6 +77,7 @@ describe('guests', () => {
     api.get('/projects', reached); api.post('/projects', reached); api.post('/import/zip', reached); api.post('/git/tokens', reached);
     api.get('/users', reached); api.post('/ai/ink', reached); api.get('/bib/search', reached);
     api.post('/projects/:project/agent/threads', reached); api.get('/projects/:project/events', reached);
+    api.put('/projects/:project/agent/key-shares/:provider', reached); api.put('/agent/keys/:provider', reached); api.post('/agent/login', reached);
     api.post('/docs/*/ai/rewrite', reached); api.post('/docs/*/source', reached); api.get('/e2e/me', reached);
     const app = express(); app.use('/api', api);
     const server = app.listen(0, '127.0.0.1');
@@ -83,7 +87,7 @@ describe('guests', () => {
     try {
       for (const [m, p] of [['POST', '/projects'], ['POST', '/projects/'], ['POST', '/PROJECTS'], ['POST', '/Import/zip'], ['POST', '/import/zip/'], ['POST', '/GIT/tokens'], ['POST', '/git/tokens/'],
         ['GET', '/users/'], ['GET', '/Users'], ['POST', '/ai/ink'], ['POST', '/AI/Ink/'], ['GET', '/bib/search'], ['GET', '/Bib/Search'],
-        ['POST', '/projects/jan%2Fpaper/agent/threads'], ['POST', '/projects/jan%2Fpaper/Agent/threads'], ['POST', '/projects/jan%2Fpaper/AGENT/threads/'],
+        ['PUT', '/projects/jan%2Fpaper/agent/key-shares/anthropic'], ['PUT', '/projects/jan%2Fpaper/AGENT/Key-Shares/anthropic/'], ['PUT', '/agent/keys/anthropic'], ['POST', '/Agent/login/'],
         ['POST', '/docs/jan%2Fpaper%2Fmain.tex/ai/rewrite'], ['POST', '/docs/jan%2Fpaper%2Fmain.tex/AI/Rewrite'], ['POST', '/docs/jan%2Fpaper%2Fmain.tex/ai/rewrite/']]) {
         expect(await status(m, p), `${m} ${p}`).toBe(403);
         expect(await status(m, p, false), `${m} ${p} (an account)`).toBe(200);

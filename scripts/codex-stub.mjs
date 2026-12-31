@@ -164,7 +164,7 @@ process.stdin.on('data', (d) => {
       case 'account/login/cancel': result(id, {}); break;
       case 'account/logout': try { fs.unlinkSync(authFile); } catch { /* gone */ } result(id, {}); break;
       case 'thread/start': {
-        const t = { id: 'thread-' + ++nThread, cwd: p.cwd ?? HOME, turns: [] };
+        const t = { id: `thread-${path.basename(HOME)}-${++nThread}`, cwd: p.cwd ?? HOME, turns: [] };
         threads.set(t.id, t);
         logParams('thread/start', t.id, p);
         result(id, { thread: thread(t), model: 'stub-model', modelProvider: 'openai', serviceTier: null, cwd: t.cwd, ...settings(p) });

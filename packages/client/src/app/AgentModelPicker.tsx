@@ -105,7 +105,7 @@ export const connectedProviders = (status: AgentStatus | null): AgentProvider[] 
   PROVIDER_ORDER.filter(p => status?.providers ? !!status.providers[p]?.connected : p === 'chatgpt' && !!status?.authenticated);
 /** the providers this server offers that the account has not connected (one lent to the project included: a key of one's own can take its place) */
 export const missingProviders = (status: AgentStatus | null): AgentProvider[] =>
-  PROVIDER_ORDER.filter(p => (!connectedProviders(status).includes(p) || !!status?.providers?.[p]?.sharedBy) && (p === 'chatgpt' || (!!status?.providers && status.providers[p]?.available !== false)));
+  status?.guest ? [] : PROVIDER_ORDER.filter(p => (!connectedProviders(status).includes(p) || !!status?.providers?.[p]?.sharedBy) && (p === 'chatgpt' || (!!status?.providers && status.providers[p]?.available !== false)));
 
 /** who is signed in at a provider, as the menu's group heading says it */
 export function providerWho(p: PickerProvider, status: AgentStatus | null): string {

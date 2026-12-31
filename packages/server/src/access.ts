@@ -776,8 +776,9 @@ export function adoptGuest(guest: SessionUser, userId: number): string[] {
 }
 
 /** Guests whose session has expired are forgotten (startup housekeeping). */
-export function pruneGuests(days = config.sessionDays + 1): number {
+export function pruneGuests(days = config.sessionDays + 1, leaving?: (guestId: number) => void): number {
   const stale = (db.prepare('SELECT id FROM users WHERE is_guest = 1 AND created_at < ?').all(Date.now() - days * 24 * 60 * 60 * 1000) as { id: number }[]).map(r => r.id);
+  for (const id of stale) leaving?.(id);
   db.transaction(() => {
     for (const id of stale) {
       db.prepare('DELETE FROM project_members WHERE user_id = ?').run(id);

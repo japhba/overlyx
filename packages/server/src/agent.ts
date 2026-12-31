@@ -53,7 +53,7 @@ import { createMcpToken, keptMcpToken } from './mcpTokens.ts';
 import { selectionToTex, documentContext } from './ai.ts';
 import {
   prepareWorkspace, syncWorkspace, pruneWorkspaces, finishTurn, checkBuilds, noteTurnId, listCheckpoints, onCheckpoint,
-  publicCheckpoint, undoCheckpoint, UndoError, setPanelTracking, panelTracking, workspaceTracking, scratchDir, type Checkpoint,
+  publicCheckpoint, undoCheckpoint, UndoError, setPanelTracking, panelTracking, workspaceTracking, scratchDir, type Checkpoint, removeWorkspace,
 } from './agentwork.ts';
 import type { AccessScope } from './tokenAuth.ts';
 import { projectOfDoc, type PMJSON } from '@overlyx/core';
@@ -913,6 +913,15 @@ export function forgetAgentUser(userId: number): void {
   fs.rmSync(agentHomeDir(userId), { recursive: true, force: true });
 }
 
+/** A guest leaves (signed in, or expired): their agent's threads, working copies and credentials go with them. */
+export function forgetGuestAgent(userId: number): void {
+  const threads = db.prepare('SELECT thread_id FROM agent_threads WHERE user_id = ?').all(userId) as { thread_id: string }[];
+  if (!threads.length && !fs.existsSync(agentHomeDir(userId))) return;
+  forgetAgentUser(userId);
+  for (const t of threads) removeWorkspace(t.thread_id);
+  for (const t of ['agent_threads', 'mcp_tokens']) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(userId);
+}
+
 export function agentAvailable(): boolean { return config.agent.enabled; }
 /** The Anthropic provider (the Claude engine) is offered: it needs the sandbox, there is no unsandboxed fallback. */
 const claudeAvailable = () => { try { return config.agent.enabled && config.agent.claude && sandboxAvailable(); } catch { return false; } };
@@ -1047,6 +1056,13 @@ export function agentRoutes(): express.Router {
   /** the key lent to the project that this person's thread on `provider` runs on (null: their own connection, or none) */
   const lentTo = (req: Request, project: string, provider: AgentProvider) => (isKeyProvider(provider) ? sharedKey(req.user!, project, provider) : null);
 
+  /** a guest's agent runs on a key lent to the project, or not at all; answers 403 when there is none */
+  const guestAgent = (req: Request, res: Response, project: string, provider: AgentProvider): boolean => {
+    if (!req.user!.guest || lentTo(req, project, provider)) return true;
+    res.status(403).json({ error: 'Nobody shares an AI key with this project’s guests (any more): sign in to use the agent with a connection of your own' });
+    return false;
+  };
+
   /* ---- account (per user, project-independent) ---- */
 
   /** Which providers the account has: the ChatGPT sign-in (asking codex only when it may be signed in) and its keys (agentkeys.ts). */
@@ -1074,7 +1090,7 @@ export function agentRoutes(): express.Router {
         for (const s of sharedKeys(req.user!, project)) if (s.provider !== 'anthropic' || claudeAvailable()) Object.assign(providers[s.provider], { connected: true, sharedBy: s.name });
       }
       const authenticated = Object.values(providers).some(p => p.connected);
-      res.json({ enabled: true, authenticated, method: chatgpt.method, account: chatgpt.account, providers });
+      res.json({ enabled: true, ...(req.user!.guest ? { guest: true } : {}), authenticated, method: chatgpt.method, account: chatgpt.account, providers });
     } catch (e) { fail(res, e); }
   })(); });
 
@@ -1085,12 +1101,12 @@ export function agentRoutes(): express.Router {
   });
   r.put('/projects/:project/agent/key-shares/:provider', (req, res) => {
     if (!needRole(req, res, 'edit')) return;
-    const provider = req.params.provider, project = String(req.params.project), shared = req.body?.shared === true;
+    const provider = req.params.provider, project = String(req.params.project), shared = req.body?.shared === true, guests = req.body?.guests !== false;
     // (a narrowed sign-in — an agent's — does not lend a person's key)
     if (req.user!.guest || req.user!.scope) { res.status(403).json({ error: 'sign in first' }); return; }
     if (!isKeyProvider(provider) || (shared && !keyHints(req.user!.id)[provider])) { res.status(404).json({ error: 'You have no such key' }); return; }
-    setKeyShare(req.user!.id, project, provider, shared);
-    logAccess(project, req.user!.id, 'share', `${shared ? 'shared their' : 'stopped sharing their'} ${PROVIDER_NAMES[provider]} key with the project`);
+    setKeyShare(req.user!.id, project, provider, shared, guests);
+    logAccess(project, req.user!.id, 'share', `${shared ? 'shared their' : 'stopped sharing their'} ${PROVIDER_NAMES[provider]} key with the project${shared && guests ? ', guests with an edit link included' : ''}`);
     res.json(keyShares(req.user!, project));
   });
 
@@ -1167,7 +1183,8 @@ export function agentRoutes(): express.Router {
   r.get('/projects/:project/agent/threads', (req, res) => {
     if (!needRole(req, res, 'edit')) return;
     const rows = db.prepare(`SELECT t.thread_id, t.title, t.user_id, t.created_at, t.updated_at, t.provider, t.model, t.scope, t.wide, u.display_name AS name FROM agent_threads t
-      LEFT JOIN users u ON u.id = t.user_id WHERE t.project = ? ORDER BY t.updated_at DESC LIMIT 100`).all(String(req.params.project)) as any[];
+      LEFT JOIN users u ON u.id = t.user_id WHERE t.project = ?${req.user!.guest ? ' AND t.user_id = ?' : ''} ORDER BY t.updated_at DESC LIMIT 100`).all(String(req.params.project), ...(req.user!.guest ? [req.user!.id] : [])) as any[];
+    // (a guest: their own only — nobody vouches for who they are)
     // someone else's thread over all their projects: that it exists and whose it is, not its title (privateThread);
     // `shared`: others read this project's threads — the panel's new threads then default to this project only
     res.json({ shared: agentThreadsShared(String(req.params.project), req.user!), threads: rows.map(t => {
@@ -1183,6 +1200,7 @@ export function agentRoutes(): express.Router {
     // where it runs: the provider the panel's model picker chose (older clients: the ChatGPT sign-in)
     const provider: AgentProvider = isAgentProvider(req.body?.provider) ? req.body.provider : 'chatgpt';
     // (on the ChatGPT sign-in codex itself tells a turn that nobody is signed in)
+    if (!guestAgent(req, res, project, provider)) return;
     const lent = lentTo(req, project, provider);
     const connected = provider === 'chatgpt' || ((!!lent || !!keyOf(userId, provider)) && (provider !== 'anthropic' || claudeAvailable()));
     const scope: ThreadScope = lent ? 'project' : scopeOf(req.body?.scope);
@@ -1222,7 +1240,7 @@ export function agentRoutes(): express.Router {
     if (!needRole(req, res, 'edit')) return;
     const row = threadRow(String(req.params.tid));
     if (!row || row.project !== String(req.params.project)) { res.status(404).json({ error: 'no such thread in this project' }); return; }
-    if (row.user_id !== req.user!.id && privateThread(row)) { res.status(403).json({ error: 'This thread reads all of its creator’s projects, so only they can open it.', code: 'private-thread' }); return; }
+    if (row.user_id !== req.user!.id && (req.user!.guest || privateThread(row))) { res.status(403).json({ error: 'This thread reads all of its creator’s projects, so only they can open it.', code: 'private-thread' }); return; }
     try {
       const h = hostOf(row); await h.ensure();       // transcripts are read through their owner's engine
       const out = await readThread((m, p) => h.request(m, p), row.thread_id);
@@ -1237,6 +1255,7 @@ export function agentRoutes(): express.Router {
     const row = threadRow(String(req.params.tid));
     if (!row || row.project !== String(req.params.project)) { res.status(404).json({ error: 'no such thread in this project' }); return; }
     if (row.user_id !== req.user!.id) { res.status(403).json({ error: "Only the thread's creator can send messages in it (start your own thread)" }); return; }
+    if (!guestAgent(req, res, row.project, providerOfRow(row))) return;
     const text = String(req.body?.text ?? '').trim();
     if (!text) { res.status(400).json({ error: 'empty message' }); return; }
     try {
@@ -1286,7 +1305,7 @@ export function agentRoutes(): express.Router {
     const row = threadRow(String(req.params.tid));
     if (!row || row.project !== String(req.params.project)) { res.status(404).json({ error: 'no such thread in this project' }); return; }
     if (row.user_id !== req.user!.id) { res.status(403).json({ error: "Only the thread's creator can change what its agent reads" }); return; }
-    const scope: ThreadScope = lentTo(req, row.project, providerOfRow(row)) ? 'project' : scopeOf(req.body?.scope);
+    const scope: ThreadScope = req.user!.guest || lentTo(req, row.project, providerOfRow(row)) ? 'project' : scopeOf(req.body?.scope);
     setThreadScope(row.thread_id, scope);
     res.json({ ok: true, scope });
   });

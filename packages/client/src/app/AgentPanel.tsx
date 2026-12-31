@@ -212,8 +212,8 @@ export function showAgentThread(project: string, tid: string): void {
  * the account's agents connected from elsewhere (ExternalAgents.tsx), one at a time, chosen in a
  * row of tabs at the top (kept per browser).
  */
-export function AgentPanel({ project, notify, codex }: { project: string; notify: (msg: string, kind?: 'info' | 'error') => void; codex: boolean }) {
-  const ext = useExternalAgents();
+export function AgentPanel({ project, notify, codex, guest = false }: { /** no account, so no agents from elsewhere */ guest?: boolean; project: string; notify: (msg: string, kind?: 'info' | 'error') => void; codex: boolean }) {
+  const ext = useExternalAgents(guest);
   const agents = panelAgents(ext.agents);
   const [which, setWhich] = useState<string>(() => stored('ol.agent.which') ?? '');
   const [pinned, setPinned] = useState<AgentTurnContext | null>(null);

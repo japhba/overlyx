@@ -1286,7 +1286,8 @@ async function handle(req: Request, res: Response): Promise<void> {
     : internalUser === null ? null : { kind: 'agent' as const, id: 0, userId: internalUser, name: PANEL_AGENT, scope: null };
   if (!identity) { res.setHeader('WWW-Authenticate', wwwAuthenticate(req)); res.status(401).json({ error: 'invalid or expired token' }); return; }
   const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(identity.userId) as UserRow | undefined;
-  if (!userRow || userRow.is_guest) { res.status(403).json({ error: 'the account behind this token no longer exists' }); return; }
+  // (a guest has no agents of their own — only the panel's, on a key lent to the project: agentshare.ts)
+  if (!userRow || (userRow.is_guest && identity.name !== PANEL_AGENT)) { res.status(403).json({ error: 'the account behind this token no longer exists' }); return; }
   // no agent ever works through an administrator's temporary grant on someone else's project: that
   // holds in the browser only, where it was asked for and is logged (access.ts adminGrantActive)
   const user: SessionUser = { ...toSessionUser(userRow), isAdmin: false, ...(identity.scope ? { scope: identity.scope } : {}) };

@@ -72,12 +72,12 @@ process.env.OVERLYX_LLM_UPSTREAM_OPENAI = `${up}/openai`;
 process.env.OVERLYX_LLM_UPSTREAM_OPENROUTER = `${up}/openrouter`;
 process.env.OVERLYX_LLM_UPSTREAM_ANTHROPIC = `${up}/anthropic`;
 
-const { agentRoutes, shutdownAgents } = await import('../packages/server/src/agent.ts');
+const { agentRoutes, shutdownAgents, forgetGuestAgent } = await import('../packages/server/src/agent.ts');
 const { llmProxy, listenInternal, mintInternalToken } = await import('../packages/server/src/agentnet.ts');
-const { createUser } = await import('../packages/server/src/auth.ts');
+const { createUser, createGuest } = await import('../packages/server/src/auth.ts');
 const { registerProject } = await import('../packages/server/src/access.ts');
 const { db } = await import('../packages/server/src/db.ts');
-const { addMember } = await import('../packages/server/src/access.ts');
+const { addMember, createLink, acceptLink } = await import('../packages/server/src/access.ts');
 const { codexSignedIn, signInOver, SIGN_IN_OVER } = await import('../packages/server/src/agentshare.ts');
 const { setKey, removeKey } = await import('../packages/server/src/agentkeys.ts');
 
@@ -135,7 +135,7 @@ describe('a key lent to a project', () => {
     expect((await call('POST', `${P}/threads`, { provider: 'openrouter', model: 'x' }, 'olga')).status).toBe(400);
     expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true }, 'olga')).status).toBe(404);
     expect((await call('PUT', `${P}/key-shares/openai`, { shared: true })).status).toBe(404);
-    expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true })).body.mine).toEqual([{ provider: 'openrouter', hint: '…wner', shared: true }]);
+    expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true })).body.mine).toEqual([{ provider: 'openrouter', hint: '…wner', shared: true, guests: true }]);
   });
 
   it('gives the project\'s other editors a connection there, and shows whose — not the key', async () => {
@@ -208,11 +208,39 @@ describe('a key lent to a project', () => {
     expect(await ask(other.id, thread)).toBe(401);
   });
 
-  it('is not for guests, and stops with its owner\'s access', async () => {
+  it('is for guests with an edit link too, unless its owner leaves them out', async () => {
+    const guest = createGuest('Gil');
+    const link = createLink('owner/p', 'edit', toSessionUser(owner as never)), look = createLink('owner/p', 'view', toSessionUser(owner as never));
+    const g = toSessionUser(guest), viewer = toSessionUser(createGuest());
+    users.gil = g as never; users.vic = viewer as never;
+    acceptLink(link.token, g); acceptLink(look.token, viewer);
     await call('PUT', `${P}/key-shares/openrouter`, { shared: true });
-    db.prepare('UPDATE users SET is_guest = 1 WHERE id = ?').run(other.id);
-    expect(await ask(other.id, thread)).toBe(401);
-    db.prepare('UPDATE users SET is_guest = 0 WHERE id = ?').run(other.id);
+    const st = (await call('GET', '/agent/status?project=owner%2Fp', undefined, 'gil')).body;
+    expect(st).toMatchObject({ guest: true, authenticated: true, providers: { openrouter: { connected: true, sharedBy: 'Owner' } } });
+    expect((await call('GET', '/agent/status?project=owner%2Fp', undefined, 'vic')).body.authenticated).toBe(false);
+    expect((await call('POST', `${P}/threads`, { provider: 'openrouter', model: 'x' }, 'vic')).status).toBe(403);
+    expect((await call('POST', `${P}/threads`, {}, 'gil')).status).toBe(403);   // no ChatGPT, only the lent key
+    const t = (await call('POST', `${P}/threads`, { provider: 'openrouter', model: 'google/gemini-9-pro', scope: 'all' }, 'gil')).body;
+    expect(t.scope).toBe('project');
+    expect(await ask(g.id, keyOfThread(t.id))).toBe('Bearer sk-or-good-new');
+    // their own threads only, though others' read this project alone
+    expect((await call('GET', `${P}/threads`, undefined, 'gil')).body.threads.map((x: { id: string }) => x.id)).toEqual([t.id]);
+    expect((await call('GET', `${P}/threads/${tid}`, undefined, 'gil')).status).toBe(403);
+    // they lend nothing
+    expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true }, 'gil')).status).toBe(403);
+    // left out by the lender: at the next request
+    expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true, guests: false })).body.mine).toMatchObject([{ shared: true, guests: false }]);
+    expect(await ask(g.id, keyOfThread(t.id))).toBe(401);
+    expect((await call('POST', `${P}/threads/${t.id}/turn`, { text: 'hi' }, 'gil')).status).toBe(403);
+    expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-new');
+    // gone with the guest
+    forgetGuestAgent(g.id);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM agent_threads WHERE user_id = ?').get(g.id)).toEqual({ n: 0 });
+    expect(existsSync(join(ROOT, 'data', 'agent-home', String(g.id)))).toBe(false);
+  });
+
+  it('stops with its owner\'s access', async () => {
+    await call('PUT', `${P}/key-shares/openrouter`, { shared: true });
     const lender = createUser('lena', 'Lena', 'pw');
     users.lena = lender;
     addMember('owner/p', 'lena', 'edit', toSessionUser(owner as never));

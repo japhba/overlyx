@@ -8,9 +8,10 @@
  *
  * The key stays where it is — sealed, with its owner's account; the others see whose it is, nothing of
  * it. agentnet.ts's proxy decides at every model request (sharedKey), from the thread the request names:
- * the share still stands, its owner can still edit the project, and so can the one asking, who is
- * signed in (a guest through a link spends nobody's credit). A thread on a shared key reads its own
- * project only (agent.ts), as the key is lent for it.
+ * the share still stands, its owner can still edit the project, and so can the one asking — a guest
+ * who came in through an edit link too, unless the lender left them out (`guests`). A thread on a
+ * shared key reads its own project only (agent.ts), as the key is lent for it. For a guest it is the
+ * only agent there is: they have no connections of their own (guests.ts, agent.ts).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,25 +46,25 @@ const userById = (id: number): SessionUser | null => {
   return row ? toSessionUser(row) : null;
 };
 
-export interface SharedKey { provider: KeyProvider; userId: number; name: string }
+export interface SharedKey { provider: KeyProvider; userId: number; name: string; /** lent to guests (no account, in through an edit link) too */ guests: boolean }
 
 /** The keys that work in `project` for its editors: those shared by people who can edit it now — the project owner's first, then the oldest. */
 function standing(project: string): SharedKey[] {
-  const rows = db.prepare('SELECT s.user_id, s.provider FROM agent_key_shares s JOIN agent_keys k ON k.user_id = s.user_id AND k.provider = s.provider WHERE s.project = ? ORDER BY s.created_at, s.user_id').all(project) as { user_id: number; provider: string }[];
+  const rows = db.prepare('SELECT s.user_id, s.provider, s.guests FROM agent_key_shares s JOIN agent_keys k ON k.user_id = s.user_id AND k.provider = s.provider WHERE s.project = ? ORDER BY s.created_at, s.user_id').all(project) as { user_id: number; provider: string; guests: number }[];
   const owner = projectRow(project)?.owner_id ?? null;
   const out: SharedKey[] = [];
   for (const r of rows) {
     const u = userById(r.user_id);
-    if (u && isKeyProvider(r.provider) && atLeast(roleFor(u, project), 'edit')) out.push({ provider: r.provider, userId: u.id, name: u.name });
+    if (u && isKeyProvider(r.provider) && atLeast(roleFor(u, project), 'edit')) out.push({ provider: r.provider, userId: u.id, name: u.name, guests: !!r.guests });
   }
   return out.sort((a, b) => Number(b.userId === owner) - Number(a.userId === owner));
 }
 
 /** The shared keys `user`'s agent can run on in `project`, one per provider they have no key of their own for. */
 export function sharedKeys(user: SessionUser, project: string): SharedKey[] {
-  if (user.guest || !atLeast(roleFor(user, project), 'edit')) return [];
+  if (!atLeast(roleFor(user, project), 'edit')) return [];
   const own = keyHints(user.id);
-  const all = standing(project).filter(s => s.userId !== user.id);
+  const all = standing(project).filter(s => s.userId !== user.id && (!user.guest || s.guests));
   return KEY_PROVIDERS.filter(p => !own[p]).flatMap(p => all.find(s => s.provider === p) ?? []);
 }
 
@@ -79,16 +80,16 @@ export function sharedKeyForThread(userId: number, threadKey: string | undefined
 }
 
 /** Settings ▸ Project ▸ AI assistance: the account's keys and which are shared with the project, and what others share there. */
-export function keyShares(user: SessionUser, project: string): { mine: { provider: KeyProvider; hint: string; shared: boolean }[]; others: { provider: KeyProvider; name: string }[] } {
+export function keyShares(user: SessionUser, project: string): { mine: { provider: KeyProvider; hint: string; shared: boolean; guests: boolean }[]; others: { provider: KeyProvider; name: string }[] } {
   const hints = keyHints(user.id);
-  const on = new Set((db.prepare('SELECT provider FROM agent_key_shares WHERE project = ? AND user_id = ?').all(project, user.id) as { provider: string }[]).map(r => r.provider));
+  const on = new Map((db.prepare('SELECT provider, guests FROM agent_key_shares WHERE project = ? AND user_id = ?').all(project, user.id) as { provider: string; guests: number }[]).map(r => [r.provider, !!r.guests]));
   return {
-    mine: KEY_PROVIDERS.filter(p => hints[p]).map(p => ({ provider: p, hint: hints[p]!.hint, shared: on.has(p) })),
+    mine: KEY_PROVIDERS.filter(p => hints[p]).map(p => ({ provider: p, hint: hints[p]!.hint, shared: on.has(p), guests: on.get(p) ?? true })),
     others: standing(project).filter(s => s.userId !== user.id).map(({ provider, name }) => ({ provider, name })),
   };
 }
 
-export function setKeyShare(userId: number, project: string, provider: KeyProvider, shared: boolean): void {
-  if (shared) db.prepare('INSERT OR IGNORE INTO agent_key_shares (project, user_id, provider, created_at) VALUES (?,?,?,?)').run(project, userId, provider, Date.now());
+export function setKeyShare(userId: number, project: string, provider: KeyProvider, shared: boolean, guests = true): void {
+  if (shared) db.prepare('INSERT INTO agent_key_shares (project, user_id, provider, created_at, guests) VALUES (?,?,?,?,?) ON CONFLICT(project, user_id, provider) DO UPDATE SET guests = excluded.guests').run(project, userId, provider, Date.now(), guests ? 1 : 0);
   else db.prepare('DELETE FROM agent_key_shares WHERE project = ? AND user_id = ? AND provider = ?').run(project, userId, provider);
 }

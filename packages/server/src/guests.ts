@@ -6,7 +6,7 @@
  * everything else is for accounts: refused before it is reached (index.ts), so that a route added later
  * is closed to guests until it is listed here. Not for guests in particular: anything that spends the
  * server's own keys (the AI on OpenRouter, Whisper, the paid literature indexes), anything kept in an
- * account (tokens, agents, a library, Zotero / Google Drive / LessWrong connections, preferences,
+ * account (tokens, agents of their own, a library, Zotero / Google Drive / LessWrong connections, preferences,
  * shortcuts, problem reports mailed to the owner), projects or imports of their own, administration.
  *
  * Express matches routes regardless of case and of a trailing slash: so does this list (the rule it
@@ -18,6 +18,11 @@ const GUEST_ROUTES: [string, RegExp][] = [
   // their projects: the list, and each project's routes (needProject / needPaths / needReach) — not its agent's
   ['GET', /^\/projects\/?$/i],
   ['*', /^\/projects\/[^/]+(\/(?!agent(\/|$))[^]*)?\/?$/i],
+  // the built-in agent, on a key an editor lends to the project and to guests (agentshare.ts) — nothing else
+  // runs it for them (agent.ts guestAgent): its threads and events, not signing in, keys or lending
+  ['GET', /^\/agent\/(status|models)\/?$/i],
+  ['GET', /^\/projects\/[^/]+\/agent\/events\/?$/i],
+  ['GET POST', /^\/projects\/[^/]+\/agent\/threads(\/[^]*)?$/i],
   // a document's routes (needDoc) — not the AI's, which run on the server's key
   ['*', /^\/docs\/[^]+$/i],
   // the encrypted projects they are in: their key pair, the project's keys and blobs (e2e/routes.ts `need`), the public TeX Live / LyX files

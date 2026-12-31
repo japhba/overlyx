@@ -14,7 +14,7 @@ import { aiStatus, aiAvailable, pickRoute, completionRoute, usesServerKey, rewri
 import { linkedAi, combineVersions } from './linkedai.ts';
 import { mcpRouter } from './mcp.ts';
 import { mcpAgentRoutes, pruneAgents } from './mcpAgents.ts';
-import { agentRoutes, disconnectAgents, agentAvailable } from './agent.ts';
+import { agentRoutes, disconnectAgents, agentAvailable, forgetGuestAgent } from './agent.ts';
 import { llmProxy, listenInternal } from './agentnet.ts';
 import { oauthRoutes, wellKnownRoutes } from './mcpOauth.ts';
 import { listMcpTokens, deleteMcpToken } from './mcpTokens.ts';
@@ -114,7 +114,7 @@ app.use('/api', vscodeUsageRoutes());
 app.use('/api', lessWrongCallbackRoutes());
 
 // a guest who signs in: their open editors hold the guest's identity — reconnect them as the account
-app.use('/api/auth', authRouter({ onGuestAdopted: (projects, guestId) => { for (const p of projects) manager.kick(p, [guestId], 'signed in'); } }));
+app.use('/api/auth', authRouter({ onGuestLeaving: forgetGuestAgent, onGuestAdopted: (projects, guestId) => { for (const p of projects) manager.kick(p, [guestId], 'signed in'); } }));
 // git over HTTP (Basic auth, see git.ts) — before the API's cookie auth and JSON parsing
 app.use('/git/api/sync', syncRouter());   // before the repositories: /git/<owner>/<name>.git
 app.use('/git', gitRouter());
@@ -2103,7 +2103,7 @@ pruneTexCache();
 startPublishing();
 void ensureAllRepos().then(() => startMirrorSweeper());
 pruneAccessLog();
-pruneGuests();
+pruneGuests(undefined, forgetGuestAgent);
 pruneAgents();
 pruneReports();
 // mail received by the separate receiver (deploy/overlyx-mailin.service) into the reports

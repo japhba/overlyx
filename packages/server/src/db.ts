@@ -380,6 +380,13 @@ CREATE TABLE IF NOT EXISTS agent_key_shares (
   PRIMARY KEY (project, user_id, provider)
 );
 `);
+// `guests`: lent also to people without an account who came in through an edit link. Shares from before
+// (31 Dec 2026) were made on the promise that guests are left out: they stay so, except the operator's
+// own, who asked for this; everybody else's switch is in the settings.
+try {
+  db.exec('ALTER TABLE agent_key_shares ADD COLUMN guests INTEGER NOT NULL DEFAULT 0');
+  if (config.ownerEmail) db.prepare('UPDATE agent_key_shares SET guests = 1 WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ? AND is_guest = 0)').run(config.ownerEmail);
+} catch { /* column exists */ }
 
 // The starter projects each account got (access.ts ensureStarterProjects): one row per account and
 // template, kept when the project is deleted, so a starter is created exactly once.

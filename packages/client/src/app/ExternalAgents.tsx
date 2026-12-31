@@ -42,11 +42,12 @@ export function panelAgents(agents: ExternalAgent[]): ExternalAgent[] {
  * messages as they are added or change. After the stream dropped (sleep, a deploy) it reloads;
  * `resync` counts those reconnects so a conversation view can reload too.
  */
-export function useExternalAgents(): { agents: ExternalAgent[]; onMessage: (fn: MessageListener) => () => void; resync: number } {
+export function useExternalAgents(off = false): { agents: ExternalAgent[]; onMessage: (fn: MessageListener) => () => void; resync: number } {
   const [agents, setAgents] = useState<ExternalAgent[]>([]);
   const [resync, setResync] = useState(0);
   const listeners = useRef(new Set<MessageListener>());
   useEffect(() => {
+    if (off) return;
     let closed = false;
     void api.externalAgents().then(r => { if (!closed) setAgents(r.agents); }).catch(() => { /* none */ });
     // (opened again after a deploy's restart: eventstream.ts)

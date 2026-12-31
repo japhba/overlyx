@@ -499,7 +499,8 @@ blend.
   allow-list (`guests.ts guestMay`, applied once in index.ts; everything
   else under /api answers 403 "Sign in to do this", so a new route is closed to guests until it is
   listed): their projects' and documents' routes (their role checked there as everybody's) but not
-  the agent's or the AI's, the encrypted projects' routes, and what the editor around them reads
+  the AI's, and the built-in agent only on a key an editor lends to guests (`agent.ts guestAgent`: their own
+  threads, reading that project only; gone when they sign in, `forgetGuestAgent`), the encrypted projects' routes, and what the editor around them reads
   (fonts, avatars, snippets, empty settings) — no projects, imports, tokens, agent, library,
   connections, problem reports or administration of their own, and nothing that spends the
   server's keys (AI, Whisper, the literature search): a guest is free to make, so what is open to
@@ -4009,11 +4010,12 @@ blend.
   continues it there. `editor/ai/ask.ts` keeps the passage's place through edits, and each follow-up
   sends it as it reads by then. Esc folds a bubble to a mark at its line; a centred column moves left
   while one is open, and where that is not enough it opens below the passage. The bubbles last as long
-  as the document is open. Not for end-to-end encrypted projects, guests or viewers. *Ask agent about
+  as the document is open. Not for end-to-end encrypted projects or viewers; guests have it (and the panel) only on a key lent to them. *Ask agent about
   this* (the panel's pin, above) is there only while an agent from elsewhere is connected.
   **Shared API keys** (server `agentshare.ts`, table `agent_key_shares`; Settings ▸ Project ▸ AI
   assistance): an account lends its Anthropic, OpenAI or OpenRouter key to a project. An editor of that
-  project — signed in, not a guest — with no key of their own for that provider then has it there,
+  project — a guest in through an edit link too, unless the lender's *Also without an account* switch
+  (`agent_key_shares.guests`) is off — with no key of their own for that provider then has it there,
   "shared with this project by …": chosen by itself when they have no other connection, else in the
   model menu beside theirs (until 31 Dec 2026 any connection hid it — also a ChatGPT sign-in OpenAI no
   longer renewed, which now counts as none: `codexSignedIn`, `signInOver`); the inline rewrite and
