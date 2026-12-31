@@ -48,7 +48,7 @@ import { db } from './db.ts';
 import { manager } from './docs.ts';
 import { projectDir } from './projects.ts';
 import { canonicalProject } from './namespaces.ts';
-import { roleFor, atLeast, logAccess, agentThreadsShared } from './access.ts';
+import { roleFor, atLeast, logAccess, agentThreadsShared, projectRow } from './access.ts';
 import { createMcpToken, keptMcpToken } from './mcpTokens.ts';
 import { selectionToTex, documentContext } from './ai.ts';
 import {
@@ -63,7 +63,7 @@ import {
   keyHints, keyOf, setKey, removeKey, forgetKeys, keyProviderModels, latestGpt, isAgentProvider, isKeyProvider, KeyError, PROVIDER_NAMES,
   type AgentProvider, type ProviderModel,
 } from './agentkeys.ts';
-import { codexSignedIn, isSignInOver, signInOver, SIGN_IN_OVER, sharedKeys, sharedKey, keyShares, setKeyShare } from './agentshare.ts';
+import { codexSignedIn, isSignInOver, signInOver, SIGN_IN_OVER, sharedKeys, sharedKey, keyShares, setKeyShare, isKeyShareScope, setKeyRule, setShareAll, keySharing, userById, type KeyShareScope } from './agentshare.ts';
 import { mintInternalToken, forgetInternalTokens, agentNetSocket } from './agentnet.ts';
 import { sandboxParts, sandboxAvailable, scopesAvailable } from './sandbox.ts';
 import { agentUid, giveTo, privateTo, passDir, agentRuntime, migrateAgentData } from './agentusers.ts';
@@ -1101,13 +1101,45 @@ export function agentRoutes(): express.Router {
   });
   r.put('/projects/:project/agent/key-shares/:provider', (req, res) => {
     if (!needRole(req, res, 'edit')) return;
-    const provider = req.params.provider, project = String(req.params.project), shared = req.body?.shared === true, guests = req.body?.guests !== false;
+    const provider = req.params.provider, project = String(req.params.project), guests = req.body?.guests !== false;
     // (a narrowed sign-in — an agent's — does not lend a person's key)
     if (req.user!.guest || req.user!.scope) { res.status(403).json({ error: 'sign in first' }); return; }
-    if (!isKeyProvider(provider) || (shared && !keyHints(req.user!.id)[provider])) { res.status(404).json({ error: 'You have no such key' }); return; }
-    setKeyShare(req.user!.id, project, provider, shared, guests);
-    logAccess(project, req.user!.id, 'share', `${shared ? 'shared their' : 'stopped sharing their'} ${PROVIDER_NAMES[provider]} key with the project${shared && guests ? ', guests with an edit link included' : ''}`);
+    const now = isKeyProvider(provider) ? keyShares(req.user!, project).mine.find(k => k.provider === provider) : undefined;
+    // (`shared` alone: clients of before 31 Dec 2026, which know this project only)
+    const scope: KeyShareScope = isKeyShareScope(req.body?.scope) ? req.body.scope : req.body?.shared !== true ? 'off' : now?.scope === 'all' || now?.elsewhere ? 'all' : 'project';
+    if (!isKeyProvider(provider) || (scope !== 'off' && !now)) { res.status(404).json({ error: 'You have no such key' }); return; }
+    if (scope === 'all' && projectRow(project)?.owner_id !== req.user!.id) { res.status(403).json({ error: 'All your projects are the ones you own: this one is somebody else’s' }); return; }
+    setKeyShare(req.user!.id, project, provider, scope, guests);
+    logAccess(project, req.user!.id, 'share', `${scope === 'off' ? 'stopped sharing their' : 'shared their'} ${PROVIDER_NAMES[provider]} key with the project${scope !== 'off' && guests ? ', guests with an edit link included' : ''}`);
     res.json(keyShares(req.user!, project));
+  });
+  /** The project's owner: their keys for one person (`user`) or one share link (`link`) of it, or not (the Share dialog). */
+  r.put('/projects/:project/agent/key-exceptions', (req, res) => {
+    if (!needRole(req, res, 'edit')) return;
+    const project = String(req.params.project), on = req.body?.on === true;
+    if (req.user!.guest || req.user!.scope || projectRow(project)?.owner_id !== req.user!.id) { res.status(403).json({ error: 'Only the project’s owner chooses who may use their keys in it' }); return; }
+    const known = keyShares(req.user!, project).exceptions!;
+    if (typeof req.body?.link === 'string') {
+      if (!Object.hasOwn(known.links, req.body.link)) { res.status(404).json({ error: 'no such editing link' }); return; }
+      setKeyRule(req.user!, project, { link: req.body.link }, on);
+      logAccess(project, req.user!.id, 'share', `${on ? 'shared their AI keys with' : 'kept their AI keys from'} the people of an editing link`);
+    } else {
+      const to = Object.hasOwn(known.people, String(req.body?.user)) ? userById(Number(req.body.user)) : null;
+      if (!to) { res.status(404).json({ error: 'no such editor of the project' }); return; }
+      setKeyRule(req.user!, project, { user: to }, on);
+      logAccess(project, req.user!.id, 'share', `${on ? 'shared their AI keys with' : 'kept their AI keys from'} ${to.name}`);
+    }
+    res.json(keyShares(req.user!, project));
+  });
+
+  /** One's own keys in all one's projects (Settings ▸ User ▸ AI assistance). */
+  r.get('/agent/key-sharing', (req, res) => { res.json({ keys: keySharing(req.user!) }); });
+  r.put('/agent/key-sharing/:provider', (req, res) => {
+    const provider = req.params.provider;
+    if (req.user!.guest || req.user!.scope) { res.status(403).json({ error: 'sign in first' }); return; }
+    if (!isKeyProvider(provider) || !keyHints(req.user!.id)[provider]) { res.status(404).json({ error: 'You have no such key' }); return; }
+    setShareAll(req.user!.id, provider, req.body?.all === true, req.body?.guests !== false);
+    res.json({ keys: keySharing(req.user!) });
   });
 
   /** An API key for the panel (OpenAI, OpenRouter, Anthropic): checked with the provider, then kept sealed for the account. */

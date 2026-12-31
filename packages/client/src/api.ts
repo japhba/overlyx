@@ -150,8 +150,18 @@ export interface AdminProjectInfo { name: string; title: string | null; kind: st
 export type AgentProvider = 'chatgpt' | 'openai' | 'openrouter' | 'anthropic';
 /** one provider of the account: signed in / a key kept (its last characters); `available`: offered on this server */
 export interface AgentProviderStatus { connected: boolean; account?: { email: string | null; plan: string | null } | null; hint?: string | null; available?: boolean; /** no connection of one's own: this key is lent to the project by this person (server agentshare.ts) */ sharedBy?: string }
-/** the account's keys and whether each is lent to the project; whose others are (Settings ▸ Project ▸ AI assistance) */
-export interface AgentKeyShares { mine: { provider: Exclude<AgentProvider, 'chatgpt'>; hint: string; shared: boolean; /** people without an account, in through an edit link, too */ guests: boolean }[]; others: { provider: Exclude<AgentProvider, 'chatgpt'>; name: string }[] }
+type AgentKeyProvider = Exclude<AgentProvider, 'chatgpt'>;
+/** whom a key of one's own is for: nobody, this project's editors, those of all projects one owns */
+export type KeyShareScope = 'off' | 'project' | 'all';
+/** the account's keys and whom each is for in the project; whose others there are (server agentshare.ts: KeyShares) */
+export interface AgentKeyShares {
+  mine: { provider: AgentKeyProvider; hint: string; shared: boolean; scope: KeyShareScope; /** people without an account, in through an edit link, too */ guests: boolean; /** lent to single people or links only */ some: boolean; /** off here, on in one's other projects */ elsewhere: boolean }[];
+  others: { provider: AgentKeyProvider; name: string }[];
+  /** for the project's owner: which editors (account id) and editing links (token) have their keys */
+  exceptions: { people: Record<number, boolean>; links: Record<string, boolean> } | null;
+}
+/** a key of the account in all its projects (Settings ▸ User ▸ AI assistance) */
+export interface AgentKeySharing { provider: AgentKeyProvider; hint: string; all: boolean; guests: boolean; projects: string[]; except: string[] }
 export interface AgentStatus {
   enabled: boolean;
   /** no account: only keys lent to the project, nothing to connect */
@@ -515,7 +525,10 @@ export const api = {
   /** `project`: with the keys lent to it, for an account without a connection of its own */
   agentStatus: (project = '') => req<AgentStatus>('GET', '/api/agent/status' + (project ? `?project=${encodeURIComponent(project)}` : '')),
   agentKeyShares: (project: string) => req<AgentKeyShares>('GET', `/api/projects/${encodeURIComponent(project)}/agent/key-shares`),
-  agentShareKey: (project: string, provider: Exclude<AgentProvider, 'chatgpt'>, shared: boolean, guests = true) => req<AgentKeyShares>('PUT', `/api/projects/${encodeURIComponent(project)}/agent/key-shares/${provider}`, { shared, guests }),
+  agentShareKey: (project: string, provider: AgentKeyProvider, scope: KeyShareScope, guests = true) => req<AgentKeyShares>('PUT', `/api/projects/${encodeURIComponent(project)}/agent/key-shares/${provider}`, { scope, guests }),
+  agentKeyException: (project: string, to: { user: number } | { link: string }, on: boolean) => req<AgentKeyShares>('PUT', `/api/projects/${encodeURIComponent(project)}/agent/key-exceptions`, { ...to, on }),
+  agentKeySharing: () => req<{ keys: AgentKeySharing[] }>('GET', '/api/agent/key-sharing'),
+  agentShareKeyAll: (provider: AgentKeyProvider, all: boolean, guests = true) => req<{ keys: AgentKeySharing[] }>('PUT', `/api/agent/key-sharing/${provider}`, { all, guests }),
   /** administrators: the off-site backup's and its restore check's last runs (scripts/backup-offsite.sh, backup-check.sh) */
   adminBackups: () => req<{ configured: boolean; backup: BackupRun | null; check: BackupRun | null }>('GET', '/api/admin/backups'),
   agentLogin: () => req<AgentLogin>('POST', '/api/agent/login'),

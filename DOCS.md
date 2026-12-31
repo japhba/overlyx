@@ -4013,7 +4013,12 @@ blend.
   as the document is open. Not for end-to-end encrypted projects or viewers; guests have it (and the panel) only on a key lent to them. *Ask agent about
   this* (the panel's pin, above) is there only while an agent from elsewhere is connected.
   **Shared API keys** (server `agentshare.ts`, table `agent_key_shares`; Settings ▸ Project ▸ AI
-  assistance): an account lends its Anthropic, OpenAI or OpenRouter key to a project. An editor of that
+  assistance): an account lends its Anthropic, OpenAI or OpenRouter key. Off by default; on for one
+  project (`shared` 1), or for all projects the account *owns* (`agent_key_share_all`; also Settings ▸
+  User ▸ AI assistance; `shared` 0 keeps one project out) — not by itself in others' projects, whose
+  owners could add anybody. The owner's Share dialog has a *My AI key* tick per editor and per editing
+  link (`agent_key_rules`): the person's rule wins over the link's, the link's over the project's; a
+  tick taken away covers keys added later too. An editor of that
   project — a guest in through an edit link too, unless the lender's *Also without an account* switch
   (`agent_key_shares.guests`) is off — with no key of their own for that provider then has it there,
   "shared with this project by …": chosen by itself when they have no other connection, else in the
@@ -4021,7 +4026,8 @@ blend.
   longer renewed, which now counts as none: `codexSignedIn`, `signInOver`); the inline rewrite and
   completion do not use it. The key stays on the server: both engines name the thread on each model request
   (`X-OverLyX-Thread`), and the proxy (`agentnet.ts`) decides from it, request by request, whether the
-  lent key may be used — the share, the lender's own edit access and the asker's are read each time.
+  lent key may be used — the share, its exceptions, the lender's own edit access and the asker's are
+  read each time.
   Such threads read their project only. Removing the key ends its shares; turning one on or off is in
   the project's activity. ChatGPT sign-ins cannot be lent.
   **Models and effort** (`agentkeys.ts`, `app/AgentModelPicker.tsx`): each provider's default is its

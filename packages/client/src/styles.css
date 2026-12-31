@@ -2086,6 +2086,9 @@ a.btn { display: inline-block; color: var(--ui-fg); text-decoration: none; line-
 .share-row .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share-row .who small { color: var(--muted2); margin-left: 6px; }
 .share-row select { width: 92px; flex: none; }
+.share-key { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--ui-muted); white-space: nowrap; }
+.share-key input { margin: 0; }
+.share-link-item .share-key { margin-left: 8px; font-size: inherit; color: inherit; line-height: 1; vertical-align: middle; position: relative; top: -1px; }
 .share-row .role-static { color: var(--ui-muted); font-size: 12px; width: 92px; text-align: center; }
 .share-general { display: flex; gap: 6px; }
 .share-general select:first-child { flex: 1; }

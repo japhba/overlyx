@@ -77,7 +77,7 @@ const { llmProxy, listenInternal, mintInternalToken } = await import('../package
 const { createUser, createGuest } = await import('../packages/server/src/auth.ts');
 const { registerProject } = await import('../packages/server/src/access.ts');
 const { db } = await import('../packages/server/src/db.ts');
-const { addMember, createLink, acceptLink } = await import('../packages/server/src/access.ts');
+const { addMember, createLink, acceptLink, adoptGuest } = await import('../packages/server/src/access.ts');
 const { codexSignedIn, signInOver, SIGN_IN_OVER } = await import('../packages/server/src/agentshare.ts');
 const { setKey, removeKey } = await import('../packages/server/src/agentkeys.ts');
 
@@ -135,7 +135,7 @@ describe('a key lent to a project', () => {
     expect((await call('POST', `${P}/threads`, { provider: 'openrouter', model: 'x' }, 'olga')).status).toBe(400);
     expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true }, 'olga')).status).toBe(404);
     expect((await call('PUT', `${P}/key-shares/openai`, { shared: true })).status).toBe(404);
-    expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true })).body.mine).toEqual([{ provider: 'openrouter', hint: '…wner', shared: true, guests: true }]);
+    expect((await call('PUT', `${P}/key-shares/openrouter`, { shared: true })).body.mine).toEqual([{ provider: 'openrouter', hint: '…wner', shared: true, scope: 'project', guests: true, some: false, elsewhere: false }]);
   });
 
   it('gives the project\'s other editors a connection there, and shows whose — not the key', async () => {
@@ -143,7 +143,7 @@ describe('a key lent to a project', () => {
     expect(st.authenticated).toBe(true);
     expect(st.providers.openrouter).toEqual({ connected: true, hint: null, sharedBy: 'Owner' });
     expect((await call('GET', '/agent/models?project=owner%2Fp', undefined, 'olga')).body.models.length).toBeGreaterThan(0);
-    expect((await call('GET', `${P}/key-shares`, undefined, 'olga')).body).toEqual({ mine: [], others: [{ provider: 'openrouter', name: 'Owner' }] });
+    expect((await call('GET', `${P}/key-shares`, undefined, 'olga')).body).toEqual({ mine: [], others: [{ provider: 'openrouter', name: 'Owner' }], exceptions: null });
     // in that project only
     expect((await call('GET', '/agent/status', undefined, 'olga')).body.authenticated).toBe(false);
     expect((await call('GET', '/agent/status?project=owner%2Fother', undefined, 'olga')).body.authenticated).toBe(false);
@@ -250,6 +250,80 @@ describe('a key lent to a project', () => {
     expect(await ask(other.id, thread)).toBe('Bearer sk-or-good-lena');
     db.prepare("DELETE FROM project_members WHERE project = 'owner/p' AND user_id = ?").run(lender.id);
     expect(await ask(other.id, thread)).toBe(401);
+  });
+});
+
+describe('whom a key is for', () => {
+  const K = 'Bearer sk-or-good-new';
+  const lentIn = async (project: string, u: string) => !!(await call('GET', `/agent/status?project=${encodeURIComponent(project)}`, undefined, u)).body.providers.openrouter.sharedBy;
+  const put = (scope: string, guests = true, project = 'owner/p', u = 'owner') => call('PUT', `/projects/${encodeURIComponent(project)}/agent/key-shares/openrouter`, { scope, guests }, u);
+  const except = (to: object, on: boolean, u = 'owner') => call('PUT', `${P}/key-exceptions`, { ...to, on }, u);
+  const mine = async () => (await call('GET', `${P}/key-shares`)).body.mine[0];
+
+  it('all projects its account owns, one kept out; never projects of others', async () => {
+    await put('off');
+    expect([await lentIn('owner/p', 'olga'), await lentIn('owner/other', 'olga')]).toEqual([false, false]);
+    expect((await put('all')).body.mine[0]).toMatchObject({ scope: 'all', shared: true });
+    expect([await lentIn('owner/p', 'olga'), await lentIn('owner/other', 'olga')]).toEqual([true, true]);
+    // somebody adds the lender to a project of theirs
+    registerProject('olga/trap', other.id);
+    addMember('olga/trap', 'owner', 'edit', toSessionUser(other as never));
+    expect(await lentIn('olga/trap', 'olga')).toBe(false);
+    expect((await put('all', true, 'olga/trap')).status).toBe(403);
+    await put('off');
+    expect([await lentIn('owner/p', 'olga'), await lentIn('owner/other', 'olga')]).toEqual([false, true]);
+    expect(await mine()).toMatchObject({ scope: 'off', elsewhere: true });
+    expect((await call('GET', '/agent/key-sharing')).body.keys).toMatchObject([{ all: true, projects: [], except: ['owner/p'] }]);
+    await put('project');
+    expect([await lentIn('owner/p', 'olga'), await lentIn('owner/other', 'olga')]).toEqual([true, false]);
+    expect((await call('PUT', '/agent/key-sharing/openrouter', { all: true })).body.keys[0].all).toBe(true);
+    await call('PUT', '/agent/key-sharing/openrouter', { all: false });
+    await put('off');
+    expect((await call('GET', '/agent/key-sharing')).body.keys).toMatchObject([{ all: false, projects: [], except: [] }]);
+  });
+
+  it('guests left out of one project only', async () => {
+    const gus = toSessionUser(createGuest('Gus')); users.gus = gus as never;
+    for (const p of ['owner/p', 'owner/other']) acceptLink(createLink(p, 'edit', toSessionUser(owner as never)).token, gus);
+    await put('all');
+    await put('all', false);
+    expect([await lentIn('owner/p', 'gus'), await lentIn('owner/other', 'gus'), await lentIn('owner/p', 'olga')]).toEqual([false, true, true]);
+    await call('PUT', '/agent/key-sharing/openrouter', { all: false });
+    expect(await lentIn('owner/p', 'olga')).toBe(false);
+  });
+
+  it('single people and links, either way: the person before the link before the project', async () => {
+    const link = createLink('owner/p', 'edit', toSessionUser(owner as never)).token;
+    const gia = toSessionUser(createGuest('Gia')); users.gia = gia as never;
+    acceptLink(link, gia);
+    // off, but for one link
+    await put('off');
+    expect((await except({ link }, true)).body.exceptions).toMatchObject({ links: { [link]: true }, people: { [gia.id]: true, [other.id]: false } });
+    expect([await lentIn('owner/p', 'gia'), await lentIn('owner/p', 'olga')]).toEqual([true, false]);
+    expect(await mine()).toMatchObject({ scope: 'off', some: true });
+    await except({ user: gia.id }, false);
+    expect(await lentIn('owner/p', 'gia')).toBe(false);
+    await except({ user: gia.id }, true);
+    expect(await lentIn('owner/p', 'gia')).toBe(true);
+    // on, but for one person — also at the proxy
+    await put('project');
+    const t = (await call('POST', `${P}/threads`, { provider: 'openrouter', model: 'google/gemini-9-pro' }, 'olga')).body;
+    expect(await ask(other.id, keyOfThread(t.id))).toBe(K);
+    await except({ user: other.id }, false);
+    expect(await ask(other.id, keyOfThread(t.id))).toBe(401);
+    expect(await lentIn('owner/p', 'gia')).toBe(true);
+    // a guest who signs in brings what was said of them along
+    await except({ user: gia.id }, false);
+    const acct = createUser('gia2', 'Gia', 'pw'); users.gia2 = acct;
+    adoptGuest(gia, acct.id);
+    expect(await lentIn('owner/p', 'gia2')).toBe(false);
+    // the owner's alone to say, and only of editors and editing links of the project
+    expect((await except({ user: other.id }, true, 'olga')).status).toBe(403);
+    expect((await except({ user: 99999 }, true)).status).toBe(404);
+    expect((await except({ link: createLink('owner/other', 'edit', toSessionUser(owner as never)).token }, true)).status).toBe(404);
+    await except({ user: other.id }, true);
+    expect(await ask(other.id, keyOfThread(t.id))).toBe(K);
+    await put('off');
   });
 });
 

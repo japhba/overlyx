@@ -84,6 +84,8 @@ export function removeKey(userId: number, provider: KeyProvider): boolean {
   modelCache.delete(`${userId}:${provider}`);
   // (a key added later is not lent to a project because this one was: agentshare.ts)
   db.prepare('DELETE FROM agent_key_shares WHERE user_id = ? AND provider = ?').run(userId, provider);
+  db.prepare('DELETE FROM agent_key_share_all WHERE user_id = ? AND provider = ?').run(userId, provider);
+  db.prepare('DELETE FROM agent_key_rules WHERE user_id = ? AND provider = ? AND allow = 1').run(userId, provider);
   return db.prepare('DELETE FROM agent_keys WHERE user_id = ? AND provider = ?').run(userId, provider).changes > 0;
 }
 
@@ -104,6 +106,8 @@ export function keyHints(userId: number): Partial<Record<KeyProvider, { hint: st
 export function forgetKeys(userId: number): void {
   db.prepare('DELETE FROM agent_keys WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM agent_key_shares WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM agent_key_share_all WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM agent_key_rules WHERE user_id = ? OR who = ?').run(userId, `user:${userId}`);
   for (const k of [...modelCache.keys()]) if (k.startsWith(`${userId}:`)) modelCache.delete(k);
 }
 

@@ -387,6 +387,35 @@ try {
   db.exec('ALTER TABLE agent_key_shares ADD COLUMN guests INTEGER NOT NULL DEFAULT 0');
   if (config.ownerEmail) db.prepare('UPDATE agent_key_shares SET guests = 1 WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ? AND is_guest = 0)').run(config.ownerEmail);
 } catch { /* column exists */ }
+// `shared`: 1 lent to this project, 0 kept from it although lent to all of the account's projects, NULL
+// as `agent_key_share_all` says (the row only carries this project's `guests`)
+try { db.exec('ALTER TABLE agent_key_shares ADD COLUMN shared INTEGER DEFAULT 1'); } catch { /* column exists */ }
+// a key lent to the editors of every project its account owns — off unless switched on. The operator's
+// own keys start switched on, as they asked when this was made (31 Dec 2026).
+if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'agent_key_share_all'").get()) {
+  db.exec(`CREATE TABLE agent_key_share_all (
+    user_id INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    guests INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, provider)
+  )`);
+  if (config.ownerEmail && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'agent_keys'").get()) {
+    db.prepare('INSERT INTO agent_key_share_all (user_id, provider, guests, created_at) SELECT user_id, provider, 1, ? FROM agent_keys WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ? AND is_guest = 0)').run(Date.now(), config.ownerEmail);
+  }
+}
+// exceptions for one person (`user:<id>`) or one share link (`link:<token>`) of a project, by its owner
+// for their own keys: allow 1 lends the key although the project does not have it, 0 keeps it from them
+db.exec(`
+CREATE TABLE IF NOT EXISTS agent_key_rules (
+  project TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  who TEXT NOT NULL,
+  allow INTEGER NOT NULL,
+  PRIMARY KEY (project, user_id, provider, who)
+);
+`);
 
 // The starter projects each account got (access.ts ensureStarterProjects): one row per account and
 // template, kept when the project is deleted, so a starter is created exactly once.

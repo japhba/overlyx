@@ -14,7 +14,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { inkOn } from './contrast';
 import { AvatarContent, initials } from './Avatar';
-import { api, pdfLinkUrl, type ActivityEntry, type FolderMember, type PdfLinkInfo, type PdfLinksInfo, type PdfPublishInfo, type ShareInfo, type ShareLinkInfo, type ShareMember, type User } from '../api';
+import { api, pdfLinkUrl, type ActivityEntry, type AgentKeyShares, type FolderMember, type PdfLinkInfo, type PdfLinksInfo, type PdfPublishInfo, type ShareInfo, type ShareLinkInfo, type ShareMember, type User } from '../api';
 import { ago } from './Git';
 import { Dialog, uiConfirm, uiConfirmCheck } from './Dialogs';
 import { docPathOf, projectOfDoc, projectShortName } from '@overlyx/core';
@@ -64,6 +64,11 @@ function OpensFile({ files, path, busy, onPick, attr }: { files: string[]; path:
   );
 }
 
+/** Whether the owner's API keys are for this person or link: the project's setting (Settings ▸ Project ▸ AI assistance) unless ticked otherwise here */
+function KeyTick({ on, busy, title, onChange }: { on: boolean; busy: boolean; title: string; onChange: (on: boolean) => void }) {
+  return <label class="share-key" title={title}><input type="checkbox" checked={on} disabled={busy} data-share-key-tick onChange={e => { const el = e.target as HTMLInputElement, v = el.checked; el.checked = on; onChange(v); }} />My AI key</label>;
+}
+
 export function ShareDialog({ project, user, doc, view, onClose, onChanged }: { project: string; user: User; doc?: string | null; /** how the open document is shown (a link's `view=`) */ view?: string | null; onClose: () => void; onChanged?: () => void }) {
   const [info, setInfo] = useState<ShareInfo | null>(null);
   // end-to-end encrypted: no public address, no public PDF; who holds the key instead (E2eShare.tsx)
@@ -92,13 +97,23 @@ export function ShareDialog({ project, user, doc, view, onClose, onChanged }: { 
   const [pubRepo, setPubRepo] = useState('');
   const [pubPath, setPubPath] = useState('');
   const [pubBranch, setPubBranch] = useState('');
+  // whose agent runs on the owner's own API keys (server agentshare.ts): only for an owner who has keys
+  const [keys, setKeys] = useState<AgentKeyShares | null>(null);
+  const exceptions = keys?.mine.length ? keys.exceptions : null;
+  const lendTo = async (to: { user: number } | { link: string }, on: boolean) => {
+    setBusy(true); setErr('');
+    try { setKeys(await api.agentKeyException(project, to, on)); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
   // people join through the link while the dialog is open: keep the list fresh (poll + on focus)
   useEffect(() => {
     let alive = true;
     const load = () => Promise.all([
       api.share(project).then(i => { if (alive) setInfo(i); }),
       api.activity(project, 40).then(r => { if (alive) setActivity(r.entries); }).catch(() => {}),
-      ...(isE2eProject(project) ? [] : [api.pdfLinks(project).then(r => { if (alive) setPdf(r); }).catch(() => {})]),
+      ...(isE2eProject(project) ? [] : [api.pdfLinks(project).then(r => { if (alive) setPdf(r); }).catch(() => {}),
+        api.agentKeyShares(project).then(r => { if (alive) setKeys(r); }).catch(() => {})]),
     ]).catch(e => { if (alive) setErr((e as Error).message); });
     void load();
     const t = setInterval(() => { if (!document.hidden) void load(); }, 4000);
@@ -284,6 +299,7 @@ export function ShareDialog({ project, user, doc, view, onClose, onChanged }: { 
                   {m.user ? m.user.name : m.email}
                   <small>{m.user ? m.user.username : 'invited, not signed in yet'}{m.via === 'link' ? (info.links.some(l => l.token === m.link) ? ' · via link' : ' · via a link, off now') : ''}</small>
                 </span>
+                {m.user && m.role === 'edit' && exceptions && <KeyTick on={!!exceptions.people[m.user.id]} busy={busy} title={`${m.user.name}’s agent may run on your API key in this project, billed to you`} onChange={on => void lendTo({ user: m.user!.id }, on)} />}
                 <select value={m.role} disabled={busy} data-member-role onChange={e => {
                   const el = e.target as HTMLSelectElement;
                   if (el.value === 'owner') { el.value = m.role; if (m.user) void makeOwner(m.user); return; }
@@ -309,6 +325,7 @@ export function ShareDialog({ project, user, doc, view, onClose, onChanged }: { 
                 </div>
                 <div class="hint small" data-link-created={l.createdAt}>
                   Made {madeAt(l.createdAt)}{l.agent ? <> by <b data-link-agent>{l.agent}</b></> : ''} · {l.joined ? `${l.joined} ${l.joined === 1 ? 'person' : 'people'} came in through it` : 'nobody has come in through it yet'}
+                  {l.role === 'edit' && exceptions && <KeyTick on={!!exceptions.links[l.token]} busy={busy} title="Who comes in through this link may run the agent on your API key in this project, billed to you" onChange={on => void lendTo({ link: l.token }, on)} />}
                 </div>
               </div>
             ))}

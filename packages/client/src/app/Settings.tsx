@@ -36,7 +36,7 @@ import { ZoteroConnect } from './ZoteroConnect';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Fragment, type ComponentChildren } from 'preact';
 import type { EditorView } from 'prosemirror-view';
-import { api, type AiStatus, type User, type UserSettings, type AdminUser, type DeletionPreview, type AdminReport, type BackupRun, type GdocsStatus, type LessWrongStatus, type AgentKeyShares, type AgentStatus } from '../api';
+import { api, type AiStatus, type User, type UserSettings, type AdminUser, type DeletionPreview, type AdminReport, type BackupRun, type GdocsStatus, type LessWrongStatus, type AgentKeyShares, type AgentKeySharing, type AgentStatus, type KeyShareScope } from '../api';
 import { clearLocalData } from './localData';
 import { getUserPrefs, setPref, subscribePrefs, DEFAULT_PREFS, type Prefs, type ProjectPrefKey } from '../prefs';
 import { saveProjectSettings, useProjectSettings } from '../projectsettings';
@@ -485,6 +485,7 @@ export function SettingsPanel({ ai, user, initial, scope: initialScope, onClose,
           </div>
         </Setting>
         {check('aiButton', 'Show the ✦ AI button on the toolbar', 'One button that switches autocomplete (text and formulas) on and off.')}
+        {!user.guest && <KeySharing />}
         <h3 class="set-group">Spoken comments</h3>
         <Setting id="speechEngine" label="Put into words by" hint={<span data-speech-now>What you say with the comment pen’s push to talk becomes a comment on the slide. Now: {hearerLabel(chooseHearer(p.speechEngine, speech, deviceSpeech), speech)}. {kept}</span>}>
           <div class="set-choices column">{speechChoices(speech, deviceSpeech).map(c => (
@@ -691,28 +692,58 @@ function ProjectKeys({ project, name }: { project: string; name: string }) {
     api.agentStatus().then(setStatus).catch(() => { /* no Add buttons */ });
   };
   useEffect(load, [project]);
-  const set = (p: KeyProvider, on: boolean, guests = true) => { setErr(''); api.agentShareKey(project, p, on, guests).then(setShares).catch(e => setErr((e as Error).message)); };
+  const set = (p: KeyProvider, to: KeyShareScope, guests: boolean) => { setErr(''); api.agentShareKey(project, p, to, guests).then(setShares).catch(e => setErr((e as Error).message)); };
   const addable = missingProviders(status).filter((p): p is KeyProvider => p !== 'chatgpt');
   return <>
-    <p class="set-desc">The agent (the Agent panel, and side conversations beside the text) runs on an AI each person connects. Share an API key of yours here and everyone who can edit <b>{name}</b> can use the agent on it, in this project only. It is chosen by itself for those with no connection of their own; the others find it in the agent’s model menu, unless they have a key of their own for the same provider.</p>
+    <p class="set-desc">The agent (the Agent panel, and side conversations beside the text) runs on an AI each person connects. An API key of yours is for you alone unless you share it: with everyone who can edit <b>{name}</b>, or with the editors of all projects you own. It is chosen by itself for those with no connection of their own; the others find it in the agent’s model menu, unless they have a key of their own for the same provider.</p>
     {err && <div class="err">{err}</div>}
     <h3 class="set-group">Your keys</h3>
     {shares?.mine.map(k => <Fragment key={k.provider}>
-      <Setting key={k.provider} id={`shareKey-${k.provider}`} label={PROVIDER_LABEL[k.provider]} hint={k.shared ? `Key ${k.hint} — shared with this project; what others ask is billed to you.` : `Key ${k.hint} — only you use it.`}>
-        <Switch checked={k.shared} data={{ 'data-share-key': k.provider }} onChange={v => set(k.provider, v)} />
+      <Setting id={`shareKey-${k.provider}`} label={PROVIDER_LABEL[k.provider]} hint={`Key ${k.hint} — ${k.scope === 'all' ? 'shared in every project you own; what others ask is billed to you.' : k.scope === 'project' ? 'shared with this project; what others ask is billed to you.'
+        : k.some ? 'only the people and links ticked in the Share dialog use it, billed to you.' : k.elsewhere ? 'kept from this project; the others you own have it.' : 'only you use it.'}`}>
+        <select value={k.scope} data-share-key={k.provider} aria-label={`Who can use your ${PROVIDER_LABEL[k.provider]} key`} onChange={e => set(k.provider, (e.target as HTMLSelectElement).value as KeyShareScope, k.guests)}>
+          <option value="off">Only me</option>
+          <option value="project">Editors of this project</option>
+          {/* (somebody else's project: they decide who edits it, so it is only ever shared by itself) */}
+          {shares.exceptions && <option value="all">Editors of all my projects</option>}
+        </select>
       </Setting>
       {k.shared && <Setting id={`shareKeyGuests-${k.provider}`} label="Also without an account" hint="Anyone who opens a share link that can edit may use the key too, without signing in. Off: only people who are signed in.">
-        <Switch checked={k.guests} data={{ 'data-share-key-guests': k.provider }} onChange={v => set(k.provider, true, v)} />
+        <Switch checked={k.guests} data={{ 'data-share-key-guests': k.provider }} onChange={v => set(k.provider, k.scope, v)} />
       </Setting>}
     </Fragment>)}
     {shares && !shares.mine.length && <p class="set-desc" data-share-none>You have no API key on your account yet.</p>}
     {shares && addable.length > 0 && <div class="set-buttons">{addable.map(p => <button key={p} type="button" class="btn small" data-share-add={p} onClick={() => setAdding(p)}>Add {p === 'openrouter' ? 'an OpenRouter' : p === 'openai' ? 'an OpenAI' : 'an Anthropic'} key…</button>)}</div>}
+    {!!shares?.exceptions && !!shares.mine.length && <p class="set-desc">Single people and editing links can be left out, or be the only ones let in: tick <i>My AI key</i> beside them in the Share dialog.</p>}
     <p class="set-desc">Nobody else sees the key: OverLyX adds it to the agent’s requests on the server. An agent on a shared key reads this project only. Your ChatGPT sign-in cannot be shared. To cap what can be spent, set a limit on the key with its provider.</p>
     {!!shares?.others.length && <>
       <h3 class="set-group">Shared by others</h3>
       <ul class="set-desc" data-shared-keys>{shares.others.map(o => <li key={o.name + o.provider}>{o.name}: {PROVIDER_LABEL[o.provider]}</li>)}</ul>
     </>}
     {adding && <KeyDialog provider={adding} onClose={() => setAdding(null)} onDone={() => { setAdding(null); load(); }} />}
+  </>;
+}
+
+/** Settings ▸ User ▸ AI assistance: one's API keys for the editors of every project one owns (off unless switched on); single projects: ProjectKeys */
+function KeySharing() {
+  const [keys, setKeys] = useState<AgentKeySharing[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { api.agentKeySharing().then(r => setKeys(r.keys)).catch(() => { /* no agent on this server */ }); }, []);
+  if (!keys?.length) return null;
+  const set = (k: AgentKeySharing, all: boolean, guests: boolean) => { setErr(''); api.agentShareKeyAll(k.provider, all, guests).then(r => setKeys(r.keys)).catch(e => setErr((e as Error).message)); };
+  const names = (l: string[]) => l.map(p => projectShortName(p)).join(', ');
+  return <>
+    <h3 class="set-group">Sharing your API keys</h3>
+    <p class="set-desc">Let the people who can edit your projects use the agent on your key, billed to you. This covers every project you own, new ones too; a single project is set under Project ▸ AI assistance, single people and links in its Share dialog. Projects of others are never included by themselves.</p>
+    {err && <div class="err">{err}</div>}
+    {keys.map(k => <Fragment key={k.provider}>
+      <Setting id={`shareKeyAll-${k.provider}`} label={`${PROVIDER_LABEL[k.provider]}: all my projects`} hint={`Key ${k.hint}${k.all ? ' — shared with the editors of every project you own' : k.projects.length ? '' : ' — only you use it'}${k.projects.length ? ` — shared one by one with ${names(k.projects)}` : ''}${k.except.length ? `, except ${names(k.except)}` : ''}.`}>
+        <Switch checked={k.all} data={{ 'data-share-key-all': k.provider }} onChange={v => set(k, v, k.guests)} />
+      </Setting>
+      {k.all && <Setting id={`shareKeyAllGuests-${k.provider}`} label="Also without an account" hint="Anyone who opens a share link that can edit may use the key too, without signing in.">
+        <Switch checked={k.guests} data={{ 'data-share-key-all-guests': k.provider }} onChange={v => set(k, true, v)} />
+      </Setting>}
+    </Fragment>)}
   </>;
 }
 
@@ -787,7 +818,7 @@ const SECTION_WORDS: Record<SettingsSection, string> = {
   styles: 'Title, Normal text, Quote, headings: font, weight, size, colour, spacing — yours, the project’s, the document’s',
   drawing: 'pen tip, pressure, smoothing, rounding, calibration, scribble to erase',
   keyboard: 'shortcuts, shortcut tips, LyX key bindings',
-  ai: 'rewrite, autocomplete, models, handwriting, spoken comments',
+  ai: 'rewrite, autocomplete, models, handwriting, spoken comments, share API key, collaborators',
   appearance: 'Classic or Modern interface, light or dark theme, smart invert',
   privacy: 'usage statistics, diagnostics',
   connections: 'Zotero, Google Drive, Google Docs, LessWrong, access token, sign-ins, fine-grained access',

@@ -528,6 +528,9 @@ export function setMemberRole(project: string, memberId: number, role: 'view' | 
 }
 
 export function removeMember(project: string, memberId: number): boolean {
+  // (a key lent to them in particular is not lent again when they come back; one kept from them stays so: agentshare.ts)
+  const m = memberRow(project, memberId);
+  if (m?.user_id != null) db.prepare('DELETE FROM agent_key_rules WHERE project = ? AND who = ? AND allow = 1').run(project, `user:${m.user_id}`);
   return db.prepare('DELETE FROM project_members WHERE id = ? AND project = ?').run(memberId, project).changes > 0;
 }
 
@@ -767,6 +770,9 @@ export function adoptGuest(guest: SessionUser, userId: number): string[] {
       }
     }
     db.prepare('UPDATE access_log SET user_id = ? WHERE user_id = ?').run(userId, guest.id);
+    // (whether somebody's AI key is for them: agentshare.ts; what was said of the account itself wins)
+    db.prepare('UPDATE OR IGNORE agent_key_rules SET who = ? WHERE who = ?').run(`user:${userId}`, `user:${guest.id}`);
+    db.prepare('DELETE FROM agent_key_rules WHERE who = ?').run(`user:${guest.id}`);
     // the guest's folded sections come along (the account's own win where both have some)
     db.prepare('UPDATE OR IGNORE user_doc_state SET user_id = ? WHERE user_id = ?').run(userId, guest.id);
     db.prepare('DELETE FROM user_doc_state WHERE user_id = ?').run(guest.id);
@@ -783,6 +789,7 @@ export function pruneGuests(days = config.sessionDays + 1, leaving?: (guestId: n
     for (const id of stale) {
       db.prepare('DELETE FROM project_members WHERE user_id = ?').run(id);
       db.prepare('DELETE FROM folder_members WHERE user_id = ?').run(id);
+      db.prepare('DELETE FROM agent_key_rules WHERE who = ?').run(`user:${id}`);
       db.prepare('DELETE FROM user_doc_state WHERE user_id = ?').run(id);
       db.prepare('DELETE FROM users WHERE id = ?').run(id);
     }
@@ -815,6 +822,7 @@ export function trashProject(project: string): string {
   db.prepare('DELETE FROM folder_members WHERE project = ?').run(project);
   db.prepare('DELETE FROM share_links WHERE project = ?').run(project);
   db.prepare('DELETE FROM agent_key_shares WHERE project = ?').run(project);
+  db.prepare('DELETE FROM agent_key_rules WHERE project = ?').run(project);
   // administrator grants and the activity log belong to this project, not to a later one of the same name
   db.prepare('DELETE FROM admin_grants WHERE project = ?').run(project);
   db.prepare('DELETE FROM access_log WHERE project = ?').run(project);
